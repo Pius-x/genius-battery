@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
 <title>天才电量</title>
 <link rel="stylesheet" href="popup.css">
 </head>
@@ -17,17 +18,21 @@
       <div class="key-menu" id="keyMenu" style="display:none"></div>
     </div>
     <span class="spacer"></span>
-    <button class="icon-btn" id="btnRefresh" title="立即采样">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-      刷新
+    <button class="icon-btn" id="btnRefresh" title="立即采样" aria-label="立即采样">
+      <svg class="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+    </button>
+    <button class="icon-btn" id="btnTheme" title="切换主题" aria-label="切换主题">
+      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
     </button>
   </div>
   <div class="body">
     <div class="hero">
       <div class="ring">
         <svg viewBox="0 0 68 68">
-          <circle cx="34" cy="34" r="28" fill="none" stroke="#3a3e47" stroke-width="7"/>
-          <circle id="ringArc" cx="34" cy="34" r="28" fill="none" stroke="#34d399" stroke-width="7"
+          <circle class="track" cx="34" cy="34" r="28" fill="none" stroke-width="7"/>
+          <circle id="ringArc" class="arc" cx="34" cy="34" r="28" fill="none" stroke-width="7"
                   stroke-linecap="round" stroke-dasharray="175.9" stroke-dashoffset="175.9"/>
         </svg>
         <div class="center"><span class="pct" id="ringPct">—</span><span class="lab">剩余</span></div>

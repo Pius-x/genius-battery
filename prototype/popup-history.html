@@ -5,9 +5,41 @@
 <title>天才电量 · 历史曲线与每日统计原型</title>
 <style>
   :root {
+    /* 深色主题（默认；跟随浏览器深色模式） */
     --bg: #15161a; --canvas: #1b1c21; --panel: #24262c; --panel-2: #2c2f36;
-    --line: #3a3d46; --text: #e8eaee; --muted: #9aa0ab;
+    --head-bg: #262931; --chart-bg: #1c1e24; --panel-active: #33363f;
+    --line: #3a3d46; --line-strong: #555a66; --text: #e8eaee; --muted: #9aa0ab;
     --green: #34d399; --orange: #f5a524; --red: #f04d4d; --blue: #5aa9ff;
+    --grid: #3a3d46; --tick: #7d8490; --unit: #6c737f;
+    --tip-bg: #101114; --tip-border: #4a4e58;
+    --bar-dim: rgba(52,211,153,.5);
+    --err-bg: rgba(240,77,77,.12); --err-border: rgba(240,77,77,.4); --err-text: #ffb4b4;
+    --shadow: 0 4px 10px rgba(0,0,0,.4);
+  }
+  /* 浅色主题：默认跟随浏览器，也可被顶栏主题按钮强制指定（data-theme） */
+  :root[data-theme="light"] {
+    --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #eef1f5;
+    --head-bg: #f6f7f9; --chart-bg: #f6f7f9; --panel-active: #e2e6ed;
+    --line: #d5dae3; --line-strong: #b6bfcc; --text: #1a1d23; --muted: #667085;
+    --green: #12a36c; --orange: #cf7a05; --red: #d92d20; --blue: #2b7de0;
+    --grid: #d5dae3; --tick: #667085; --unit: #8a93a3;
+    --tip-bg: #ffffff; --tip-border: #c3cad6;
+    --bar-dim: rgba(18,163,108,.42);
+    --err-bg: rgba(217,45,32,.08); --err-border: rgba(217,45,32,.32); --err-text: #b42318;
+    --shadow: 0 4px 10px rgba(0,0,0,.12);
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]) {
+      --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #eef1f5;
+      --head-bg: #f6f7f9; --chart-bg: #f6f7f9; --panel-active: #e2e6ed;
+      --line: #d5dae3; --line-strong: #b6bfcc; --text: #1a1d23; --muted: #667085;
+      --green: #12a36c; --orange: #cf7a05; --red: #d92d20; --blue: #2b7de0;
+      --grid: #d5dae3; --tick: #667085; --unit: #8a93a3;
+      --tip-bg: #ffffff; --tip-border: #c3cad6;
+      --bar-dim: rgba(18,163,108,.42);
+      --err-bg: rgba(217,45,32,.08); --err-border: rgba(217,45,32,.32); --err-text: #b42318;
+      --shadow: 0 4px 10px rgba(0,0,0,.12);
+    }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--text);
@@ -19,15 +51,27 @@
   .win { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.35); width: 360px; }
   .win-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
-    border-bottom: 1px solid var(--line); background: #262931; }
+    border-bottom: 1px solid var(--line); background: var(--head-bg); }
   .win-head .title { font-weight: 600; font-size: 13px; flex: none; }
   .win-head .spacer { flex: 1; }
   .icon-btn { display: inline-flex; align-items: center; gap: 4px; background: transparent;
     border: 1px solid var(--line); color: var(--muted); border-radius: 7px;
     padding: 3px 7px; font-size: 11px; cursor: pointer; flex: none; }
-  .icon-btn:hover { color: var(--text); border-color: #555a66; }
+  .icon-btn:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); }
+  .icon-btn:disabled { opacity: .55; cursor: default; }
   .icon-btn svg { width: 12px; height: 12px; display: block; }
-  .icon-btn.busy svg { animation: spin .8s linear infinite; }
+  .icon-btn.busy .icon-refresh { animation: spin .8s linear infinite; }
+  .icon-btn .icon-check { display: none; }
+  .icon-btn.done { color: var(--green); border-color: var(--green); }
+  .icon-btn.done .icon-refresh { display: none; }
+  .icon-btn.done .icon-check { display: block; }
+  .icon-btn .icon-moon { display: none; }
+  :root[data-theme="light"] .icon-btn .icon-sun { display: none; }
+  :root[data-theme="light"] .icon-btn .icon-moon { display: block; }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]) .icon-btn .icon-sun { display: none; }
+    :root:not([data-theme]) .icon-btn .icon-moon { display: block; }
+  }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* 顶栏密钥切换：按钮宽度随文本自适应，点击展开候选、点击项直接切换 */
@@ -35,16 +79,16 @@
   .key-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 170px;
     background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
     border-radius: 7px; padding: 3px 7px; font-size: 11px; cursor: pointer; white-space: nowrap; }
-  .key-btn:hover { border-color: #555a66; }
+  .key-btn:hover { border-color: var(--line-strong); }
   .key-btn .key-label { overflow: hidden; text-overflow: ellipsis; }
   .key-btn .caret { color: var(--muted); font-size: 9px; flex: none; }
   .key-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30;
     min-width: 140px; max-width: 240px; max-height: 210px; overflow-y: auto;
-    background: #1c1e24; border: 1px solid #4a4e58; border-radius: 8px; padding: 3px;
-    box-shadow: 0 8px 20px rgba(0,0,0,.45); }
+    background: var(--chart-bg); border: 1px solid var(--tip-border); border-radius: 8px; padding: 3px;
+    box-shadow: 0 8px 20px rgba(0,0,0,.25); }
   .key-menu .item { display: flex; align-items: center; gap: 5px; padding: 4px 7px;
     border-radius: 6px; font-size: 11px; cursor: pointer; white-space: nowrap; }
-  .key-menu .item:hover { background: #2c2f36; }
+  .key-menu .item:hover { background: var(--panel-2); }
   .key-menu .item.active { color: var(--green); }
   .key-menu .item .check { width: 10px; flex: none; color: var(--green); }
   .key-menu .item .txt { overflow: hidden; text-overflow: ellipsis; }
@@ -53,6 +97,8 @@
   .hero { display: flex; align-items: center; gap: 12px; }
   .ring { position: relative; width: 68px; height: 68px; flex: none; }
   .ring svg { display: block; width: 68px; height: 68px; transform: rotate(-90deg); }
+  .ring svg .track { stroke: var(--line); }
+  .ring svg .arc { stroke: var(--green); }
   .ring .center { position: absolute; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; }
   .ring .pct { font-size: 13px; font-weight: 700; line-height: 1.1; }
@@ -66,7 +112,7 @@
 
   /* ===== 新增：Tab 切换 ===== */
   .tabs { display: flex; gap: 3px; margin-top: 10px; padding: 3px;
-    background: #1c1e24; border: 1px solid var(--line); border-radius: 8px; }
+    background: var(--chart-bg); border: 1px solid var(--line); border-radius: 8px; }
   .tab { flex: 1; background: transparent; border: 0; color: var(--muted); font-family: inherit;
     font-size: 11px; padding: 4px 0; border-radius: 6px; cursor: pointer; }
   .tab:hover { color: var(--text); }
@@ -78,37 +124,39 @@
   .date-nav .arrow { width: 24px; height: 24px; display: grid; place-items: center; padding: 0;
     background: var(--panel-2); border: 1px solid var(--line); color: var(--muted);
     border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1; font-family: inherit; }
-  .date-nav .arrow:hover:not(:disabled) { color: var(--text); border-color: #555a66; }
+  .date-nav .arrow:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); }
   .date-nav .arrow:disabled { opacity: .35; cursor: default; }
   .date-nav .day-cur { text-align: center; font-size: 12px; font-weight: 600; white-space: nowrap; }
   .date-nav .day-cur span { color: var(--muted); font-weight: 400; font-size: 11px; margin-left: 5px; }
   .date-nav .today-btn { position: absolute; right: 0; top: 50%; transform: translateY(-50%);
     background: transparent; border: 1px solid var(--line); color: var(--muted);
     border-radius: 6px; padding: 3px 7px; font-size: 10px; cursor: pointer; font-family: inherit; }
-  .date-nav .today-btn:hover { color: var(--text); border-color: #555a66; }
+  .date-nav .today-btn:hover { color: var(--text); border-color: var(--line-strong); }
 
-  .chart { position: relative; margin-top: 8px; background: #1c1e24; border: 1px solid var(--line);
+  .chart { position: relative; margin-top: 8px; background: var(--chart-bg); border: 1px solid var(--line);
     border-radius: 10px; padding: 7px 7px 1px; }
   .chart svg { display: block; width: 100%; }
   .chart-empty { height: 140px; display: flex; align-items: center; justify-content: center;
     color: var(--muted); font-size: 11px; }
   .tip { position: absolute; display: none; pointer-events: none; z-index: 5;
-    background: #101114; border: 1px solid #4a4e58; color: #e8eaee; font-size: 10px;
+    background: var(--tip-bg); border: 1px solid var(--tip-border); color: var(--text); font-size: 10px;
     line-height: 1.4; padding: 3px 6px; border-radius: 5px; white-space: nowrap;
-    box-shadow: 0 4px 10px rgba(0,0,0,.4); }
+    box-shadow: var(--shadow); }
   .tip b { color: var(--green); font-weight: 600; }
+  .tip .orange { color: var(--orange); }
+  .tip .blue { color: var(--blue); }
 
-  .err-strip { margin-top: 9px; background: rgba(240,77,77,.12); border: 1px solid rgba(240,77,77,.4);
-    color: #ffb4b4; font-size: 11px; border-radius: 7px; padding: 5px 8px; word-break: break-all; }
+  .err-strip { margin-top: 9px; background: var(--err-bg); border: 1px solid var(--err-border);
+    color: var(--err-text); font-size: 11px; border-radius: 7px; padding: 5px 8px; word-break: break-all; }
 
   /* ===== 新增：每日统计 ===== */
   .range-row { display: flex; gap: 4px; margin-top: 9px; }
   .range-btn { flex: 1; height: 24px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted);
     border-radius: 7px; padding: 0; font-size: 11px; cursor: pointer; font-family: inherit; }
   .range-btn:hover { color: var(--text); }
-  .range-btn.active { background: #33363f; border-color: #555a66; color: var(--text); font-weight: 600; }
+  .range-btn.active { background: var(--panel-active); border-color: var(--line-strong); color: var(--text); font-weight: 600; }
 
-  .bar-wrap { position: relative; margin-top: 8px; background: #1c1e24; border: 1px solid var(--line);
+  .bar-wrap { position: relative; margin-top: 8px; background: var(--chart-bg); border: 1px solid var(--line);
     border-radius: 10px; padding: 7px 7px 1px; }
   .bar-wrap svg { display: block; width: 100%; }
 
@@ -119,7 +167,7 @@
   #paneCurve, #paneStats { height: 196px; overflow: hidden; }
 
   .win-foot { display: flex; align-items: center; justify-content: space-between;
-    padding: 8px 12px; border-top: 1px solid var(--line); background: #262931;
+    padding: 8px 12px; border-top: 1px solid var(--line); background: var(--head-bg);
     font-size: 11px; color: var(--muted); }
   .win-foot .link { cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
   .win-foot .link:hover { color: var(--text); }
@@ -138,17 +186,21 @@
         <div class="key-menu" id="keyMenu" style="display:none"></div>
       </div>
       <span class="spacer"></span>
-      <button class="icon-btn" id="btnRefresh" title="立即采样">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-        刷新
+      <button class="icon-btn" id="btnRefresh" title="立即采样" aria-label="立即采样">
+        <svg class="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+      </button>
+      <button class="icon-btn" id="btnTheme" title="切换主题" aria-label="切换主题">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
     </div>
     <div class="body">
       <div class="hero">
         <div class="ring">
           <svg viewBox="0 0 68 68">
-            <circle cx="34" cy="34" r="28" fill="none" stroke="#3a3e47" stroke-width="7"/>
-            <circle id="ringArc" cx="34" cy="34" r="28" fill="none" stroke="#34d399" stroke-width="7"
+            <circle class="track" cx="34" cy="34" r="28" fill="none" stroke-width="7"/>
+            <circle id="ringArc" class="arc" cx="34" cy="34" r="28" fill="none" stroke-width="7"
                     stroke-linecap="round" stroke-dasharray="175.9" stroke-dashoffset="65.1"/>
           </svg>
           <div class="center"><span class="pct" id="ringPct">63%</span><span class="lab">剩余</span></div>
@@ -333,9 +385,22 @@
     return k.ok && k.total > 0 ? Math.max(0, Math.min(100, Math.round((k.total - k.used) / k.total * 100))) : 0;
   }
   function colorOf(pct) { return pct >= 50 ? 'var(--green)' : pct >= 20 ? 'var(--orange)' : 'var(--red)'; }
+  function cssVar(name, fallback) {
+    var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  }
+  function palette() {
+    return {
+      green: cssVar('--green', '#34d399'), orange: cssVar('--orange', '#f5a524'),
+      red: cssVar('--red', '#f04d4d'), blue: cssVar('--blue', '#5aa9ff'),
+      grid: cssVar('--grid', '#3a3d46'), tick: cssVar('--tick', '#7d8490'),
+      unit: cssVar('--unit', '#6c737f'), chartBg: cssVar('--chart-bg', '#1c1e24'),
+      barDim: cssVar('--bar-dim', 'rgba(52,211,153,.5)'), axis: cssVar('--muted', '#9aa0ab')
+    };
+  }
   function varColor(k) {
-    var p = pctOf(k);
-    return p >= 50 ? '#34d399' : p >= 20 ? '#f5a524' : '#f04d4d';
+    var p = pctOf(k), C = palette();
+    return p >= 50 ? C.green : p >= 20 ? C.orange : C.red;
   }
   function fmtMoney(n) { return n >= 100 ? n.toFixed(1) : n >= 1 ? n.toFixed(2) : n.toFixed(3); }
   function hm(h) {
@@ -415,6 +480,7 @@
     if (ymax <= 0) ymax = step;
     var x = function (h) { return L + h / 24 * plotW; };
     var y = function (v) { return T + (1 - v / ymax) * plotH; };
+    var C = palette();
     var color = varColor(currentKey());
 
     var s = '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
@@ -424,15 +490,15 @@
     for (var v = 0; v <= ymax + 1e-9; v += step) {
       var yy = y(v).toFixed(1);
       s += '<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy +
-           '" stroke="#3a3d46" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
+           '" stroke="' + C.grid + '" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
            (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
-      s += '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) + '" fill="#7d8490" font-size="8.5" text-anchor="end">' +
+      s += '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) + '" fill="' + C.tick + '" font-size="8.5" text-anchor="end">' +
            fmtTick(v) + '</text>';
     }
-    s += '<text x="2" y="' + (T + 3) + '" fill="#6c737f" font-size="7.5" text-anchor="start">元</text>';
+    s += '<text x="2" y="' + (T + 3) + '" fill="' + C.unit + '" font-size="7.5" text-anchor="start">元</text>';
 
     [0, 6, 12, 18, 24].forEach(function (h) {
-      s += '<text x="' + x(h).toFixed(1) + '" y="' + (H - 6) + '" fill="#7d8490" font-size="8.5" text-anchor="middle">' + h + '点</text>';
+      s += '<text x="' + x(h).toFixed(1) + '" y="' + (H - 6) + '" fill="' + C.tick + '" font-size="8.5" text-anchor="middle">' + h + '点</text>';
     });
 
     var pts = series.map(function (d) { return [x(d[0]), y(d[1])]; });
@@ -446,15 +512,15 @@
     series.forEach(function (d) {
       if (!d[2]) return;
       var px = x(d[0]).toFixed(1), py = y(d[1]).toFixed(1);
-      s += '<line x1="' + px + '" y1="' + T + '" x2="' + px + '" y2="' + (T + plotH) + '" stroke="#f5a524" stroke-width="0.8" stroke-dasharray="2 2" opacity=".8"/>';
-      s += '<circle cx="' + px + '" cy="' + py + '" r="2.4" fill="#1c1e24" stroke="#f5a524" stroke-width="1.4"/>';
+      s += '<line x1="' + px + '" y1="' + T + '" x2="' + px + '" y2="' + (T + plotH) + '" stroke="' + C.orange + '" stroke-width="0.8" stroke-dasharray="2 2" opacity=".8"/>';
+      s += '<circle cx="' + px + '" cy="' + py + '" r="2.4" fill="' + C.chartBg + '" stroke="' + C.orange + '" stroke-width="1.4"/>';
       var anchor = parseFloat(px) > L + plotW * 0.75 ? 'end' : 'start';
       var tx = (parseFloat(px) + (anchor === 'end' ? -3 : 3)).toFixed(1);
-      s += '<text x="' + tx + '" y="' + (T + 6) + '" fill="#f5a524" font-size="7.5" text-anchor="' + anchor + '">额度重置</text>';
+      s += '<text x="' + tx + '" y="' + (T + 6) + '" fill="' + C.orange + '" font-size="7.5" text-anchor="' + anchor + '">额度重置</text>';
     });
 
     s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="' + color + '"/>';
-    s += '<line id="cx" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="#9aa0ab" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>';
+    s += '<line id="cx" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="' + C.axis + '" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>';
     s += '<circle id="dot" cx="0" cy="0" r="3.2" fill="#fff" stroke="' + color + '" stroke-width="2" visibility="hidden"/>';
     svg.innerHTML = s;
 
@@ -464,7 +530,7 @@
       var d = series[idx], px = x(d[0]), py = y(d[1]);
       cx.setAttribute('x1', px); cx.setAttribute('x2', px); cx.setAttribute('visibility', 'visible');
       dot.setAttribute('cx', px); dot.setAttribute('cy', py); dot.setAttribute('visibility', 'visible');
-      tip.innerHTML = hm(d[0]) + (d[2] ? ' · <span style="color:#f5a524">额度重置</span>' : '') +
+      tip.innerHTML = hm(d[0]) + (d[2] ? ' · <span class="orange">额度重置</span>' : '') +
                       ' · 累计消耗 <b>¥' + d[1].toFixed(2) + '</b>';
       tip.style.display = 'block';
       var rect = svg.getBoundingClientRect();
@@ -501,6 +567,7 @@
     tip.style.display = 'none';
     var W = 300, H = 140, L = 32, R = 8, T = 10, B = 20;
     var plotW = W - L - R, plotH = H - T - B;
+    var C = palette();
     var maxV = Math.max.apply(null, items.map(function (d) { return d.total; }));
     if (exp) maxV = Math.max(maxV, exp.daily);
     var step = niceStep(maxV || 1);
@@ -515,22 +582,25 @@
     for (var v = 0; v <= ymax + 1e-9; v += step) {
       var yy = y(v).toFixed(1);
       s += '<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy +
-           '" stroke="#3a3d46" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
+           '" stroke="' + C.grid + '" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
            (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
-      s += '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) + '" fill="#7d8490" font-size="8.5" text-anchor="end">' +
+      s += '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) + '" fill="' + C.tick + '" font-size="8.5" text-anchor="end">' +
            fmtTick(v) + '</text>';
     }
-    s += '<text x="2" y="' + (T + 3) + '" fill="#6c737f" font-size="7.5" text-anchor="start">元</text>';
+    s += '<text x="2" y="' + (T + 3) + '" fill="' + C.unit + '" font-size="7.5" text-anchor="start">元</text>';
 
     // 预期参考线：剩余额度 ÷ 当月剩余工作日数 = 每个工作日还能用多少
+    // 标签最后画（左对齐 + 底色描边），避免被右侧柱子遮挡
+    var expLabel = null;
     if (exp) {
       var ey = y(exp.daily).toFixed(1);
       var eyN = parseFloat(ey);
       s += '<line x1="' + L + '" y1="' + ey + '" x2="' + (W - R) + '" y2="' + ey +
-           '" stroke="#5aa9ff" stroke-width="1.1" stroke-dasharray="3 2"/>';
-      var lbl = '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日';
-      var ly = eyN < T + 12 ? eyN + 10 : eyN - 3;
-      s += '<text x="' + (W - R) + '" y="' + ly.toFixed(1) + '" fill="#5aa9ff" font-size="8.5" text-anchor="end">' + lbl + '</text>';
+           '" stroke="' + C.blue + '" stroke-width="1.1" stroke-dasharray="3 2"/>';
+      expLabel = {
+        lbl: '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日',
+        ly: eyN < T + 12 ? eyN + 10 : eyN - 3
+      };
     }
 
     var labelStep = n <= 8 ? 1 : Math.ceil(n / 6);
@@ -545,20 +615,25 @@
       var h = d.total > 0 ? Math.max((d.total / ymax) * plotH, 1.5) : 0;
       var top = T + plotH - h;
       if (h > 0) {
-        var fill = i === n - 1 ? '#34d399' : 'rgba(52,211,153,.5)';
+        var fill = i === n - 1 ? C.green : C.barDim;
         s += '<rect class="bar" data-i="' + i + '" x="' + (cx - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) +
              '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + Math.min(2.5, bw / 2).toFixed(1) +
              '" fill="' + fill + '"/>';
         if (d.reset) {
           s += '<circle cx="' + cx.toFixed(1) + '" cy="' + Math.max(T - 1, top - 3).toFixed(1) +
-               '" r="1.6" fill="#f5a524"/>';
+               '" r="1.6" fill="' + C.orange + '"/>';
         }
       }
       if (labelIdx.indexOf(i) !== -1) {
-        s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" fill="#7d8490" font-size="8" text-anchor="middle">' +
+        s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" fill="' + C.tick + '" font-size="8" text-anchor="middle">' +
              d.short + '</text>';
       }
     });
+    if (expLabel) {
+      s += '<text x="' + (L + 3) + '" y="' + expLabel.ly.toFixed(1) + '" fill="' + C.blue +
+           '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start">' +
+           expLabel.lbl + '</text>';
+    }
     svg.innerHTML = s;
   }
 
@@ -580,8 +655,8 @@
     var h = d.total > 0 ? Math.max((d.total / ymax) * plotH, 1.5) : 0;
     var py = T + plotH - h;
     tip.innerHTML = (d.off === 0 ? '今天' : d.short) + ' · 消耗 <b>¥' + fmtMoney(d.total) + '</b>' +
-                    (d.reset ? ' · <span style="color:#f5a524">含额度重置</span>' : '') +
-                    (barExp ? '<br><span style="color:#5aa9ff">预期 ¥' + fmtMoney(barExp.daily) + '/天</span>' : '');
+                    (d.reset ? ' · <span class="orange">含额度重置</span>' : '') +
+                    (barExp ? '<br><span class="blue">预期 ¥' + fmtMoney(barExp.daily) + '/天</span>' : '');
     tip.style.display = 'block';
     var rect = svg.getBoundingClientRect();
     var boxRect = box.getBoundingClientRect();
@@ -735,12 +810,42 @@
     render();
   });
 
+  // 刷新：请求中旋转，成功后换 ✓ 图标并禁用 3 秒
+  var refreshTimer = null;
   $('btnRefresh').addEventListener('click', function () {
     var b = this;
+    if (b.disabled || b.classList.contains('busy') || b.classList.contains('done')) return;
+    clearTimeout(refreshTimer);
+    b.classList.remove('done');
     b.classList.add('busy');
-    setTimeout(function () { b.classList.remove('busy'); render(); }, 600);
+    b.disabled = true;
+    b.title = '正在采样…';
+    setTimeout(function () {
+      b.classList.remove('busy');
+      b.classList.add('done');
+      b.title = '刷新成功';
+      render();
+      refreshTimer = setTimeout(function () {
+        b.classList.remove('done');
+        b.disabled = false;
+        b.title = '立即采样';
+      }, 3000);
+    }, 600);
   });
   $('btnOptions').addEventListener('click', function () { /* 真实扩展里 chrome.runtime.openOptionsPage() */ });
+
+  // 主题切换（预览效果）：默认跟随浏览器，点击后强制切换并重绘 SVG
+  function currentTheme() {
+    var forced = document.documentElement.dataset.theme;
+    if (forced === 'light' || forced === 'dark') return forced;
+    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+  $('btnTheme').addEventListener('click', function () {
+    var next = currentTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    this.title = next === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+    render();
+  });
 
   render();
 })();

@@ -37,12 +37,30 @@ function dayLabel(off) {
   return DOW[dateOfOffset(off).getDay()];
 }
 
-// ---------- 颜色 ----------
+// ---------- 颜色（跟随浏览器深/浅色：读取 CSS 变量，主题变化时重绘） ----------
 function pctColor(pct) {
   return pct >= 50 ? 'var(--green)' : pct >= 20 ? 'var(--orange)' : 'var(--red)';
 }
-function hexColor(pct) {
-  return pct >= 50 ? '#34d399' : pct >= 20 ? '#f5a524' : '#f04d4d';
+function cssVar(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+function chartPalette() {
+  return {
+    green: cssVar('--green', '#34d399'),
+    orange: cssVar('--orange', '#f5a524'),
+    red: cssVar('--red', '#f04d4d'),
+    blue: cssVar('--blue', '#5aa9ff'),
+    grid: cssVar('--grid', '#3a3d46'),
+    tick: cssVar('--tick', '#7d8490'),
+    unit: cssVar('--unit', '#6c737f'),
+    chartBg: cssVar('--chart-bg', '#1c1e24'),
+    barDim: cssVar('--bar-dim', 'rgba(52,211,153,.5)'),
+    axis: cssVar('--muted', '#9aa0ab'),
+  };
+}
+function tierColor(pct, C) {
+  return pct >= 50 ? C.green : pct >= 20 ? C.orange : C.red;
 }
 
 // ---------- 状态读取 ----------
@@ -162,8 +180,9 @@ function drawCurve(series, rec) {
   const x = (h) => L + (h / 24) * plotW;
   const y = (v) => T + (1 - v / ymax) * plotH;
 
+  const C = chartPalette();
   const pct = rec && rec.ok === true ? rec.pct : 50;
-  const color = hexColor(pct);
+  const color = tierColor(pct, C);
 
   let s =
     '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
@@ -174,17 +193,17 @@ function drawCurve(series, rec) {
     const yy = y(v).toFixed(1);
     s +=
       '<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy +
-      '" stroke="#3a3d46" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
+      '" stroke="' + C.grid + '" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
       (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
     s +=
       '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) +
-      '" fill="#7d8490" font-size="8.5" text-anchor="end">' + fmtTick(v) + '</text>';
+      '" fill="' + C.tick + '" font-size="8.5" text-anchor="end">' + fmtTick(v) + '</text>';
   }
-  s += '<text x="2" y="' + (T + 3) + '" fill="#6c737f" font-size="7.5" text-anchor="start">元</text>';
+  s += '<text x="2" y="' + (T + 3) + '" fill="' + C.unit + '" font-size="7.5" text-anchor="start">元</text>';
 
   [0, 6, 12, 18, 24].forEach((h) => {
     s +=
-      '<text x="' + x(h).toFixed(1) + '" y="' + (H - 6) + '" fill="#7d8490" font-size="8.5" text-anchor="middle">' +
+      '<text x="' + x(h).toFixed(1) + '" y="' + (H - 6) + '" fill="' + C.tick + '" font-size="8.5" text-anchor="middle">' +
       h + '点</text>';
   });
 
@@ -201,11 +220,11 @@ function drawCurve(series, rec) {
     if (!d[2]) return;
     const px = x(d[0]).toFixed(1);
     const py = y(d[1]).toFixed(1);
-    s += '<line x1="' + px + '" y1="' + T + '" x2="' + px + '" y2="' + (T + plotH) + '" stroke="#f5a524" stroke-width="0.8" stroke-dasharray="2 2" opacity=".8"/>';
-    s += '<circle cx="' + px + '" cy="' + py + '" r="2.4" fill="#1c1e24" stroke="#f5a524" stroke-width="1.4"/>';
+    s += '<line x1="' + px + '" y1="' + T + '" x2="' + px + '" y2="' + (T + plotH) + '" stroke="' + C.orange + '" stroke-width="0.8" stroke-dasharray="2 2" opacity=".8"/>';
+    s += '<circle cx="' + px + '" cy="' + py + '" r="2.4" fill="' + C.chartBg + '" stroke="' + C.orange + '" stroke-width="1.4"/>';
     const anchor = parseFloat(px) > L + plotW * 0.75 ? 'end' : 'start';
     const tx = (parseFloat(px) + (anchor === 'end' ? -3 : 3)).toFixed(1);
-    s += '<text x="' + tx + '" y="' + (T + 6) + '" fill="#f5a524" font-size="7.5" text-anchor="' + anchor + '">额度重置</text>';
+    s += '<text x="' + tx + '" y="' + (T + 6) + '" fill="' + C.orange + '" font-size="7.5" text-anchor="' + anchor + '">额度重置</text>';
   });
 
   const lastPoint = series[series.length - 1];
@@ -213,7 +232,7 @@ function drawCurve(series, rec) {
     // 末点是重置点时保留空心圆标记，不再叠加实心终点圆
     s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="' + color + '"/>';
   }
-  s += '<line id="cx" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="#9aa0ab" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>';
+  s += '<line id="cx" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="' + C.axis + '" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>';
   s += '<circle id="dot" cx="0" cy="0" r="3.2" fill="#fff" stroke="' + color + '" stroke-width="2" visibility="hidden"/>';
   svg.innerHTML = s;
 
@@ -232,7 +251,7 @@ function drawCurve(series, rec) {
     dot.setAttribute('visibility', 'visible');
     tip.innerHTML =
       hm(d[0]) +
-      (d[2] ? ' · <span style="color:#f5a524">额度重置</span>' : '') +
+      (d[2] ? ' · <span class="orange">额度重置</span>' : '') +
       ' · 累计消耗 <b>¥' + d[1].toFixed(2) + '</b>';
     tip.style.display = 'block';
     positionTip(tip, box, svg, px, py, W, H);
@@ -279,29 +298,31 @@ function drawBars(items, exp) {
   const n = items.length;
   const slot = plotW / n;
   const bw = Math.max(2, Math.min(22, slot * 0.62));
+  const C = chartPalette();
   let s = '';
 
   for (let v = 0; v <= ymax + 1e-9; v += step) {
     const yy = y(v).toFixed(1);
     s +=
       '<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy +
-      '" stroke="#3a3d46" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
+      '" stroke="' + C.grid + '" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
       (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
     s +=
       '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) +
-      '" fill="#7d8490" font-size="8.5" text-anchor="end">' + fmtTick(v) + '</text>';
+      '" fill="' + C.tick + '" font-size="8.5" text-anchor="end">' + fmtTick(v) + '</text>';
   }
-  s += '<text x="2" y="' + (T + 3) + '" fill="#6c737f" font-size="7.5" text-anchor="start">元</text>';
+  s += '<text x="2" y="' + (T + 3) + '" fill="' + C.unit + '" font-size="7.5" text-anchor="start">元</text>';
 
-  // 预期参考线：剩余额度 ÷ 当月剩余工作日数
+  // 预期参考线：剩余额度 ÷ 当月剩余工作日数；标签最后画（带底色描边），避免被柱子遮挡
+  let expLabel = null;
   if (exp) {
     const ey = y(exp.daily).toFixed(1);
     const eyN = parseFloat(ey);
     s += '<line x1="' + L + '" y1="' + ey + '" x2="' + (W - R) + '" y2="' + ey +
-         '" stroke="#5aa9ff" stroke-width="1.1" stroke-dasharray="3 2"/>';
+         '" stroke="' + C.blue + '" stroke-width="1.1" stroke-dasharray="3 2"/>';
     const lbl = '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日';
     const ly = eyN < T + 12 ? eyN + 10 : eyN - 3;
-    s += '<text x="' + (W - R) + '" y="' + ly.toFixed(1) + '" fill="#5aa9ff" font-size="8.5" text-anchor="end">' + lbl + '</text>';
+    expLabel = { lbl, ly };
   }
 
   const labelStep = n <= 8 ? 1 : Math.ceil(n / 6);
@@ -317,22 +338,27 @@ function drawBars(items, exp) {
     const h = d.total > 0 ? Math.max((d.total / ymax) * plotH, 1.5) : 0;
     const top = T + plotH - h;
     if (h > 0) {
-      const fill = i === n - 1 ? '#34d399' : 'rgba(52,211,153,.5)';
+      const fill = i === n - 1 ? C.green : C.barDim;
       s += '<g class="bar" data-i="' + i + '">';
       s += '<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) +
            '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + Math.min(2.5, bw / 2).toFixed(1) +
            '" fill="' + fill + '"/>';
       if (d.reset) {
         s += '<circle cx="' + cx.toFixed(1) + '" cy="' + Math.max(T - 1, top - 3).toFixed(1) +
-             '" r="1.6" fill="#f5a524"/>';
+             '" r="1.6" fill="' + C.orange + '"/>';
       }
       s += '</g>';
     }
     if (labelIdx.indexOf(i) !== -1) {
-      s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" fill="#7d8490" font-size="8" text-anchor="middle">' +
+      s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" fill="' + C.tick + '" font-size="8" text-anchor="middle">' +
            d.short + '</text>';
     }
   });
+  if (expLabel) {
+    s += '<text x="' + (L + 3) + '" y="' + expLabel.ly.toFixed(1) + '" fill="' + C.blue +
+         '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start">' +
+         expLabel.lbl + '</text>';
+  }
   svg.innerHTML = s;
 }
 
@@ -356,8 +382,8 @@ function showBarTip(i) {
   const py = T + plotH - h;
   tip.innerHTML =
     (d.off === 0 ? '今天' : d.short) + ' · 消耗 <b>¥' + fmtMoney(d.total) + '</b>' +
-    (d.reset ? ' · <span style="color:#f5a524">含额度重置</span>' : '') +
-    (app.barExp ? '<br><span style="color:#5aa9ff">预期 ¥' + fmtMoney(app.barExp.daily) + '/天</span>' : '');
+    (d.reset ? ' · <span class="orange">含额度重置</span>' : '') +
+    (app.barExp ? '<br><span class="blue">预期 ¥' + fmtMoney(app.barExp.daily) + '/天</span>' : '');
   tip.style.display = 'block';
   positionTip(tip, box, svg, cx, py, W, H);
 }
@@ -575,24 +601,65 @@ $('barSvg').addEventListener('click', (ev) => {
   render();
 });
 
+// 刷新按钮：请求中旋转，成功后换成 ✓ 并禁用 3 秒，之后恢复为刷新图标可再次点击
+let refreshTimer = null;
 $('btnRefresh').addEventListener('click', async function () {
   const b = this;
-  if (b.classList.contains('busy')) return;
+  if (b.disabled || b.classList.contains('busy') || b.classList.contains('done')) return;
+  clearTimeout(refreshTimer);
+  b.classList.remove('done');
   b.classList.add('busy');
+  b.disabled = true;
+  b.title = '正在采样…';
+  let ok = false;
   try {
-    await chrome.runtime.sendMessage({ type: 'refresh' });
+    const resp = await chrome.runtime.sendMessage({ type: 'refresh' });
+    ok = !!(resp && resp.ok !== false);
   } catch {
-    // 后台暂时不可用时也重读缓存
+    ok = false;
   }
   try {
     await reloadAndRender();
   } finally {
     b.classList.remove('busy');
+    if (ok) {
+      b.classList.add('done');
+      b.title = '刷新成功';
+      refreshTimer = setTimeout(() => {
+        b.classList.remove('done');
+        b.disabled = false;
+        b.title = '立即采样';
+      }, 3000);
+    } else {
+      b.disabled = false;
+      b.title = '刷新失败，点击重试';
+    }
   }
 });
 
 $('btnOptions').addEventListener('click', () => {
   chrome.runtime.openOptionsPage();
 });
+
+// ---------- 主题：默认跟随浏览器；顶栏按钮可手动切换预览效果 ----------
+function currentTheme() {
+  const forced = document.documentElement.dataset.theme;
+  if (forced === 'light' || forced === 'dark') return forced;
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+$('btnTheme').addEventListener('click', () => {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  $('btnTheme').title = next === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+  if (app.store) render();
+});
+
+// 浏览器深/浅色切换时重绘（SVG 内联颜色取自 CSS 变量）
+const themeMq = window.matchMedia('(prefers-color-scheme: light)');
+if (typeof themeMq.addEventListener === 'function') {
+  themeMq.addEventListener('change', () => {
+    if (app.store) render();
+  });
+}
 
 reloadAndRender();
