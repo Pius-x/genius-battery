@@ -1,5 +1,6 @@
 import { loadState, saveState, maskSecret, makeId, INTERVALS } from '../src/storage.js';
 import { adapters } from '../src/adapters.js';
+import { fmtMoney } from '../src/format.js';
 
 const $ = (id) => document.getElementById(id);
 const ADAPTER_LIST = Object.values(adapters).map((a) => a.id);
@@ -8,6 +9,8 @@ let draft = null;
 let editingSecrets = new Set();
 let unauthorizedOrigins = new Set();
 let noticeTimer = null;
+let toastTimer = null;
+let pendingDelete = null;
 
 function el(tag, cls) {
   const e = document.createElement(tag);
@@ -45,6 +48,27 @@ function showNotice(msg, kind) {
   }
 }
 
+function showToast(msg) {
+  const toast = $('toast');
+  $('toastText').textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 1600);
+}
+
+// ---------- 删除二次确认弹层 ----------
+function askDelete(title, desc, onConfirm) {
+  pendingDelete = onConfirm;
+  $('delTitle').textContent = title;
+  $('delDesc').textContent = desc;
+  $('delModal').style.display = 'flex';
+}
+
+function closeDeleteModal() {
+  $('delModal').style.display = 'none';
+  pendingDelete = null;
+}
+
 async function loadDraft() {
   const state = await loadState();
   draft = {
@@ -59,6 +83,7 @@ async function loadDraft() {
       adapter: g.adapter || 'packy',
       keys: (g.keys || []).map((k) => ({ id: k.id || makeId(), name: k.name || '', secret: k.secret || '' })),
     })),
+    latest: state.latest || {},
   };
   editingSecrets = new Set();
   $('intervalSel').value = String(draft.settings.intervalMin);
@@ -101,7 +126,11 @@ function buildGroupCard(group) {
   const card = el('div', 'group');
 
   const head = el('div', 'group-head');
+  const nameLbl = el('label', 'lbl');
+  nameLbl.htmlFor = 'gname-' + group.id;
+  nameLbl.textContent = '分组名';
   const nameInput = el('input', 'gname');
+  nameInput.id = 'gname-' + group.id;
   nameInput.type = 'text';
   nameInput.placeholder = '分组名';
   nameInput.value = group.name;
@@ -109,13 +138,13 @@ function buildGroupCard(group) {
     group.name = nameInput.value;
   });
 
-  const meta = el('span', 'hint group-meta');
-  const updateMeta = () => {
+  // 未授权状态标签（只显示状态，不重复展示适配器 / origin 文本）
+  const chip = el('span', 'status-chip');
+  const updateChip = () => {
     const origin = originOf(group.baseUrl);
-    const unauth = origin && unauthorizedOrigins.has(origin);
-    meta.textContent =
-      group.adapter + ' · ' + (origin || '未填写 Base URL') + (unauth ? ' · ⚠ 未授权' : '');
-    meta.classList.toggle('perm-warn', !!unauth);
+    const unauth = !!origin && unauthorizedOrigins.has(origin);
+    chip.style.display = unauth ? '' : 'none';
+    chip.textContent = unauth ? '⚠ 未授权' : '';
   };
 
   const delGroup = el('button', 'del');
@@ -123,18 +152,20 @@ function buildGroupCard(group) {
   delGroup.textContent = '删除分组';
   delGroup.addEventListener('click', () => deleteGroup(group));
 
-  head.append(nameInput, meta, delGroup);
+  head.append(nameLbl, nameInput, chip, delGroup);
 
   const urlRow = el('div', 'field-row');
-  const lbl = el('span', 'lbl');
+  const lbl = el('label', 'lbl');
+  lbl.htmlFor = 'gurl-' + group.id;
   lbl.textContent = 'Base URL';
   const urlInput = el('input', 'gurl');
+  urlInput.id = 'gurl-' + group.id;
   urlInput.type = 'text';
   urlInput.placeholder = 'https://www.packyapi.net';
   urlInput.value = group.baseUrl;
   urlInput.addEventListener('input', () => {
     group.baseUrl = urlInput.value;
-    updateMeta();
+    updateChip();
   });
   const adapterSel = el('select');
   adapterSel.title = '适配器';
@@ -147,7 +178,6 @@ function buildGroupCard(group) {
   adapterSel.value = ADAPTER_LIST.includes(group.adapter) ? group.adapter : ADAPTER_LIST[0];
   adapterSel.addEventListener('change', () => {
     group.adapter = adapterSel.value;
-    updateMeta();
   });
   urlRow.append(lbl, urlInput, adapterSel);
 
@@ -161,14 +191,16 @@ function buildGroupCard(group) {
   addKeyBtn.textContent = '+ 添加密钥';
   addKeyBtn.addEventListener('click', () => addKey(group));
 
-  updateMeta();
+  updateChip();
   card.append(head, urlRow, keyList, addKeyBtn);
   return card;
 }
 
 function buildKeyRow(group, key) {
-  const row = el('div', 'key-row' + (draft.settings.iconKeyId === key.id ? ' primary' : ''));
+  const row = el('div', 'key-row');
   row.dataset.keyId = key.id;
+
+  const main = el('div', 'key-main');
 
   const nameInput = el('input', 'kname');
   nameInput.type = 'text';
@@ -188,7 +220,8 @@ function buildKeyRow(group, key) {
     secInput.addEventListener('input', () => {
       key.secret = secInput.value;
     });
-    const done = el('button', 'mini-btn');
+    const eye = buildEyeButton(secInput);
+    const done = el('button', 'mini-btn kdone');
     done.type = 'button';
     done.textContent = '完成';
     done.addEventListener('click', () => {
@@ -200,11 +233,11 @@ function buildKeyRow(group, key) {
     secInput.addEventListener('input', () => {
       copyEdit.disabled = !secInput.value.trim();
     });
-    secretWrap.append(secInput, copyEdit, done);
+    secretWrap.append(secInput, eye, copyEdit, done);
   } else {
     const masked = el('span', 'ksecret');
     masked.textContent = maskSecret(key.secret) || '（未填写）';
-    const edit = el('button', 'mini-btn');
+    const edit = el('button', 'mini-btn keye');
     edit.type = 'button';
     edit.textContent = '编辑';
     edit.addEventListener('click', () => {
@@ -224,8 +257,69 @@ function buildKeyRow(group, key) {
   del.textContent = '删除';
   del.addEventListener('click', () => deleteKey(group, key));
 
-  row.append(nameInput, secretWrap, del);
+  main.append(nameInput, secretWrap, del);
+  row.append(main, buildKeyUsage(key));
   return row;
+}
+
+// 密钥行下方的余额进度条：长度 = 剩余余额 / 总额，颜色按剩余档位，文字只显示剩余金额
+function buildKeyUsage(key) {
+  const wrap = el('div', 'key-usage');
+  const bar = el('div', 'usage-bar');
+  const fill = el('div', 'usage-fill');
+  bar.appendChild(fill);
+  const meta = el('span', 'usage-meta');
+
+  const rec = draft.latest ? draft.latest[key.id] : null;
+  if (!rec) {
+    fill.classList.add('grey');
+    fill.style.width = '0%';
+    meta.textContent = '暂无采样数据';
+  } else if (rec.ok === true && rec.exhausted === true) {
+    fill.classList.add('red');
+    fill.style.width = '0%';
+    meta.innerHTML =
+      '剩余 <b>¥0</b>' +
+      (typeof rec.total === 'number' && rec.total > 0 ? ' / ¥' + fmtTotal(rec.total) : '');
+  } else if (rec.ok !== true) {
+    fill.classList.add('grey');
+    fill.style.width = '0%';
+    meta.classList.add('err');
+    meta.textContent = '最近一次采样失败（' + (rec.err || '未知错误') + '）';
+  } else {
+    const total = typeof rec.total === 'number' && rec.total > 0 ? rec.total : 0;
+    const remain =
+      typeof rec.remain === 'number' ? Math.max(0, rec.remain) : Math.max(0, total - (rec.used || 0));
+    const pct = Math.max(0, Math.min(100, Math.round(typeof rec.pct === 'number' ? rec.pct : total > 0 ? (remain / total) * 100 : 0)));
+    fill.style.width = pct + '%';
+    if (pct < 20) fill.classList.add('red');
+    else if (pct < 50) fill.classList.add('orange');
+    meta.innerHTML = '剩余 <b>¥' + fmtMoney(remain) + '</b>' + (total > 0 ? ' / ¥' + fmtTotal(total) : '');
+  }
+
+  wrap.append(bar, meta);
+  return wrap;
+}
+
+function fmtTotal(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '0';
+  return Number.isInteger(n) ? String(n) : fmtMoney(n);
+}
+
+function buildEyeButton(input) {
+  const eye = el('button', 'mini-btn keye');
+  eye.type = 'button';
+  eye.title = '显示 / 隐藏明文';
+  eye.innerHTML =
+    '<svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' +
+    '<svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  eye.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    eye.querySelector('.icon-eye').style.display = show ? 'none' : 'block';
+    eye.querySelector('.icon-eye-off').style.display = show ? 'block' : 'none';
+  });
+  return eye;
 }
 
 function buildCopyButton(key) {
@@ -246,6 +340,7 @@ function buildCopyButton(key) {
     }
     copy.classList.add('copied');
     copy.title = '已复制';
+    showToast('已复制密钥');
     setTimeout(() => {
       copy.classList.remove('copied');
       copy.title = '复制密钥';
@@ -280,20 +375,24 @@ async function copyText(text) {
 
 function deleteGroup(group) {
   const label = group.name.trim() || '未命名分组';
-  if (!window.confirm('确定删除分组「' + label + '」吗？')) return;
-  draft.groups = draft.groups.filter((g) => g !== group);
-  for (const k of group.keys) {
-    editingSecrets.delete(k.id);
-    if (draft.settings.iconKeyId === k.id) draft.settings.iconKeyId = null;
-  }
-  renderGroups();
+  askDelete('删除分组「' + label + '」？', '分组下的所有密钥都会一并删除；点击「保存」后生效。', () => {
+    draft.groups = draft.groups.filter((g) => g !== group);
+    for (const k of group.keys) {
+      editingSecrets.delete(k.id);
+      if (draft.settings.iconKeyId === k.id) draft.settings.iconKeyId = null;
+    }
+    renderGroups();
+  });
 }
 
 function deleteKey(group, key) {
-  group.keys = group.keys.filter((k) => k !== key);
-  editingSecrets.delete(key.id);
-  if (draft.settings.iconKeyId === key.id) draft.settings.iconKeyId = null;
-  renderGroups();
+  const label = key.name.trim() || '未命名';
+  askDelete('删除密钥「' + label + '」？', '删除后点击「保存」才会生效；对应的采样记录也会被清理。', () => {
+    group.keys = group.keys.filter((k) => k !== key);
+    editingSecrets.delete(key.id);
+    if (draft.settings.iconKeyId === key.id) draft.settings.iconKeyId = null;
+    renderGroups();
+  });
 }
 
 function addKey(group) {
@@ -444,6 +543,19 @@ $('btnCancel').addEventListener('click', async () => {
 
 $('btnSave').addEventListener('click', () => {
   onSave().catch((error) => showNotice((error && error.message) || String(error), 'error'));
+});
+
+$('delCancel').addEventListener('click', closeDeleteModal);
+$('delModal').addEventListener('click', (ev) => {
+  if (ev.target === $('delModal')) closeDeleteModal();
+});
+$('delConfirm').addEventListener('click', () => {
+  const fn = pendingDelete;
+  closeDeleteModal();
+  if (fn) fn();
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && $('delModal').style.display !== 'none') closeDeleteModal();
 });
 
 (async () => {

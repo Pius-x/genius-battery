@@ -76,9 +76,9 @@ export function computeActionState(state) {
   else if (iconKind === 'failed') color = FAIL_COLOR;
   else if (iconKind === 'exhausted') color = FAIL_COLOR;
 
-  let title = '天才电量';
+  let title = '血条余额';
   if (iconKey && iconGroup && (hasData || iconFailed || iconExhausted)) {
-    title = '天才电量 · ' + iconGroup.name + '/' + iconKey.name;
+    title = '血条余额 · ' + iconGroup.name + '/' + iconKey.name;
     if (iconExhausted) {
       title += ' · 已用尽';
       if (typeof rec.total === 'number' && rec.total > 0) {

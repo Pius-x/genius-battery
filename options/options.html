@@ -3,21 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
-<title>天才电量 · 设置</title>
+<title>血条余额 · 设置</title>
 <link rel="stylesheet" href="options.css">
 </head>
 <body>
 <div class="page">
-  <h1>天才电量 · 设置</h1>
+  <h1>血条余额 · 设置</h1>
   <div class="sub">采样周期 / 分组（Base URL + 适配器）/ 多密钥</div>
 
   <div class="win">
-    <div class="win-head"><span class="title">🔋 天才电量 · 设置</span></div>
     <div class="win-body">
       <div class="notice" id="notice" style="display:none"></div>
 
       <div class="field-row">
-        <span class="lbl">采样周期</span>
+        <label class="lbl" for="intervalSel">采样周期</label>
         <select id="intervalSel">
           <option value="5">每 5 分钟</option>
           <option value="10">每 10 分钟（默认）</option>
@@ -31,17 +30,36 @@
 
       <div id="groups"></div>
 
-      <div class="field-row add-group-row">
-        <button class="add-btn" id="addGroup" type="button">+ 添加分组</button>
-        <span class="hint">密钥只保存在本机 chrome.storage，只用于请求所属分组的 Base URL；列表仅显示掩码，点复制按钮可复制明文。工具栏图标展示哪个密钥由 popup 顶栏最后选择的密钥决定。</span>
-      </div>
+      <button class="add-btn" id="addGroup" type="button">+ 添加分组</button>
     </div>
     <div class="win-foot">
       <button class="ghost" id="btnCancel" type="button">取消</button>
       <button class="primary-btn" id="btnSave" type="button">保存</button>
     </div>
   </div>
+
+  <div class="footnote">
+    <b>说明</b>：密钥只保存在本机 chrome.storage，只用于请求所属分组的 Base URL；列表仅显示掩码，点复制按钮可复制明文。工具栏图标展示哪个密钥由 popup 顶栏最后选择的密钥决定。<br>
+    <b>进度条</b>：长度 = 剩余余额 / 总额（余额越少条越短）；颜色按剩余档位（剩余 ≥50% 绿 / 20–50% 橙 / &lt;20% 红）。
+  </div>
 </div>
+
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+  <span id="toastText">已复制密钥</span>
+</div>
+
+<div class="modal-mask" id="delModal" style="display:none">
+  <div class="modal">
+    <div class="m-title" id="delTitle">确认删除？</div>
+    <div class="m-desc" id="delDesc">此操作会移除该配置，保存设置后生效。</div>
+    <div class="m-foot">
+      <button class="ghost" id="delCancel" type="button">取消</button>
+      <button class="danger-btn" id="delConfirm" type="button">确认删除</button>
+    </div>
+  </div>
+</div>
+
 <script type="module" src="options.js"></script>
 </body>
 </html>

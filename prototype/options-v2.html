@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
-<title>天才电量 · 设置页优化原型 v2</title>
+<title>血条余额 · 设置页优化原型 v2</title>
 <style>
   :root {
     /* 深色主题（默认；跟随浏览器深色模式） */
@@ -195,7 +195,7 @@
     <span>· 演示了正常 / 已用尽 / 失败 / 未授权 / 编辑态 5 种情况</span>
   </div>
 
-  <h1>天才电量 · 设置</h1>
+  <h1>血条余额 · 设置</h1>
   <div class="sub">采样周期 / 分组（Base URL + 适配器）/ 多密钥</div>
 
   <div class="win">
@@ -243,8 +243,8 @@
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
-              <div class="usage-bar"><div class="usage-fill" style="width:37%"></div></div>
-              <span class="usage-meta">已用 <b>¥185.4</b> / ¥501（37%）</span>
+              <div class="usage-bar"><div class="usage-fill" style="width:63%"></div></div>
+              <span class="usage-meta">剩余 <b>¥315.6</b> / ¥501</span>
             </div>
           </div>
 
@@ -263,8 +263,8 @@
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
-              <div class="usage-bar"><div class="usage-fill orange" style="width:66%"></div></div>
-              <span class="usage-meta">已用 <b>¥330.9</b> / ¥501（66%）</span>
+              <div class="usage-bar"><div class="usage-fill orange" style="width:34%"></div></div>
+              <span class="usage-meta">剩余 <b>¥170.1</b> / ¥501</span>
             </div>
           </div>
 
@@ -283,8 +283,8 @@
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
-              <div class="usage-bar"><div class="usage-fill red" style="width:100%"></div></div>
-              <span class="usage-meta">已用 <b>¥501.0</b> / ¥501（100%）</span>
+              <div class="usage-bar"><div class="usage-fill red" style="width:0%"></div></div>
+              <span class="usage-meta">剩余 <b>¥0</b> / ¥501</span>
             </div>
           </div>
 
@@ -381,7 +381,7 @@
 
   <div class="footnote">
     <b>说明</b>：密钥只保存在本机 chrome.storage，只用于请求所属分组的 Base URL；列表仅显示掩码，点复制按钮可复制明文。工具栏图标展示哪个密钥由 popup 顶栏最后选择的密钥决定。<br>
-    <b>进度条</b>：长度 = 已用 / 总额；颜色按剩余档位（剩余 ≥50% 绿 / 20–50% 橙 / &lt;20% 红）；已用尽为满条红色，采样失败为灰条 + 红色说明，从未采样为空心轨道。删除操作（分组 / 密钥）按钮标红并需要二次确认；复制按钮绿色、编辑按钮蓝色、完成按钮蓝色；复制成功有底部轻提示「已复制密钥」。
+    <b>进度条</b>：长度 = 剩余余额 / 总额（余额越少条越短）；颜色按剩余档位（剩余 ≥50% 绿 / 20–50% 橙 / &lt;20% 红）；已用尽为余额 0（空条），采样失败为灰条 + 红色说明，从未采样为空心轨道。删除操作（分组 / 密钥）按钮标红并需要二次确认；复制按钮绿色、编辑按钮蓝色、完成按钮蓝色；复制成功有底部轻提示「已复制密钥」。
   </div>
 </div>
 

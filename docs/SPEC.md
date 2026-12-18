@@ -1,4 +1,4 @@
-# 天才电量（genius-battery）实现规格 v1.0
+# 血条余额（genius-battery）实现规格 v1.0
 
 > 给执行 agent：本文件是实现的唯一事实源。先读本文件，再打开 `prototype/` 下的三个定稿原型（看视觉效果与交互），然后按第 9 节「实施步骤」逐阶段实现并自测。
 > 需求、命名、交互口径已由用户确认，不要自行增删功能；有歧义以 `prototype/` 表现和本文件为准。
@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 显示名（扩展 `name`、界面标题） | **天才电量** |
+| 显示名（扩展 `name`、界面标题） | **血条余额** |
 | 项目名 / 仓库名 | `genius-battery` |
 | 工作目录 | 本文件所在仓库根目录 |
 | 形态 | Chrome 扩展，**Manifest V3**，纯原生 HTML/CSS/JS，**无构建、无依赖、无远程脚本**（MV3 CSP 禁止远程代码，图表用原生 SVG 手绘） |
@@ -24,10 +24,10 @@
 1. **多分组**：一组 = 一个 Base URL + 一个适配器（adapter）；分组可增删改。不同分组的 Base URL 可不同。
 2. **多密钥**：每个分组下可添加多个密钥；密钥共用该分组的 Base URL。可以添加、删除、编辑密钥名称/内容。
 3. **采样周期**：设置页全局一个下拉，选项 `5 / 10 / 20 / 30 / 60 / 120` 分钟，**默认 10 分钟**。
-4. **工具栏图标**：圆环进度 + 中心自绘百分比数字（不使用 Chrome badge，圆环尽量占满整个图标，见 `prototype/toolbar-icons.html` 方案 C）；进度 = popup 顶栏最后选择的密钥（`settings.iconKeyId`）的剩余百分比；悬停 title 显示「天才电量 · 分组名/密钥名 · 剩余 ¥x / ¥y（z%）」。档位颜色：≥50% 绿、20–50% 橙、<20% 红（与 popup 环形图同阈值同色值）。失败 `!` 仅针对当前图标展示密钥。
+4. **工具栏图标**：圆环进度 + 中心自绘百分比数字（不使用 Chrome badge，圆环尽量占满整个图标，见 `prototype/toolbar-icons.html` 方案 C）；进度 = popup 顶栏最后选择的密钥（`settings.iconKeyId`）的剩余百分比；悬停 title 显示「血条余额 · 分组名/密钥名 · 剩余 ¥x / ¥y（z%）」。档位颜色：≥50% 绿、20–50% 橙、<20% 红（与 popup 环形图同阈值同色值）。失败 `!` 仅针对当前图标展示密钥。
 5. **图标展示密钥**：不再在设置页提供「图标展示」勾选（也不显示任何只读标记）；由 popup 顶栏最后选择的密钥决定（选择会持久化到 `settings.iconKeyId`，并在切换时通知后台立即重绘图标）。保存设置时若 `iconKeyId` 为空则默认取第一个密钥。未配置时为灰色空环、无数字。
 6. **Popup 小窗**（点击工具栏图标弹出，宽 360px，无圆角无外层边框，见 `prototype/popup-history.html`）：
-   - 顶栏：`🔋 天才电量` + **顶栏密钥切换按钮**（显示当前 `分组名 / 密钥名`，宽度随文本自适应，点击展开候选菜单，点击某项直接切换并收起）+ 右侧**仅图标的刷新按钮**（请求中转圈，至少转一圈 800ms；成功后换成 ✓ 图标并禁用 3 秒，之后恢复可点击）
+   - 顶栏：`🔋 血条余额` + **顶栏密钥切换按钮**（显示当前 `分组名 / 密钥名`，宽度随文本自适应，点击展开候选菜单，点击某项直接切换并收起）+ 右侧**仅图标的刷新按钮**（请求中转圈，至少转一圈 800ms；成功后换成 ✓ 图标并禁用 3 秒，之后恢复可点击）
    - **主题**：跟随浏览器 `prefers-color-scheme` 自动切换深色/浅色两套配色（不提供手动切换按钮）；图表 SVG 颜色从 CSS 变量读取，系统主题变化时监听 `matchMedia` 重绘
    - **同一屏只展示当前选中的这一个密钥**，不把所有密钥平铺同屏
    - 主区：**68px 小环形电量**（环内显示百分比 + 「剩余」）+ 右侧三行（剩余 ¥x / 总额、已用、今日消耗）
@@ -52,15 +52,15 @@
 ```json
 {
   "manifest_version": 3,
-  "name": "天才电量",
+  "name": "血条余额",
   "version": "0.1.0",
-  "description": "在工具栏用电池图标显示 API 额度余量，点击查看当日消耗曲线",
+  "description": "在工具栏用圆环图标显示 API 额度余量，点击查看当日消耗曲线与每日统计",
   "permissions": ["storage", "alarms", "clipboardWrite"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "天才电量",
+    "default_title": "血条余额",
     "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
   },
   "options_page": "options/options.html",
@@ -231,7 +231,7 @@ export const adapters = {
 
 ### 6.2 画什么（方案 C：圆环进度 + 自绘数字，不使用 Chrome badge）
 
-> 原型见 `prototype/toolbar-icons.html`（方案 C 定稿）。Chrome 原生 badge 固定在图标右下角且字号不可调，会遮挡电池，因此图标改为自绘。
+> 原型见 `prototype/toolbar-icons.html`（方案 C 定稿）。Chrome 原生 badge 固定在图标右下角且字号不可调，会遮挡图标，因此图标改为自绘。
 
 - **按目标像素尺寸原生绘制**（16 / 32 / 48 各自直接按像素坐标绘制，**不做 `ctx.scale(size/32)` 缩放**，文字更清晰、数字可以真正放大）：
   - `cx = cy = size/2`，线宽 `lw = size * 0.115`（16px 时约 1.8px），半径 `r = size/2 - lw/2`，外径 = `size/2` **贴满整个图标**。
@@ -247,10 +247,10 @@ export const adapters = {
   - `failed`（仅当前图标展示密钥 `latest[k].ok === false`）：`iconKind='failed'`、`iconText='!'`、`color='#f04d4d'`、`arcPct` 沿用上次成功的 `pct`（无成功数据则 0）。其它密钥失败**不影响**工具栏图标。
   - `unconfigured`（无 `iconKeyId` / 找不到密钥 / 无 latest）：`iconKind='unconfigured'`、`iconText=''`、`arcPct=0`、`color=null` → 灰色空环。
 - title（`chrome.action.setTitle({ title })`）：
-  - 正常：`天才电量 · ${group.name}/${key.name} · 剩余 ¥${remain} / ¥${total}（${pct}%）`（金额保留 1~3 位，参见 fmtMoney：>=100 一位小数、>=1 两位、否则三位）
-  - 额度已用尽：`天才电量 · ${group.name}/${key.name} · 已用尽`（有 total 时追加 `（剩余 ¥0 / ¥${total}）`）
-  - 图标展示密钥采样失败：后面追加 ` · ⚠ 采样失败`；若此前无成功数据则 title 为 `天才电量 · ${group.name}/${key.name} · ⚠ 采样失败`
-  - 未配置：`天才电量`
+  - 正常：`血条余额 · ${group.name}/${key.name} · 剩余 ¥${remain} / ¥${total}（${pct}%）`（金额保留 1~3 位，参见 fmtMoney：>=100 一位小数、>=1 两位、否则三位）
+  - 额度已用尽：`血条余额 · ${group.name}/${key.name} · 已用尽`（有 total 时追加 `（剩余 ¥0 / ¥${total}）`）
+  - 图标展示密钥采样失败：后面追加 ` · ⚠ 采样失败`；若此前无成功数据则 title 为 `血条余额 · ${group.name}/${key.name} · ⚠ 采样失败`
+  - 未配置：`血条余额`
 
 ---
 
@@ -291,17 +291,27 @@ export const adapters = {
 
 - 读 storage 渲染；编辑全部在内存；点「保存」才写回 storage。
 - 采样周期下拉：6 个选项，值 5/10/20/30/60/120 分钟；默认 10。
+- 页面不重复标题（没有卡片内的 `.win-head`）；底部有脚注说明（密钥存储说明 + 进度条口径）。
 - 分组卡片：
-  - 分组名（可编辑 input）、Base URL（input，需校验 `http(s)://` 开头）、适配器下拉（只有 `packy`）、`删除分组`（确认后移除；若该组含 `iconKeyId` 对应密钥则清空 iconKeyId）
-  - 密钥行：名称 input、secret（**password 类型 input** 或掩码显示 + 编辑按钮；明文仅编辑时可见）、复制按钮（`navigator.clipboard.writeText` 复制明文 secret，失败降级 `execCommand('copy')`，成功后图标短暂变 ✓）、`删除`；无「图标展示」单选、无「工具栏图标」文字标记
+  - 分组头：`分组名` 标签 + 可编辑 input、`⚠ 未授权` 状态标签（仅未授权时显示）、`删除分组`（红色；点击弹二次确认弹层，确认后移除；若该组含 `iconKeyId` 对应密钥则清空 iconKeyId）
+  - Base URL 行：`Base URL` 标签 + input（需校验 `http(s)://` 开头）、适配器下拉（只有 `packy`）
+  - 密钥行：两层结构——第一行：名称 input（自适应宽度）、secret（**password 类型 input** 或掩码显示 + 编辑按钮，编辑态有眼睛按钮切换明文/密文）、复制按钮（绿色、`navigator.clipboard.writeText` 复制明文 secret，失败降级 `execCommand('copy')`，成功后图标短暂变 ✓ 并弹底部 toast「已复制密钥」）、`删除`（红色）；第二行：**余额进度条**（见下）
+  - 无「图标展示」单选、无「工具栏图标」文字标记、密钥行无高亮。
   - `+ 添加密钥`：向该组追加空密钥行（内存 id）
-  - `+ 添加分组`：追加空分组
+  - `+ 添加分组`：追加空分组（在卡片下方）
+- **余额进度条**（每密钥行一行 `.key-usage`，`.usage-fill` 宽度 = **剩余余额 / 总额** 的百分比，余额越少条越短；颜色按剩余档位：剩余 ≥50% 绿 / 20–50% 橙 / <20% 红）：
+  - 正常：条宽 = 剩余百分比，颜色按档位，右侧 `剩余 ¥x / ¥y`（不显示百分比）
+  - 已用尽（`exhausted:true`）：条宽 0（红色），`剩余 ¥0 / ¥y`
+  - 采样失败（`ok:false`）：灰条 0，红色说明 `最近一次采样失败（<err>）`
+  - 无记录：灰条 0，`暂无采样数据`
+  - 数据来自 `state.latest[keyId]`；进度条不参与保存。
+- 样式跟随浏览器深浅主题（`prefers-color-scheme`）：浅色下分组卡片 `--panel-2` 与密钥行 `--row-bg` 拉开层次；输入 focus 有蓝色 focus ring；保存 / 取消按钮栏 `position: sticky; bottom: 0` 吸底。
 - 保存流程：
   1. 校验：至少一个分组？可以允许空（清空配置）；每个分组要 name、合法 baseUrl；每个密钥要 name、secret；重复 id 处理。
   2. 生成最终 `groups` / `settings`（`iconKeyId`），在保存点击回调里**先同步调用一次** `chrome.permissions.request({ origins: [...全部 origin + '/*'] })`（此前不能有 `await`，否则失去用户手势）；返回 false 时再用 `contains` 逐个判断哪些 origin 未授权。被拒绝的 origin 记录为未授权，保存后提示「未授权 <origin>，该分组无法采样」并在该分组上标出「⚠ 未授权」。
   3. 仅写 `chrome.storage.local.set({ groups, settings })`；发 `{type:'settingsUpdated'}` 给 background：background 清理已删除密钥对应的 `latest` / `history`、重建 alarm、重绘图标、立即采样一次（`latest/history` 的写入统一由 background 串行处理，避免与采样互相覆盖）。保存成功提示（如页面顶部 toast「已保存」）。
 - 「取消」：重载 storage 丢弃编辑。
-- 样式照 `prototype/options.html`。
+- 样式照 `prototype/options-v2.html`（定稿原型）。
 
 ---
 
@@ -346,7 +356,7 @@ genius-battery/
 
 ## 11. 验收清单（手工，在 Chrome 上加载真实扩展后逐条过）
 
-- [ ] `chrome://extensions` 加载无报错；工具栏出现电池图标，初始为灰色空电池
+- [ ] `chrome://extensions` 加载无报错；工具栏出现圆环图标，初始为灰色空环
 - [ ] 设置页能加分组（Base URL = `https://www.packyapi.net`，适配器 packy）、加 2 个密钥并保存；保存时弹出该域名权限授权；授权后自动采样一次，工具栏图标出现圆环 + 中心数字，hover 有 title；密钥行复制按钮能复制明文 secret
 - [ ] popup 顶栏切换密钥后记住选择（重新打开 popup 仍选中该密钥），且工具栏图标/title 立即变为该密钥（无需等待下一轮采样）
 - [ ] popup 顶栏密钥切换：按钮显示当前 `分组 / 密钥` 且宽度随文本自适应；点击展开候选菜单，点击某项直接切换，一屏只显示选中的那个；点击外部 / Esc 关闭
