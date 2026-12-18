@@ -99,9 +99,9 @@
   .group-head .gname { flex: 1 1 200px; min-width: 140px; max-width: 320px; font-weight: 600; }
   .group-head .status-chip { flex: none; font-size: 10px; padding: 1px 7px; border-radius: 5px;
     border: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn-text); white-space: nowrap; }
-  .group-head .del { margin-left: auto; color: var(--muted); font-size: 12px; cursor: pointer;
+  .group-head .del { margin-left: auto; color: var(--red); font-size: 12px; cursor: pointer;
     background: transparent; border: 0; padding: 0; flex: none; }
-  .group-head .del:hover { color: var(--red); }
+  .group-head .del:hover { color: var(--red); opacity: .8; text-decoration: underline; }
 
   .key-list { display: flex; flex-direction: column; gap: 6px; }
   .key-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 7px;
@@ -112,8 +112,8 @@
   .key-row .ksecret { flex: 1; min-width: 0; font-family: Consolas, monospace; font-size: 11px; color: var(--muted);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .key-row .ksecret-input { flex: 1; min-width: 80px; font-family: Consolas, monospace; font-size: 11px; padding: 4px 6px; }
-  .key-row .kdel { color: var(--muted); cursor: pointer; font-size: 12px; background: transparent; border: 0; padding: 0; flex: none; }
-  .key-row .kdel:hover { color: var(--red); }
+  .key-row .kdel { color: var(--red); cursor: pointer; font-size: 12px; background: transparent; border: 0; padding: 0; flex: none; }
+  .key-row .kdel:hover { opacity: .8; text-decoration: underline; }
   .mini-btn { background: transparent; border: 1px solid var(--line); color: var(--muted);
     border-radius: 6px; padding: 2px 6px; font-size: 10px; cursor: pointer; flex: none;
     display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
@@ -122,7 +122,13 @@
   .mini-btn:disabled { opacity: .4; cursor: default; }
   .kcopy, .keye { padding: 3px 5px; }
   .kcopy .icon-check, .keye .icon-check { display: none; }
-  .kcopy.copied { color: var(--green); border-color: var(--green); }
+  .keye { color: var(--blue); border-color: var(--blue); }
+  .keye:hover { color: var(--blue); border-color: var(--blue); opacity: .8; }
+  .kdone { color: var(--blue); border-color: var(--blue); }
+  .kdone:hover { color: var(--blue); border-color: var(--blue); opacity: .8; }
+  .kcopy { color: var(--green); border-color: var(--green); }
+  .kcopy:hover { color: var(--green); border-color: var(--green); opacity: .8; }
+  .kcopy.copied { color: var(--green); border-color: var(--green); opacity: 1; }
   .kcopy.copied .icon-copy { display: none; }
   .kcopy.copied .icon-check { display: block; }
 
@@ -135,12 +141,6 @@
   .usage-fill.grey { background: var(--muted); }
   .usage-meta { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
   .usage-meta b { color: var(--text); font-weight: 600; }
-  .usage-tag { display: inline-block; margin-left: 6px; font-size: 10px; padding: 0 5px; line-height: 1.5;
-    border-radius: 4px; border: 1px solid transparent; vertical-align: 1px; }
-  .usage-tag.ok { color: var(--green); border-color: var(--green); }
-  .usage-tag.warn { color: var(--orange); border-color: var(--orange); background: var(--warn-bg); }
-  .usage-tag.err { color: var(--red); border-color: var(--red); background: var(--err-bg); }
-  .usage-tag.muted { color: var(--muted); border-color: var(--line-strong); }
 
   .add-btn { align-self: flex-start; background: transparent; border: 1px dashed var(--line-strong); color: var(--muted);
     border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
@@ -158,6 +158,26 @@
   .empty-hint { color: var(--muted); font-size: 12px; border: 1px dashed var(--line);
     border-radius: 10px; padding: 18px; text-align: center; }
 
+
+
+  /* 复制成功提示（轻提示，1.6s 自动消失） */
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(6px);
+    background: var(--head-bg); border: 1px solid var(--ok-border); color: var(--ok-text);
+    border-radius: 8px; padding: 6px 12px; font-size: 12px; display: flex; align-items: center; gap: 6px;
+    box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 200; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast svg { width: 13px; height: 13px; display: block; }
+
+  /* 二次确认对话框（原型演示；正式实现用同样样式的内联弹层或 window.confirm） */
+  .modal-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex;
+    align-items: center; justify-content: center; z-index: 100; }
+  .modal { width: 320px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: var(--shadow); padding: 16px 16px 12px; }
+  .modal .m-title { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+  .modal .m-desc { font-size: 12px; color: var(--muted); margin: 0 0 14px; line-height: 1.7; }
+  .modal .m-foot { display: flex; justify-content: flex-end; gap: 8px; }
+  .danger-btn { background: var(--red); border: 0; color: #fff; font-weight: 600; border-radius: 8px;
+    padding: 6px 14px; cursor: pointer; font-size: 12px; }
   .footnote { margin-top: 12px; padding: 0 4px; color: var(--muted); font-size: 11px; line-height: 1.8; }
   .footnote b { color: var(--text); font-weight: 600; }
 </style>
@@ -218,13 +238,13 @@
                   <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                   <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
                 </button>
-                <button class="mini-btn" type="button">编辑</button>
+                <button class="mini-btn keye" type="button">编辑</button>
               </div>
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
               <div class="usage-bar"><div class="usage-fill" style="width:37%"></div></div>
-              <span class="usage-meta">已用 <b>¥185.4</b> / ¥501（37%）<span class="usage-tag ok">剩余 63%</span></span>
+              <span class="usage-meta">已用 <b>¥185.4</b> / ¥501（37%）</span>
             </div>
           </div>
 
@@ -238,13 +258,13 @@
                   <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                   <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
                 </button>
-                <button class="mini-btn" type="button">编辑</button>
+                <button class="mini-btn keye" type="button">编辑</button>
               </div>
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
               <div class="usage-bar"><div class="usage-fill orange" style="width:66%"></div></div>
-              <span class="usage-meta">已用 <b>¥330.9</b> / ¥501（66%）<span class="usage-tag ok" style="color:var(--orange);border-color:var(--orange)">剩余 34%</span></span>
+              <span class="usage-meta">已用 <b>¥330.9</b> / ¥501（66%）</span>
             </div>
           </div>
 
@@ -258,13 +278,13 @@
                   <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                   <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
                 </button>
-                <button class="mini-btn" type="button">编辑</button>
+                <button class="mini-btn keye" type="button">编辑</button>
               </div>
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
               <div class="usage-bar"><div class="usage-fill red" style="width:100%"></div></div>
-              <span class="usage-meta">已用 <b>¥501.0</b> / ¥501（100%）<span class="usage-tag warn">已用尽</span></span>
+              <span class="usage-meta">已用 <b>¥501.0</b> / ¥501（100%）</span>
             </div>
           </div>
 
@@ -278,13 +298,13 @@
                   <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                   <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
                 </button>
-                <button class="mini-btn" type="button">编辑</button>
+                <button class="mini-btn keye" type="button">编辑</button>
               </div>
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
               <div class="usage-bar"><div class="usage-fill grey" style="width:0%"></div></div>
-              <span class="usage-meta" style="color:var(--red)">最近一次采样失败（HTTP 401 无效的令牌）<span class="usage-tag err">失败</span></span>
+              <span class="usage-meta" style="color:var(--red)">最近一次采样失败（HTTP 401 无效的令牌）</span>
             </div>
           </div>
 
@@ -302,13 +322,13 @@
                   <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                   <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
                 </button>
-                <button class="mini-btn" type="button">完成</button>
+                <button class="mini-btn kdone" type="button">完成</button>
               </div>
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
               <div class="usage-bar"><div class="usage-fill grey" style="width:0%"></div></div>
-              <span class="usage-meta">暂无采样数据<span class="usage-tag muted">未采样</span></span>
+              <span class="usage-meta">暂无采样数据</span>
             </div>
           </div>
         </div>
@@ -338,13 +358,13 @@
                   <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                   <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
                 </button>
-                <button class="mini-btn" type="button">编辑</button>
+                <button class="mini-btn keye" type="button">编辑</button>
               </div>
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
               <div class="usage-bar"><div class="usage-fill grey" style="width:0%"></div></div>
-              <span class="usage-meta">暂无采样数据<span class="usage-tag muted">未采样</span></span>
+              <span class="usage-meta">暂无采样数据</span>
             </div>
           </div>
         </div>
@@ -361,7 +381,24 @@
 
   <div class="footnote">
     <b>说明</b>：密钥只保存在本机 chrome.storage，只用于请求所属分组的 Base URL；列表仅显示掩码，点复制按钮可复制明文。工具栏图标展示哪个密钥由 popup 顶栏最后选择的密钥决定。<br>
-    <b>进度条</b>：长度 = 已用 / 总额；颜色按剩余档位（剩余 ≥50% 绿 / 20–50% 橙 / &lt;20% 红）；已用尽为满条红色 +「已用尽」，采样失败为灰条 + 红色说明，从未采样为空心轨道。
+    <b>进度条</b>：长度 = 已用 / 总额；颜色按剩余档位（剩余 ≥50% 绿 / 20–50% 橙 / &lt;20% 红）；已用尽为满条红色，采样失败为灰条 + 红色说明，从未采样为空心轨道。删除操作（分组 / 密钥）按钮标红并需要二次确认；复制按钮绿色、编辑按钮蓝色、完成按钮蓝色；复制成功有底部轻提示「已复制密钥」。
+  </div>
+</div>
+
+
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+  <span id="toastText">已复制密钥</span>
+</div>
+
+<div class="modal-mask" id="delModal" style="display:none">
+  <div class="modal">
+    <div class="m-title" id="delTitle">确认删除？</div>
+    <div class="m-desc" id="delDesc">此操作会移除该配置，保存设置后生效。</div>
+    <div class="m-foot">
+      <button class="ghost" type="button" id="delCancel">取消</button>
+      <button class="danger-btn" type="button" id="delConfirm">确认删除</button>
+    </div>
   </div>
 </div>
 
@@ -390,12 +427,59 @@
     btnEye.querySelector('.icon-eye-off').style.display = show ? 'block' : 'none';
   });
 
-  // 复制按钮：短暂显示 ✓（原型里仅改样式，不真正写剪贴板）
+  // 复制按钮：短暂显示 ✓ + 底部轻提示「已复制密钥」（原型里仅改样式，不真正写剪贴板）
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+  function showToast(msg) {
+    document.getElementById('toastText').textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 1600);
+  }
   document.querySelectorAll('.kcopy').forEach(function (b) {
     b.addEventListener('click', function () {
       b.classList.add('copied');
+      showToast('已复制密钥');
       setTimeout(function () { b.classList.remove('copied'); }, 1200);
     });
+  });
+
+  // 删除按钮：二次确认弹层（确认后从原型里移除该项）
+  var delModal = document.getElementById('delModal');
+  var delTitle = document.getElementById('delTitle');
+  var delDesc = document.getElementById('delDesc');
+  var pendingTarget = null;
+  function closeDelModal() {
+    delModal.style.display = 'none';
+    pendingTarget = null;
+  }
+  function askDelete(target, title, desc) {
+    pendingTarget = target;
+    delTitle.textContent = title;
+    delDesc.textContent = desc;
+    delModal.style.display = 'flex';
+  }
+  document.querySelectorAll('.key-row .kdel').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var row = b.closest('.key-row');
+      var name = row.querySelector('.kname') ? row.querySelector('.kname').value : '该密钥';
+      askDelete(row, '删除密钥「' + name + '」？', '删除后点击「保存」才会生效；对应的采样记录也会被清理。');
+    });
+  });
+  document.querySelectorAll('.group-head .del').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var group = b.closest('.group');
+      var name = group.querySelector('.gname') ? group.querySelector('.gname').value : '该分组';
+      askDelete(group, '删除分组「' + name + '」？', '分组下的所有密钥都会一并删除；点击「保存」后生效。');
+    });
+  });
+  document.getElementById('delCancel').addEventListener('click', closeDelModal);
+  delModal.addEventListener('click', function (ev) {
+    if (ev.target === delModal) closeDelModal();
+  });
+  document.getElementById('delConfirm').addEventListener('click', function () {
+    if (pendingTarget) pendingTarget.remove();
+    closeDelModal();
   });
 })();
 </script>
