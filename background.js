@@ -150,3 +150,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   return false;
 });
+
+// Service worker 每次启动（包括在 chrome://extensions 点「重新加载」后）先用当前 storage 重绘工具栏图标，
+// 不等下一次 alarm；这样旧版本遗留的 badge（如之前的 !）会立刻被纠正为「图标展示」密钥的当前状态
+async function refreshActionFromStorage() {
+  try {
+    const state = await loadState();
+    await updateAction(state);
+  } catch (error) {
+    console.error('[genius-battery] refresh action failed:', error);
+  }
+}
+
+refreshActionFromStorage();

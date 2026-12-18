@@ -122,7 +122,9 @@ function sendMessage(msg) {
   });
 }
 
-test.beforeEach(() => {
+test.beforeEach(async () => {
+  // 让 background.js 顶层 refreshActionFromStorage() 的异步初始化先跑完
+  await new Promise((r) => setTimeout(r, 5));
   actionCalls.length = 0;
   fetchCalls = 0;
 });
