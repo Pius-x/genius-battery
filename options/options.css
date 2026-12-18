@@ -89,8 +89,6 @@ select:focus, input[type=text]:focus, input[type=password]:focus { border-color:
 .kcopy.copied { color: var(--green); border-color: var(--green); }
 .kcopy.copied .icon-copy { display: none; }
 .kcopy.copied .icon-check { display: block; }
-.ktag { font-size: 10px; color: var(--green); border: 1px solid var(--green); border-radius: 5px;
-  padding: 1px 5px; flex: none; white-space: nowrap; }
 .add-btn { align-self: flex-start; background: transparent; border: 1px dashed var(--line-strong); color: var(--muted);
   border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
 .add-btn:hover { color: var(--text); border-color: var(--line-stronger); }

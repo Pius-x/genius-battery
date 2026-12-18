@@ -248,7 +248,7 @@ test('stats: 2026-12-18 工作日与预期日耗', () => {
   assert.equal(expectedDaily({ ok: true, total: 501, used: 185.4, remain: 315.6 }, new Date(2026, 11, 31)), null);
 });
 
-test('computeActionState: 三档颜色 / badge / title', () => {
+test('computeActionState: 圆环三档颜色 / 自绘数字 / title（方案 C，不使用 badge）', () => {
   const base = {
     settings: { iconKeyId: 'k1' },
     groups: [{ name: 'Packy 主账号', keys: [{ id: 'k1', name: '令牌 A' }] }],
@@ -259,20 +259,21 @@ test('computeActionState: 三档颜色 / badge / title', () => {
     latest: { k1: { ok: true, used: 185.4, total: 501, remain: 315.6, pct: 63 } },
   });
   assert.equal(st.pct, 63);
+  assert.equal(st.iconKind, 'ok');
   assert.equal(st.color, '#34d399');
-  assert.equal(st.badgeText, '63');
-  assert.equal(st.badgeBgColor, '#2c7a5b');
+  assert.equal(st.iconText, '63');
+  assert.equal(st.arcPct, 63);
   assert.equal(st.title, '天才电量 · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）');
 
   st = computeActionState({ ...base, latest: { k1: { ok: true, used: 330.9, total: 501, remain: 170.1, pct: 34 } } });
   assert.equal(st.color, '#f5a524');
-  assert.equal(st.badgeBgColor, '#9a6718');
+  assert.equal(st.iconText, '34');
 
   st = computeActionState({ ...base, latest: { k1: { ok: true, used: 460.9, total: 501, remain: 40.1, pct: 8 } } });
   assert.equal(st.color, '#f04d4d');
-  assert.equal(st.badgeBgColor, '#9a2f2f');
+  assert.equal(st.iconText, '8');
 
-  // 非「图标展示」密钥失败 → 不影响 badge / title / 图标
+  // 非「图标展示」密钥失败 → 不影响 title / 图标
   const twoKeys = {
     settings: { iconKeyId: 'k1' },
     groups: [{ name: 'Packy 主账号', keys: [{ id: 'k1', name: '令牌 A' }, { id: 'k2', name: '令牌 B' }] }],
@@ -284,13 +285,12 @@ test('computeActionState: 三档颜色 / badge / title', () => {
       k2: { ok: false, used: null, total: null, remain: null, pct: null, err: 'HTTP 401' },
     },
   });
-  assert.equal(st.badgeText, '63');
-  assert.equal(st.badgeBgColor, '#2c7a5b');
-  assert.equal(st.pct, 63);
+  assert.equal(st.iconKind, 'ok');
+  assert.equal(st.iconText, '63');
   assert.equal(st.color, '#34d399');
   assert.equal(st.title, '天才电量 · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）');
 
-  // 「图标展示」密钥失败（此前有成功数据）→ badge '!' 红底，图标按上次成功 pct，title 追加失败提示
+  // 「图标展示」密钥失败（此前有成功数据）→ 红环 + '!'，圆弧沿用上次成功 pct，title 追加失败提示
   st = computeActionState({
     ...twoKeys,
     latest: {
@@ -298,33 +298,38 @@ test('computeActionState: 三档颜色 / badge / title', () => {
       k2: { ok: true, used: 330.9, total: 501, remain: 170.1, pct: 34 },
     },
   });
-  assert.equal(st.badgeText, '!');
-  assert.equal(st.badgeBgColor, '#9a2f2f');
+  assert.equal(st.iconKind, 'failed');
+  assert.equal(st.iconText, '!');
+  assert.equal(st.color, '#f04d4d');
+  assert.equal(st.arcPct, 63);
   assert.equal(st.pct, 63);
-  assert.equal(st.color, '#34d399');
   assert.ok(st.title.includes('⚠ 采样失败'));
   assert.ok(st.title.includes('剩余 ¥315.6 / ¥501.0（63%）'));
 
-  // 「图标展示」密钥失败且无任何成功数据 → badge '!'，空电池，title 带分组/密钥名与失败提示
+  // 「图标展示」密钥失败且无任何成功数据 → 红环 '!'，无数据，title 带分组/密钥名与失败提示
   st = computeActionState({
     ...twoKeys,
     latest: { k1: { ok: false, used: null, total: null, remain: null, pct: null, err: 'HTTP 401' } },
   });
   assert.equal(st.hasData, false);
-  assert.equal(st.badgeText, '!');
-  assert.equal(st.badgeBgColor, '#9a2f2f');
-  assert.equal(st.color, null);
+  assert.equal(st.iconKind, 'failed');
+  assert.equal(st.iconText, '!');
+  assert.equal(st.arcPct, 0);
+  assert.equal(st.color, '#f04d4d');
   assert.equal(st.title, '天才电量 · Packy 主账号/令牌 A · ⚠ 采样失败');
 
-  // 未配置 → 空电池无 badge
+  // 未配置 → 灰色空环，无数字
   st = computeActionState({ settings: { iconKeyId: null }, groups: [], latest: {} });
   assert.equal(st.hasData, false);
-  assert.equal(st.badgeText, '');
+  assert.equal(st.iconKind, 'unconfigured');
+  assert.equal(st.iconText, '');
+  assert.equal(st.color, null);
   assert.equal(st.title, '天才电量');
 
   // 已配置但无 latest
   st = computeActionState({ ...base, latest: {} });
   assert.equal(st.hasData, false);
-  assert.equal(st.badgeText, '');
+  assert.equal(st.iconKind, 'unconfigured');
+  assert.equal(st.iconText, '');
   assert.equal(st.title, '天才电量');
 });

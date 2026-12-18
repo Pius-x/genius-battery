@@ -219,22 +219,12 @@ function buildKeyRow(group, key) {
     secretWrap.append(masked, copy, edit);
   }
 
-  // 当前工具栏图标展示的密钥（由 popup 顶栏最后选择决定，此处只读标记）
-  let tag = null;
-  if (draft.settings.iconKeyId === key.id) {
-    tag = el('span', 'ktag');
-    tag.textContent = '工具栏图标';
-    tag.title = '当前工具栏图标展示的密钥（在 popup 顶栏切换密钥即可更换）';
-  }
-
   const del = el('button', 'kdel');
   del.type = 'button';
   del.textContent = '删除';
   del.addEventListener('click', () => deleteKey(group, key));
 
-  row.append(nameInput, secretWrap);
-  if (tag) row.append(tag);
-  row.append(del);
+  row.append(nameInput, secretWrap, del);
   return row;
 }
 

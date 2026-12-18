@@ -1,20 +1,19 @@
-// 工具栏电池图标 / badge / title
+// 工具栏图标（方案 C：圆环进度 + 自绘数字，不使用 Chrome badge）/ title
 
 import { fmtMoney } from './format.js';
 
-const STROKE_COLOR = '#8b909a';
+const TRACK_COLOR = '#555a66';
+const EMPTY_RING_COLOR = '#8b909a';
+const FAIL_COLOR = '#f04d4d';
 const ICON_SIZES = [16, 32, 48];
 
 export function tierColor(pct) {
   return pct >= 50 ? '#34d399' : pct >= 20 ? '#f5a524' : '#f04d4d';
 }
 
-export function badgeBg(pct) {
-  return pct >= 50 ? '#2c7a5b' : pct >= 20 ? '#9a6718' : '#9a2f2f';
-}
-
 /**
- * 计算图标/badge/title 的最终状态（纯函数，可单测）
+ * 计算图标/title 的最终状态（纯函数，可单测）
+ * iconKind: 'ok' | 'failed' | 'unconfigured'
  */
 export function computeActionState(state) {
   const settings = state.settings || {};
@@ -52,19 +51,24 @@ export function computeActionState(state) {
     : 0;
   const ratio = hasData ? Math.max(0, Math.min(1, remain / rec.total)) : 0;
 
-  // 失败态只看「图标展示」的密钥；其它密钥失败不影响工具栏图标
+  // 失败态只看当前图标展示密钥；其它密钥失败不影响工具栏图标
   const iconFailed = !!(rec && rec.ok === false);
 
-  let badgeText = '';
-  let badgeBgColor = null;
-  if (iconFailed) {
-    badgeText = '!';
-    badgeBgColor = '#9a2f2f';
-  } else if (hasData) {
-    // 只显示数字（不带 %），badge 更窄更紧凑
-    badgeText = String(pct);
-    badgeBgColor = badgeBg(pct);
-  }
+  let iconKind = 'unconfigured';
+  if (!iconKey) iconKind = 'unconfigured';
+  else if (iconFailed) iconKind = 'failed';
+  else if (hasData) iconKind = 'ok';
+
+  // 图标内数字：正常为剩余百分比整数；失败为 '!'；未配置不显示数字
+  let iconText = '';
+  if (iconKind === 'failed') iconText = '!';
+  else if (iconKind === 'ok') iconText = String(pct);
+
+  // 进度弧百分比：正常按 pct；失败沿用上次成功的 pct（无数据则 0）；未配置 0
+  const arcPct = iconKind === 'ok' ? pct : iconKind === 'failed' && hasData ? pct : 0;
+  let color = null;
+  if (iconKind === 'ok') color = tierColor(pct);
+  else if (iconKind === 'failed') color = FAIL_COLOR;
 
   let title = '天才电量';
   if (iconKey && iconGroup && (hasData || iconFailed)) {
@@ -86,47 +90,55 @@ export function computeActionState(state) {
     hasData,
     pct,
     ratio,
-    color: hasData ? tierColor(pct) : null,
-    badgeText,
-    badgeBgColor,
+    color,
+    iconKind,
+    iconText,
+    arcPct,
     title,
     iconKeyId: iconKey ? iconKey.id : null,
   };
 }
 
-function drawBatteryIcon(size, ratio, color) {
+// 32×32 设计坐标绘制：圆环外径 = r + lw/2 = 13 + 2.5 = 15.5，几乎贴满整个图标
+function drawRingIcon(size, st) {
   const canvas = new OffscreenCanvas(size, size);
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, size, size);
+  ctx.scale(size / 32, size / 32);
 
-  const scale = size / 24;
-  const oy = (size - 15 * scale) / 2;
-  ctx.save();
-  ctx.translate(0, oy);
-  ctx.scale(scale, scale);
+  const cx = 16;
+  const cy = 16;
+  const r = 13;
+  ctx.lineWidth = 5;
 
-  // 电池轮廓
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = STROKE_COLOR;
+  // 轨道环（未配置时用更亮的灰）
+  ctx.strokeStyle = st.iconKind === 'unconfigured' ? EMPTY_RING_COLOR : TRACK_COLOR;
   ctx.beginPath();
-  ctx.roundRect(0.75, 0.75, 19, 13.5, 3);
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 右侧端子
-  ctx.fillStyle = STROKE_COLOR;
-  ctx.beginPath();
-  ctx.roundRect(20.6, 4.5, 2.4, 6, 1.2);
-  ctx.fill();
-
-  // 填充（0 时为空电池；有剩余但极少时至少 2px 可见）
-  if (ratio > 0 && color) {
-    const w = Math.max(2, Math.min(17, ratio * 17));
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(2.5, 2.5, w, 10, 1.7);
-    ctx.fill();
+  if (st.iconKind === 'unconfigured') {
+    return ctx.getImageData(0, 0, size, size);
   }
-  ctx.restore();
+
+  // 进度圆弧（顶部 12 点方向顺时针）
+  if (st.arcPct > 0) {
+    ctx.strokeStyle = st.color || FAIL_COLOR;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + (st.arcPct / 100) * Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 中心数字 / !
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const text = st.iconText || '';
+  const fontSize = text.length >= 3 ? 11 : text === '!' ? 18 : 14;
+  ctx.font = '700 ' + fontSize + 'px "Segoe UI", "Microsoft YaHei UI", Arial, sans-serif';
+  ctx.fillText(text, cx, cy + 0.8);
+
   return ctx.getImageData(0, 0, size, size);
 }
 
@@ -135,19 +147,10 @@ export async function updateAction(state) {
 
   const imageData = {};
   for (const size of ICON_SIZES) {
-    imageData[size] = drawBatteryIcon(size, st.ratio, st.color);
+    imageData[size] = drawRingIcon(size, st);
   }
   await chrome.action.setIcon({ imageData });
   await chrome.action.setTitle({ title: st.title });
-  await chrome.action.setBadgeText({ text: st.badgeText });
-  if (st.badgeBgColor) {
-    await chrome.action.setBadgeBackgroundColor({ color: st.badgeBgColor });
-  }
-  if (typeof chrome.action.setBadgeTextColor === 'function') {
-    try {
-      await chrome.action.setBadgeTextColor({ color: '#ffffff' });
-    } catch {
-      // 老版本 Chrome 不支持时忽略
-    }
-  }
+  // 方案 C 不使用 Chrome badge：清空（同时清掉旧版本遗留的 badge）
+  await chrome.action.setBadgeText({ text: '' });
 }
