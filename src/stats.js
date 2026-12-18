@@ -21,7 +21,7 @@ export function workdaysInMonth(date = new Date()) {
 
 // 预期日耗 = 当前剩余额度 ÷ 当月剩余工作日数
 export function expectedDaily(rec, date = new Date()) {
-  if (!rec || rec.ok !== true || !(rec.total > 0)) return null;
+  if (!rec || rec.ok !== true || rec.exhausted === true || !(rec.total > 0)) return null;
   const wd = workdaysInMonth(date);
   if (wd.left <= 0) return null;
   const remain = typeof rec.remain === 'number' ? rec.remain : Math.max(0, rec.total - rec.used);

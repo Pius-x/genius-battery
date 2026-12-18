@@ -8,6 +8,7 @@
   --tip-bg: #101114; --tip-border: #4a4e58;
   --bar-dim: rgba(52, 211, 153, .5);
   --err-bg: rgba(240, 77, 77, .12); --err-border: rgba(240, 77, 77, .4); --err-text: #ffb4b4;
+  --warn-bg: rgba(245, 165, 36, .12); --warn-border: rgba(245, 165, 36, .42); --warn-text: #ffd591;
   --shadow: 0 4px 10px rgba(0, 0, 0, .4);
 }
 /* 浅色主题：跟随浏览器 prefers-color-scheme 自动切换 */
@@ -21,6 +22,7 @@
     --tip-bg: #ffffff; --tip-border: #c3cad6;
     --bar-dim: rgba(18, 163, 108, .42);
     --err-bg: rgba(217, 45, 32, .08); --err-border: rgba(217, 45, 32, .32); --err-text: #b42318;
+    --warn-bg: rgba(207, 122, 5, .10); --warn-border: rgba(207, 122, 5, .38); --warn-text: #93370d;
     --shadow: 0 4px 10px rgba(0, 0, 0, .12);
   }
 }
@@ -68,6 +70,8 @@ button { font-family: inherit; }
 .key-menu .item.active { color: var(--green); }
 .key-menu .item .check { width: 10px; flex: none; color: var(--green); }
 .key-menu .item .txt { overflow: hidden; text-overflow: ellipsis; }
+.key-menu .item .item-tag { margin-left: auto; flex: none; font-size: 9px; color: var(--orange);
+  border: 1px solid var(--orange); border-radius: 4px; padding: 0 3px; line-height: 1.5; }
 
 .body { padding: 10px 12px 12px; }
 .hero { display: flex; align-items: center; gap: 12px; }
@@ -124,6 +128,8 @@ button { font-family: inherit; }
 
 .err-strip { margin-top: 9px; background: var(--err-bg); border: 1px solid var(--err-border);
   color: var(--err-text); font-size: 11px; border-radius: 7px; padding: 5px 8px; word-break: break-all; }
+/* 额度已用尽：正常业务状态，中性提示（非红色错误） */
+.err-strip.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
 
 /* 每日统计 */
 .range-row { display: flex; gap: 4px; margin-top: 9px; }

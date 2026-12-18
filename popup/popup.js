@@ -125,6 +125,13 @@ function renderKeyPicker() {
     txt.textContent = item.groupName + ' / ' + item.keyName;
 
     row.append(check, txt);
+    const rec = app.store && app.store.latest ? app.store.latest[item.keyId] : null;
+    if (rec && rec.ok === true && rec.exhausted === true) {
+      const tag = document.createElement('span');
+      tag.className = 'item-tag';
+      tag.textContent = '已用尽';
+      row.appendChild(tag);
+    }
     menu.appendChild(row);
   }
 }
@@ -395,6 +402,21 @@ function showBarTip(i) {
 
 // ---------- 渲染 ----------
 function renderHero(rec) {
+  // 额度已用尽：正常业务状态，不是采样失败 —— 0% 红环 + 剩余 ¥0，沿用上次成功读数的已用/今日消耗
+  if (rec && rec.ok === true && rec.exhausted === true) {
+    const red = 'var(--red)';
+    $('ringArc').style.stroke = red;
+    $('ringArc').setAttribute('stroke-dashoffset', '175.9');
+    $('ringPct').textContent = '0%';
+    $('ringPct').style.color = red;
+    const hasTotal = typeof rec.total === 'number' && rec.total > 0;
+    $('stRemain').innerHTML = '¥0' + (hasTotal ? ' <small>/ ' + rec.total + ' 元</small>' : '');
+    $('stRemain').style.color = red;
+    $('stUsed').textContent = typeof rec.used === 'number' ? '¥' + fmtMoney(rec.used) : '—';
+    $('stToday').textContent = typeof rec.today === 'number' ? '+¥' + fmtMoney(rec.today) : '—';
+    return;
+  }
+
   if (!rec || rec.ok !== true) {
     $('ringArc').style.stroke = 'var(--line)';
     $('ringArc').setAttribute('stroke-dashoffset', '175.9');
@@ -502,8 +524,15 @@ function render() {
   renderHero(rec);
 
   const failed = !!(rec && rec.ok === false);
-  $('errStrip').style.display = failed ? 'block' : 'none';
-  $('errStrip').textContent = failed ? '该密钥采样失败：' + (rec.err || '未知错误') : '';
+  const exhausted = !!(rec && rec.ok === true && rec.exhausted === true);
+  const strip = $('errStrip');
+  strip.style.display = failed || exhausted ? 'block' : 'none';
+  strip.classList.toggle('warn', exhausted);
+  strip.textContent = failed
+    ? '该密钥采样失败：' + (rec.err || '未知错误')
+    : exhausted
+      ? '该令牌额度已用尽，充值或额度重置后会自动恢复'
+      : '';
 
   const interval = app.store.settings.intervalMin || 10;
   const atText = rec && rec.at ? '更新于 ' + hmFromTs(rec.at) : '尚未采样';

@@ -5,6 +5,7 @@ import { fmtMoney } from './format.js';
 const TRACK_COLOR = '#4a4e58';
 const EMPTY_RING_COLOR = '#8b909a';
 const FAIL_COLOR = '#f04d4d';
+const EXHAUSTED_TRACK_COLOR = '#9a2f2f';
 const CENTER_BG = '#24262c';
 const ICON_SIZES = [16, 32, 48];
 
@@ -14,7 +15,7 @@ export function tierColor(pct) {
 
 /**
  * 计算图标/title 的最终状态（纯函数，可单测）
- * iconKind: 'ok' | 'failed' | 'unconfigured'
+ * iconKind: 'ok' | 'exhausted'（额度已用尽，正常状态）| 'failed'（采样失败）| 'unconfigured'
  */
 export function computeActionState(state) {
   const settings = state.settings || {};
@@ -52,29 +53,38 @@ export function computeActionState(state) {
     : 0;
   const ratio = hasData ? Math.max(0, Math.min(1, remain / rec.total)) : 0;
 
-  // 失败态只看当前图标展示密钥；其它密钥失败不影响工具栏图标
+  // 失败态 / 额度用尽只看当前图标展示密钥；其它密钥的状态不影响工具栏图标
   const iconFailed = !!(rec && rec.ok === false);
+  const iconExhausted = !!(rec && rec.ok === true && rec.exhausted === true);
 
   let iconKind = 'unconfigured';
   if (!iconKey) iconKind = 'unconfigured';
   else if (iconFailed) iconKind = 'failed';
+  else if (iconExhausted) iconKind = 'exhausted';
   else if (hasData) iconKind = 'ok';
 
-  // 图标内数字：正常为剩余百分比整数；失败为 '!'；未配置不显示数字
+  // 图标内数字：正常为剩余百分比整数；已用尽为 0；失败为 '!'；未配置不显示数字
   let iconText = '';
   if (iconKind === 'failed') iconText = '!';
+  else if (iconKind === 'exhausted') iconText = '0';
   else if (iconKind === 'ok') iconText = String(pct);
 
-  // 进度弧百分比：正常按 pct；失败沿用上次成功的 pct（无数据则 0）；未配置 0
+  // 进度弧百分比：正常按 pct；已用尽 0；失败沿用上次成功的 pct（无数据则 0）；未配置 0
   const arcPct = iconKind === 'ok' ? pct : iconKind === 'failed' && hasData ? pct : 0;
   let color = null;
   if (iconKind === 'ok') color = tierColor(pct);
   else if (iconKind === 'failed') color = FAIL_COLOR;
+  else if (iconKind === 'exhausted') color = FAIL_COLOR;
 
   let title = '天才电量';
-  if (iconKey && iconGroup && (hasData || iconFailed)) {
+  if (iconKey && iconGroup && (hasData || iconFailed || iconExhausted)) {
     title = '天才电量 · ' + iconGroup.name + '/' + iconKey.name;
-    if (hasData) {
+    if (iconExhausted) {
+      title += ' · 已用尽';
+      if (typeof rec.total === 'number' && rec.total > 0) {
+        title += '（剩余 ¥0 / ¥' + fmtMoney(rec.total) + '）';
+      }
+    } else if (hasData) {
       title +=
         ' · 剩余 ¥' +
         fmtMoney(remain) +
@@ -117,9 +127,14 @@ function drawRingIcon(size, st) {
     ctx.fill();
   }
 
-  // 轨道环（未配置时用更亮的灰，不画内盘）
+  // 轨道环（未配置：亮灰；已用尽：暗红；其它：灰）
   ctx.lineWidth = lw;
-  ctx.strokeStyle = st.iconKind === 'unconfigured' ? EMPTY_RING_COLOR : TRACK_COLOR;
+  ctx.strokeStyle =
+    st.iconKind === 'unconfigured'
+      ? EMPTY_RING_COLOR
+      : st.iconKind === 'exhausted'
+        ? EXHAUSTED_TRACK_COLOR
+        : TRACK_COLOR;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();

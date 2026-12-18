@@ -157,7 +157,8 @@ export const adapters = {
 - 失败：
   - HTTP 非 2xx 或 `payload.code !== true`：
     - 错误消息取 `payload?.error?.message || payload?.message || ('HTTP ' + status)`（实测 401 时响应体形如 `{"error":{"code":"","message":"[sk-...] 该令牌额度已用尽 ...","type":"packy_api_error"}}`）
-    - 返回 `{ ok: false, err: 'HTTP ' + status + ' ' + message }`
+    - **额度已用尽识别**：消息中匹配 `/额度已用尽|RemainQuota\s*=\s*-/` → 返回 `{ ok: false, exhausted: true, err }`；额度用尽是正常业务状态（令牌额度耗尽），不按采样失败处理
+    - 其它失败返回 `{ ok: false, exhausted: false, err: 'HTTP ' + status + ' ' + message }`
   - 网络错误/超时：`{ ok: false, err: '请求超时（15 秒）' }` / `{ ok: false, err: error.message }`
 - 429 限流：按失败记录（err 写明 `HTTP 429`），**不要**在同一次采样里循环重试；等下一个采样周期。
 - 其它站点：v1 的 UI 适配器下拉只列 `packy`；`adapters.js` 留出扩展点即可（不做 `custom` UI）。
@@ -202,6 +203,10 @@ export const adapters = {
 - 判定「上一次读数」时，失败记录不覆盖 `used/today`（只把 `ok:false, err` 写入 `latest[keyId]` 的失败态，**保留**上一次成功的 `used/total/today` 供图标与曲线继续展示；popup 见 `ok === false` 时显示错误条 + 数值 `—`）。
   - 推荐结构：失败时 `{ ...prevLatest, ok:false, err, at: now }`（保留 used/total/remain/pct/today，`ok` 变 false）。
   - popup 判断：`latest.ok === false` → 显示错误条 + 数值 `—`；`ok === true` → 正常显示。
+- **额度已用尽（exhausted）**：适配器返回 `exhausted: true` 时，`recordSample` 记为正常状态而非失败：
+  - `latest[keyId] = { ok:true, exhausted:true, used: 上次成功值或 null, total: 上次成功值或 null, remain:0, pct:0, today: 上次成功值或 null, day: 上次日期或今天, at: now, err:null }`
+  - **不追加 history 点**（没有新的消耗读数）
+  - 下次采样恢复正常（充值 / 额度重置）后，按正常成功路径覆盖 `exhausted` 标记
 - 把本次点追加到 `history[keyId][day]`：`{ t: now, today }`（`today` 是该次采样时的当天累计消耗，`reset:true` 时带 `reset`）；若已存在同 `t` 覆盖。跨天时 `history` 的新一天从第一条 `today` 开始。
 - `latest[keyId]` 成功时写入：`{ ok:true, used, total, remain: max(0,total-used), pct: clamp(round(remain/total*100),0,100), today, day, at: now, err: null }`。
 - 数值精度：`used / total / remain / today` 保留 6 位小数（token ÷ 500000 的最小粒度 0.000002）。
@@ -231,17 +236,19 @@ export const adapters = {
 - **按目标像素尺寸原生绘制**（16 / 32 / 48 各自直接按像素坐标绘制，**不做 `ctx.scale(size/32)` 缩放**，文字更清晰、数字可以真正放大）：
   - `cx = cy = size/2`，线宽 `lw = size * 0.115`（16px 时约 1.8px），半径 `r = size/2 - lw/2`，外径 = `size/2` **贴满整个图标**。
   - **深色内盘** `#24262c`：非未配置状态下先画整圆填充（半径 `size/2`），保证白色数字在浅色 / 深色 Chrome 工具栏上都清晰可读；未配置时不画内盘。
-  - 轨道环：整圆描边，颜色 `#4a4e58`（未配置时为 `#8b909a`）。
+  - 轨道环：整圆描边，颜色 `#4a4e58`（未配置时为 `#8b909a`；已用尽时为暗红 `#9a2f2f`）。
   - 进度弧：从顶部 12 点方向（`-π/2`）顺时针画 `pct%` 对应的圆弧，`lineCap = 'round'`，颜色按三档：`pct >= 50` → `#34d399`；`20 <= pct < 50` → `#f5a524`；`pct < 20` → `#f04d4d`。
   - 中心数字：白色粗体，居中（`textAlign center` / `textBaseline middle`，`y = cy + size*0.03`）；字号按尺寸取比例：1–2 位 `size * 0.66`（16px 时约 10.6px，是能塞进 16px 图标的较大字号）、3 位 `size * 0.43`、`!` 为 `size * 0.72`；未配置不显示数字。
   - 背景说明：Chrome 工具栏图标槽位固定 16px 逻辑尺寸（高 DPI 屏用 32px/48px 图，物理更清晰），图标本身无法再放大。
 - **不使用 Chrome badge**：每次 `updateAction` 都调用 `chrome.action.setBadgeText({ text: '' })` 清空（同时清掉旧版遗留的 badge）；不调用 `setBadgeBackgroundColor`。
 - 状态（`computeActionState` 返回 `iconKind` / `iconText` / `arcPct` / `color`）：
   - `ok`：`iconKind='ok'`、`iconText=String(pct)`、`arcPct=pct`、`color=tierColor(pct)`。
+  - `exhausted`（仅当前图标展示密钥额度已用尽 `latest[k].ok === true && exhausted === true`，正常业务状态）：`iconKind='exhausted'`、`iconText='0'`、`arcPct=0`、`color='#f04d4d'`；轨道环暗红 `#9a2f2f`；title ` · 已用尽（剩余 ¥0 / ¥total）`（无 total 时仅 ` · 已用尽`）。不是失败，不显示 `!`。
   - `failed`（仅当前图标展示密钥 `latest[k].ok === false`）：`iconKind='failed'`、`iconText='!'`、`color='#f04d4d'`、`arcPct` 沿用上次成功的 `pct`（无成功数据则 0）。其它密钥失败**不影响**工具栏图标。
   - `unconfigured`（无 `iconKeyId` / 找不到密钥 / 无 latest）：`iconKind='unconfigured'`、`iconText=''`、`arcPct=0`、`color=null` → 灰色空环。
 - title（`chrome.action.setTitle({ title })`）：
   - 正常：`天才电量 · ${group.name}/${key.name} · 剩余 ¥${remain} / ¥${total}（${pct}%）`（金额保留 1~3 位，参见 fmtMoney：>=100 一位小数、>=1 两位、否则三位）
+  - 额度已用尽：`天才电量 · ${group.name}/${key.name} · 已用尽`（有 total 时追加 `（剩余 ¥0 / ¥${total}）`）
   - 图标展示密钥采样失败：后面追加 ` · ⚠ 采样失败`；若此前无成功数据则 title 为 `天才电量 · ${group.name}/${key.name} · ⚠ 采样失败`
   - 未配置：`天才电量`
 
@@ -271,6 +278,12 @@ export const adapters = {
     - 失败态：隐藏区间按钮与柱图，显示「采样失败，暂无历史数据」；无记录显示「暂无历史数据」；无密钥显示「尚未配置密钥」。
     - 不显示区间合计 / 日均 / 最高 汇总卡，也不显示每日明细列表。
   - 错误条：`latest[keyId].ok === false` → `display:block`，文案 `该密钥采样失败：${err}`；数值区显示 `—`，环形灰色、曲线显示「采样失败，暂无曲线」。
+  - **额度已用尽态**（`latest[keyId].ok === true && exhausted === true`，正常业务状态，不是错误）：
+    - 环形：0%（红色；`stroke-dashoffset = 175.9`），环内 `0%`
+    - 剩余 `¥0`（若保留上次 `total` 则 `¥0 / 501 元`）；已用 / 今日消耗沿用上次成功值，无数据则 `—`
+    - 提示条使用中性警告样式（`.err-strip.warn`，橙色，不是红色错误），文案 `该令牌额度已用尽，充值或额度重置后会自动恢复`
+    - 当日曲线照常按 `history` 绘制（无点显示「当日暂无采样」）；每日统计照常绘制（无历史显示「暂无历史数据」）；不显示红色错误条、不显示「采样失败」
+    - 顶栏密钥菜单里该密钥项追加小标签「已用尽」
   - 底栏：`⚙ 设置` 点击 `chrome.runtime.openOptionsPage()`；右侧 `更新于 ${HH:MM} · 每 ${intervalMin} 分钟`（`更新于` 取 `latest[keyId].at` 的本地 HH:MM；无数据则 `尚未采样`）。
 - 窗口尺寸：宽度 360px（`body` / `.app` 均 360px）；Chrome 原生 popup 窗口不能改圆角，因此不做圆角、不加外层留白和额外边框。高度自适应（不设固定高，但两个 tab 面板等高 196px）。
 
@@ -347,7 +360,8 @@ genius-battery/
 - [ ] 主题：跟随浏览器深/浅色自动切换（无需手动按钮），弹窗与图表配色同步变化
 - [ ] popup 无圆角、无外层留白与额外边框（宽 360px）
 - [ ] 将采样周期改为 5 分钟保存：`chrome.alarms.getAll()` 看到 periodInMinutes=5；改回 10 同样生效
-- [ ] 一个 401 失效密钥：采样后该 key `latest.ok=false`，popup 显示红色错误条；若它是当前图标展示密钥，工具栏图标显示红环 + `!`（否则不影响工具栏）；其它 key 数据正常
+- [ ] 一个 401 失效密钥（非额度用尽）：采样后该 key `latest.ok=false`，popup 显示红色错误条；若它是当前图标展示密钥，工具栏图标显示红环 + `!`（否则不影响工具栏）；其它 key 数据正常
+- [ ] 额度已用尽密钥：采样后该 key `latest.ok=true && latest.exhausted=true`；popup 不显示红色错误条，显示橙色提示「该令牌额度已用尽，充值或额度重置后会自动恢复」，环形 0% 红色、剩余 ¥0；顶栏菜单该项带「已用尽」小标签；若为当前图标展示密钥，工具栏图标为暗红环 + `0`（不是 `!`），title 显示「已用尽」
 - [ ] 同一天内额度重置（读数回落）：`today = 上次 today + 本次 used` 不回落；该采样点 `reset:true`；曲线有橙色竖虚线 +「额度重置」标签，悬停显示「额度重置」；每日统计该日柱顶橙点、悬停含「含额度重置」
 - [ ] 跨天回落（换新令牌/新周期）：新一天 `today = used`，不出现负数
 - [ ] 关闭 Chrome 再打开：storage 数据仍在，图标立即按缓存渲染；若距上次采样超过周期，`onStartup` 会立即补采一次

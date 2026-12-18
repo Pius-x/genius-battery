@@ -52,7 +52,7 @@ export function appendHistoryPoint(history, keyId, day, point) {
  * 把一次采样结果写入 store.latest / store.history（原地修改并返回最新记录）。
  * @param {{ latest: object, history: object }} store
  * @param {string} keyId
- * @param {{ ok: boolean, used?: number, total?: number, err?: string }} res
+ * @param {{ ok: boolean, exhausted?: boolean, used?: number, total?: number, err?: string }} res
  * @param {number} now
  */
 export function recordSample(store, keyId, res, now = Date.now()) {
@@ -62,6 +62,26 @@ export function recordSample(store, keyId, res, now = Date.now()) {
   const prev = latest[keyId] || null;
 
   if (!res || res.ok !== true) {
+    // 额度用尽：正常业务状态（不是采样失败）—— 记为 ok:true + exhausted:true，剩余归零，
+    // 沿用上一次成功读数的 used/total/today/day，便于曲线与统计继续展示；不追加 history 点
+    if (res && res.exhausted === true) {
+      const base = prev || {};
+      const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+      latest[keyId] = {
+        ok: true,
+        exhausted: true,
+        used: num(base.used),
+        total: num(base.total),
+        remain: 0,
+        pct: 0,
+        today: num(base.today),
+        day: typeof base.day === 'string' ? base.day : day,
+        at: now,
+        err: null,
+      };
+      return latest[keyId];
+    }
+
     const err = (res && res.err) || '采样失败';
     if (prev) {
       // 失败态保留上一次成功的 used/total/remain/pct/today，仅覆盖 ok / err / at

@@ -90,6 +90,38 @@ test('recordSample: 首次就失败写入空值', () => {
   assert.equal(rec.day, '2026-12-18');
 });
 
+test('recordSample: 额度已用尽按正常状态记录（ok:true + exhausted:true，剩余归零，保留旧值）', () => {
+  const store = { latest: {}, history: {} };
+  const t1 = new Date(2026, 11, 18, 10, 0).getTime();
+  recordSample(store, 'k2', { ok: true, used: 229.6, total: 501 }, t1);
+  const t2 = t1 + 60000;
+  const rec = recordSample(store, 'k2', { ok: false, exhausted: true, err: 'HTTP 401 额度已用尽' }, t2);
+  assert.equal(rec.ok, true);
+  assert.equal(rec.exhausted, true);
+  assert.equal(rec.remain, 0);
+  assert.equal(rec.pct, 0);
+  assert.equal(rec.used, 229.6);
+  assert.equal(rec.total, 501);
+  assert.equal(rec.today, 229.6);
+  assert.equal(rec.day, '2026-12-18');
+  assert.equal(rec.err, null);
+  assert.equal(rec.at, t2);
+  // 额度用尽不追加 history 点
+  assert.equal(store.history.k2['2026-12-18'].length, 1);
+
+  // 从未成功过的密钥第一次就额度用尽：used/total/today 为 null，仍有 ok:true + exhausted:true
+  const store2 = { latest: {}, history: {} };
+  const rec2 = recordSample(store2, 'k9', { ok: false, exhausted: true }, t2);
+  assert.equal(rec2.ok, true);
+  assert.equal(rec2.exhausted, true);
+  assert.equal(rec2.used, null);
+  assert.equal(rec2.total, null);
+  assert.equal(rec2.today, null);
+  assert.equal(rec2.remain, 0);
+  assert.equal(rec2.pct, 0);
+  assert.equal(store2.history.k9, undefined);
+});
+
 test('recordSample: 同一天内重置点带 reset 标记且 history 追加', () => {
   const store = { latest: {}, history: {} };
   const t1 = new Date(2026, 11, 18, 9, 0).getTime();
@@ -172,7 +204,7 @@ test('packy adapter: 成功换算与请求头', async () => {
   assert.equal(res.used, 5);
 });
 
-test('packy adapter: 401 错误消息取 payload.error.message', async () => {
+test('packy adapter: 401 错误消息取 payload.error.message；额度已用尽标记 exhausted', async () => {
   const fetchImpl = async () => ({
     ok: false,
     status: 401,
@@ -180,7 +212,32 @@ test('packy adapter: 401 错误消息取 payload.error.message', async () => {
   });
   const res = await adapters.packy.fetchUsage({ baseUrl: 'https://x.test', secret: 's', fetchImpl });
   assert.equal(res.ok, false);
+  assert.equal(res.exhausted, true);
   assert.equal(res.err, 'HTTP 401 [sk-65kN****V8ve] 该令牌额度已用尽');
+
+  // 完整的真实报错后缀（token.UnlimitedQuota ... RemainQuota = -xxx）同样识别为额度用尽
+  const fetchFull = async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({
+      error: {
+        message:
+          '[sk-65kN**********V8ve] 该令牌额度已用尽 !token.UnlimitedQuota && token.RemainQuota = -161754 (request id: 01MA447N59E9WX6X74AG08F11W)',
+      },
+    }),
+  });
+  const resFull = await adapters.packy.fetchUsage({ baseUrl: 'https://x.test', secret: 's', fetchImpl: fetchFull });
+  assert.equal(resFull.exhausted, true);
+
+  // 其它 401（令牌无效等）仍是普通采样失败
+  const fetchOther = async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({ error: { message: '[sk-xxxx] 无效的令牌' } }),
+  });
+  const resOther = await adapters.packy.fetchUsage({ baseUrl: 'https://x.test', secret: 's', fetchImpl: fetchOther });
+  assert.equal(resOther.ok, false);
+  assert.equal(resOther.exhausted, false);
 });
 
 test('packy adapter: code !== true / 无响应体 / 超时 / 网络错误', async () => {
@@ -244,6 +301,7 @@ test('stats: 2026-12-18 工作日与预期日耗', () => {
   assert.equal(round(exp.daily, 2), 35.07);
 
   assert.equal(expectedDaily({ ok: false }, new Date(2026, 11, 18)), null);
+  assert.equal(expectedDaily({ ok: true, exhausted: true, total: 501, remain: 0, pct: 0 }, new Date(2026, 11, 18)), null);
   // 12-31 周四：当月剩余工作日为 0
   assert.equal(expectedDaily({ ok: true, total: 501, used: 185.4, remain: 315.6 }, new Date(2026, 11, 31)), null);
 });
@@ -317,6 +375,29 @@ test('computeActionState: 圆环三档颜色 / 自绘数字 / title（方案 C�
   assert.equal(st.arcPct, 0);
   assert.equal(st.color, '#f04d4d');
   assert.equal(st.title, '天才电量 · Packy 主账号/令牌 A · ⚠ 采样失败');
+
+  // 「图标展示」密钥额度已用尽（正常状态）→ 红环 0，非失败，title 已用尽
+  st = computeActionState({
+    ...twoKeys,
+    latest: { k1: { ok: true, exhausted: true, used: 229.6, total: 501, remain: 0, pct: 0, today: 229.6 } },
+  });
+  assert.equal(st.iconKind, 'exhausted');
+  assert.equal(st.iconText, '0');
+  assert.equal(st.arcPct, 0);
+  assert.equal(st.color, '#f04d4d');
+  assert.ok(!st.title.includes('采样失败'));
+  assert.ok(st.title.includes('Packy 主账号/令牌 A · 已用尽'));
+  assert.ok(st.title.includes('剩余 ¥0 / ¥501.0'));
+
+  // 额度已用尽但从未成功过（无 total）→ 仍为 exhausted，title 仅有已用尽
+  st = computeActionState({
+    ...twoKeys,
+    latest: { k1: { ok: true, exhausted: true, used: null, total: null, remain: 0, pct: 0, today: null } },
+  });
+  assert.equal(st.iconKind, 'exhausted');
+  assert.equal(st.iconText, '0');
+  assert.equal(st.arcPct, 0);
+  assert.equal(st.title, '天才电量 · Packy 主账号/令牌 A · 已用尽');
 
   // 未配置 → 灰色空环，无数字
   st = computeActionState({ settings: { iconKeyId: null }, groups: [], latest: {} });

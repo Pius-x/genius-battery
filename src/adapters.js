@@ -40,7 +40,9 @@ export const adapters = {
           (payload && payload.message) ||
           'HTTP ' + res.status;
         const err = message === 'HTTP ' + res.status ? message : 'HTTP ' + res.status + ' ' + message;
-        return { ok: false, err };
+        // 额度用尽是正常业务状态（令牌额度耗尽），单独标记 exhausted，不按采样失败处理
+        const exhausted = /额度已用尽|RemainQuota\s*=\s*-/.test(String(message));
+        return { ok: false, exhausted, err };
       }
 
       const data = payload.data || {};

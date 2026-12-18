@@ -182,7 +182,7 @@ test('refresh: 同一密钥增量累加；非图标密钥 401 失败保留旧值
     return {
       ok: false,
       status: 401,
-      json: async () => ({ error: { message: '[sk-bbb] 该令牌额度已用尽' } }),
+      json: async () => ({ error: { message: '[sk-bbb] 无效的令牌' } }),
     };
   };
 
@@ -194,7 +194,7 @@ test('refresh: 同一密钥增量累加；非图标密钥 401 失败保留旧值
   assert.equal(storage.history.k1[storage.latest.k1.day].length, 2);
 
   assert.equal(storage.latest.k2.ok, false);
-  assert.equal(storage.latest.k2.err, 'HTTP 401 [sk-bbb] 该令牌额度已用尽');
+  assert.equal(storage.latest.k2.err, 'HTTP 401 [sk-bbb] 无效的令牌');
   assert.equal(storage.latest.k2.used, 330.9, '失败时保留上次成功字段');
   assert.equal(storage.latest.k2.today, 330.9);
 
@@ -209,6 +209,65 @@ test('refresh: 同一密钥增量累加；非图标密钥 401 失败保留旧值
   assert.ok(lastAction('setTitle').title.includes('Packy 主账号/令牌 B'));
   assert.ok(lastAction('setTitle').title.includes('剩余 ¥170.1 / ¥501.0（34%）'));
   assert.ok(lastAction('setTitle').title.includes('⚠ 采样失败'));
+});
+
+test('refresh: 额度已用尽按正常状态处理（ok:true + exhausted，不是采样失败）', async () => {
+  const snapshot = JSON.parse(JSON.stringify({
+    settings: storage.settings, groups: storage.groups, latest: storage.latest,
+    history: storage.history, lastSampleAt: storage.lastSampleAt,
+  }));
+  storage.settings = { intervalMin: 10, iconKeyId: 'k1' };
+  storage.groups = [
+    { id: 'g1', name: 'Packy 主账号', baseUrl: 'https://www.packyapi.net', adapter: 'packy',
+      keys: [{ id: 'k1', name: '令牌 A', secret: 'sk-aaa' }, { id: 'k2', name: '令牌 B', secret: 'sk-bbb' }] },
+  ];
+  storage.latest = {
+    k1: { ok: true, used: 185.4, total: 501, remain: 315.6, pct: 63, today: 1, day: localDay(), at: 1, err: null },
+    k2: { ok: true, used: 330.9, total: 501, remain: 170.1, pct: 34, today: 3.2, day: localDay(), at: 1, err: null },
+  };
+  storage.history = { k1: {}, k2: {} };
+  fetchImpl = async (url, opts) => {
+    if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 191);
+    return {
+      ok: false,
+      status: 401,
+      json: async () => ({
+        error: {
+          message:
+            '[sk-bbb] 该令牌额度已用尽 !token.UnlimitedQuota && token.RemainQuota = -161754 (request id: 01MA447N59E9WX6X74AG08F11W)',
+        },
+      }),
+    };
+  };
+
+  const resp = await sendMessage({ type: 'refresh' });
+  assert.equal(resp.ok, true);
+
+  const k2 = storage.latest.k2;
+  assert.equal(k2.ok, true, '额度用尽不是采样失败');
+  assert.equal(k2.exhausted, true);
+  assert.equal(k2.remain, 0);
+  assert.equal(k2.pct, 0);
+  assert.equal(k2.used, 330.9);
+  assert.equal(k2.total, 501);
+  assert.equal(k2.today, 3.2);
+  assert.equal(k2.err, null);
+
+  // 当前图标密钥 k1 正常 → 不受 k2 影响
+  assert.ok(!lastAction('setTitle').title.includes('采样失败'));
+  assert.ok(lastAction('setTitle').title.includes('剩余 ¥310.0 / ¥501.0（62%）'));
+
+  // 切到已用尽的 k2 → 图标文字 0，title 显示已用尽（不是 采样失败）
+  storage.settings.iconKeyId = 'k2';
+  await sendMessage({ type: 'settingsUpdated' });
+  assert.deepEqual(lastAction('setBadgeText'), { text: '' });
+  const title = lastAction('setTitle').title;
+  assert.ok(title.includes('Packy 主账号/令牌 B'));
+  assert.ok(title.includes('已用尽'));
+  assert.ok(!title.includes('采样失败'));
+
+  // 恢复共享状态，避免影响后续用例
+  Object.assign(storage, snapshot);
 });
 
 test('refresh: 同一天内额度重置 → today 累加并打 reset 标记', async () => {
