@@ -77,14 +77,20 @@ select:focus, input[type=text]:focus, input[type=password]:focus { border-color:
 .key-row .ksecret { flex: 1; min-width: 0; font-family: Consolas, monospace; font-size: 11px; color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .key-row .ksecret-input { flex: 1; min-width: 80px; font-family: Consolas, monospace; font-size: 11px; padding: 4px 6px; }
-.key-row label.chk { display: inline-flex; align-items: center; gap: 5px; font-size: 11px;
-  color: var(--muted); cursor: pointer; white-space: nowrap; }
-.key-row.primary label.chk { color: var(--green); }
 .key-row .kdel { color: var(--muted); cursor: pointer; font-size: 12px; background: transparent; border: 0; padding: 0; }
 .key-row .kdel:hover { color: var(--red); }
 .mini-btn { background: transparent; border: 1px solid var(--line); color: var(--muted);
   border-radius: 6px; padding: 2px 6px; font-size: 10px; cursor: pointer; flex: none; }
 .mini-btn:hover { color: var(--text); border-color: var(--line-strong); }
+.mini-btn:disabled { opacity: .4; cursor: default; }
+.kcopy { display: inline-flex; align-items: center; justify-content: center; padding: 3px 5px; }
+.kcopy svg { width: 12px; height: 12px; display: block; }
+.kcopy .icon-check { display: none; }
+.kcopy.copied { color: var(--green); border-color: var(--green); }
+.kcopy.copied .icon-copy { display: none; }
+.kcopy.copied .icon-check { display: block; }
+.ktag { font-size: 10px; color: var(--green); border: 1px solid var(--green); border-radius: 5px;
+  padding: 1px 5px; flex: none; white-space: nowrap; }
 .add-btn { align-self: flex-start; background: transparent; border: 1px dashed var(--line-strong); color: var(--muted);
   border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
 .add-btn:hover { color: var(--text); border-color: var(--line-stronger); }

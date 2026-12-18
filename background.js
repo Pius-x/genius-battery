@@ -148,6 +148,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // popup 顶栏切换密钥：只按新 settings.iconKeyId 重绘工具栏图标，不触发采样
+  if (msg && msg.type === 'iconKeyUpdated') {
+    (async () => {
+      const state = await loadState();
+      await updateAction(state);
+      return { ok: true };
+    })()
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, err: (error && error.message) || String(error) }));
+    return true;
+  }
+
   return false;
 });
 

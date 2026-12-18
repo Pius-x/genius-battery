@@ -3,7 +3,7 @@
   "name": "天才电量",
   "version": "0.1.0",
   "description": "在工具栏用电池图标显示 API 额度余量，点击查看当日消耗曲线",
-  "permissions": ["storage", "alarms"],
+  "permissions": ["storage", "alarms", "clipboardWrite"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {

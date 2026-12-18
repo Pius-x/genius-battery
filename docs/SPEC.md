@@ -24,8 +24,8 @@
 1. **多分组**：一组 = 一个 Base URL + 一个适配器（adapter）；分组可增删改。不同分组的 Base URL 可不同。
 2. **多密钥**：每个分组下可添加多个密钥；密钥共用该分组的 Base URL。可以添加、删除、编辑密钥名称/内容。
 3. **采样周期**：设置页全局一个下拉，选项 `5 / 10 / 20 / 30 / 60 / 120` 分钟，**默认 10 分钟**。
-4. **工具栏图标**：电池形状；填充比例 = 勾选的「图标展示」密钥的 `剩余 / 总额`；badge 文字 = 剩余百分比数字（如 `63`，不带 `%`）；悬停 title 显示「天才电量 · 分组名/密钥名 · 剩余 ¥x / ¥y（z%）」。档位颜色：≥50% 绿、20–50% 橙、<20% 红（与 popup 环形图同阈值同色值）。失败 `!` 仅针对「图标展示」密钥。
-5. **图标展示勾选**：设置页每个密钥行有一个「图标展示」单选（**全局只能选一个**）；决定工具栏图标显示哪个密钥。未选或未配置时为灰色空电池、无 badge。
+4. **工具栏图标**：电池形状；填充比例 = popup 顶栏最后选择的密钥（`settings.iconKeyId`）的 `剩余 / 总额`；badge 文字 = 剩余百分比数字（如 `63`，不带 `%`）；悬停 title 显示「天才电量 · 分组名/密钥名 · 剩余 ¥x / ¥y（z%）」。档位颜色：≥50% 绿、20–50% 橙、<20% 红（与 popup 环形图同阈值同色值）。失败 `!` 仅针对当前图标展示密钥。
+5. **图标展示密钥**：不再在设置页提供「图标展示」勾选；由 popup 顶栏最后选择的密钥决定（选择会持久化到 `settings.iconKeyId`，并在切换时通知后台立即重绘图标）。设置页仅在该密钥行显示只读「工具栏图标」标记；保存设置时若 `iconKeyId` 为空则默认取第一个密钥。未配置时为灰色空电池、无 badge。
 6. **Popup 小窗**（点击工具栏图标弹出，宽 360px，无圆角无外层边框，见 `prototype/popup-history.html`）：
    - 顶栏：`🔋 天才电量` + **顶栏密钥切换按钮**（显示当前 `分组名 / 密钥名`，宽度随文本自适应，点击展开候选菜单，点击某项直接切换并收起）+ 右侧**仅图标的刷新按钮**（请求中转圈，至少转一圈 800ms；成功后换成 ✓ 图标并禁用 3 秒，之后恢复可点击）
    - **主题**：跟随浏览器 `prefers-color-scheme` 自动切换深色/浅色两套配色（不提供手动切换按钮）；图表 SVG 颜色从 CSS 变量读取，系统主题变化时监听 `matchMedia` 重绘
@@ -36,7 +36,7 @@
    - 底栏：`⚙ 设置`（打开 options 页）+ 右侧 `更新于 HH:MM · 每 N 分钟`
 7. **设置页**（见 `prototype/options.html`）：
    - 采样周期下拉（6 个选项，默认 10）
-   - 每个分组卡片：分组名、Base URL、适配器下拉（v1 只有 `packy`）、删除分组；密钥列表（每条：名称、掩码 secret、`图标展示` 单选、删除）；`+ 添加密钥`
+   - 每个分组卡片：分组名、Base URL、适配器下拉（v1 只有 `packy`）、删除分组；密钥列表（每条：名称、掩码 secret、复制按钮、编辑按钮、只读「工具栏图标」标记（仅当前图标展示密钥）、删除）；`+ 添加密钥`
    - 底部 `+ 添加分组`、`取消`、`保存`
    - 说明文字：密钥只保存在本机 `chrome.storage`，只用于请求所属分组的 Base URL；列表只显示掩码
 8. **通用化**：不止 Packy。通过适配器层实现，v1 实现 `packy` 适配器；其它站点后续可通过 `custom` 适配器扩展（v1 可只留接口，不必做 UI）。
@@ -55,7 +55,7 @@
   "name": "天才电量",
   "version": "0.1.0",
   "description": "在工具栏用电池图标显示 API 额度余量，点击查看当日消耗曲线",
-  "permissions": ["storage", "alarms"],
+  "permissions": ["storage", "alarms", "clipboardWrite"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
@@ -230,7 +230,7 @@ export const adapters = {
 - 画布用 `OffscreenCanvas`（或 `document` 不可用 → 用 `OffscreenCanvas`）在 16/32/48 像素尺寸上绘制，再 `chrome.action.setIcon({ imageData: { 16: imageData16, 32: imageData32, 48: imageData48 } })`。
   - 可简化：只生成 32px 一张？Chrome 需要 imageData 提供尺寸；提供 16 和 32 即可适配大部分。建议 16/32/48。
 - badge：`chrome.action.setBadgeText({ text: String(pct) })`（只显示数字、不带 `%`，badge 更窄更紧凑；Chrome 不提供 badge 字号 API）；`chrome.action.setBadgeBackgroundColor({ color: '#2c7a5b' / '#9a6718' / '#9a2f2f' })`；`chrome.action.setBadgeTextColor({ color: '#ffffff' })`（Chrome 110+ 支持；不支持时忽略）。
-- 失败态：**只看「图标展示」密钥（`iconKeyId`）**——若它的 `latest[k].ok === false`，`badge text = '!'`、badge 背景 `#9a2f2f`；图标仍按它上次成功的 `pct` 绘制（无成功数据 → 灰色空电池）。其它密钥失败**不影响**工具栏图标与 badge。
+- 失败态：**只看当前图标展示密钥（`iconKeyId`）**——若它的 `latest[k].ok === false`，`badge text = '!'`、badge 背景 `#9a2f2f`；图标仍按它上次成功的 `pct` 绘制（无成功数据 → 灰色空电池）。其它密钥失败**不影响**工具栏图标与 badge。
 - 未配置（无 `iconKeyId` 或找不到对应密钥 / 无 latest）：灰色空电池图标（填充无）、badge text `''`、title `天才电量`。
 - title（`chrome.action.setTitle({ title })`）：
   - 正常：`天才电量 · ${group.name}/${key.name} · 剩余 ¥${remain} / ¥${total}（${pct}%）`（金额保留 1~3 位，参见 fmtMoney：>=100 一位小数、>=1 两位、否则三位）
@@ -272,7 +272,7 @@ export const adapters = {
 - 采样周期下拉：6 个选项，值 5/10/20/30/60/120 分钟；默认 10。
 - 分组卡片：
   - 分组名（可编辑 input）、Base URL（input，需校验 `http(s)://` 开头）、适配器下拉（只有 `packy`）、`删除分组`（确认后移除；若该组含 `iconKeyId` 对应密钥则清空 iconKeyId）
-  - 密钥行：名称 input、secret（**password 类型 input** 或掩码显示 + 编辑按钮；明文仅编辑时可见）、`图标展示` radio（name 全局唯一，例如 `name="iconKey"`，value = 该密钥临时 id）、`删除`
+  - 密钥行：名称 input、secret（**password 类型 input** 或掩码显示 + 编辑按钮；明文仅编辑时可见）、复制按钮（`navigator.clipboard.writeText` 复制明文 secret，失败降级 `execCommand('copy')`，成功后图标短暂变 ✓）、只读「工具栏图标」标记（仅 `settings.iconKeyId` 对应密钥显示，不可点击修改）、`删除`；无「图标展示」单选
   - `+ 添加密钥`：向该组追加空密钥行（内存 id）
   - `+ 添加分组`：追加空分组
 - 保存流程：
@@ -318,7 +318,7 @@ genius-battery/
 3. **background**：alarm 创建/重建、`onInstalled/onStartup`、`sampleAll()`、`refresh` 消息、`settingsUpdated` 消息、`lastSampleAt` 补采。
 4. **工具栏图标**：`action-icon.js` 动态绘制 + badge + title（四种状态：正常/低电量/失败!/未配置）。
 5. **popup**：照 `prototype/popup-history.html` 实现（顶栏密钥切换、环形、三行、Tab、日期导航回看 30 天、当日曲线含重置标记、每日统计柱状图 + 预期线、刷新、设置、错误条、底部时间）。
-6. **options**：照 `prototype/options.html` 实现；增删分组/密钥、图标展示单选、采样周期、保存 + 权限申请 + 触发采样。
+6. **options**：照 `prototype/options.html` 实现；增删分组/密钥、密钥复制按钮、采样周期、保存 + 权限申请 + 触发采样（图标展示密钥由 popup 顶栏选择决定，设置页只读标记）。
 7. **联调自测**（清单见第 11 节）。
 
 ---
@@ -326,7 +326,8 @@ genius-battery/
 ## 11. 验收清单（手工，在 Chrome 上加载真实扩展后逐条过）
 
 - [ ] `chrome://extensions` 加载无报错；工具栏出现电池图标，初始为灰色空电池
-- [ ] 设置页能加分组（Base URL = `https://www.packyapi.net`，适配器 packy）、加 2 个密钥、选一个「图标展示」并保存；保存时弹出该域名权限授权；授权后自动采样一次，图标出现填充 + badge 百分比 + hover title
+- [ ] 设置页能加分组（Base URL = `https://www.packyapi.net`，适配器 packy）、加 2 个密钥并保存；保存时弹出该域名权限授权；授权后自动采样一次，图标出现填充 + badge 百分比 + hover title；密钥行复制按钮能复制明文 secret
+- [ ] popup 顶栏切换密钥后记住选择（重新打开 popup 仍选中该密钥），且工具栏图标/badge/title 立即变为该密钥（无需等待下一轮采样）
 - [ ] popup 顶栏密钥切换：按钮显示当前 `分组 / 密钥` 且宽度随文本自适应；点击展开候选菜单，点击某项直接切换，一屏只显示选中的那个；点击外部 / Esc 关闭
 - [ ] 今日累计折线：Y 轴有数字刻度与「元」（左上方不重叠）、X 轴 0/6/12/18/24 点；鼠标悬停出现虚线 + 点 + 浮层 `HH:MM · 累计消耗 ¥x.xx`
 - [ ] 环形仪表：百分比 13px；剩余 ≥50% 绿 / 20–50% 橙 / <20% 红 三档颜色正确
@@ -342,7 +343,7 @@ genius-battery/
 - [ ] 同一天内额度重置（读数回落）：`today = 上次 today + 本次 used` 不回落；该采样点 `reset:true`；曲线有橙色竖虚线 +「额度重置」标签，悬停显示「额度重置」；每日统计该日柱顶橙点、悬停含「含额度重置」
 - [ ] 跨天回落（换新令牌/新周期）：新一天 `today = used`，不出现负数
 - [ ] 关闭 Chrome 再打开：storage 数据仍在，图标立即按缓存渲染；若距上次采样超过周期，`onStartup` 会立即补采一次
-- [ ] 切换「图标展示」到另一个密钥并保存：图标/badge/title 立即换成该密钥的
+- [ ] 在 popup 顶栏切到另一个密钥：图标/badge/title 立即换成该密钥的，重新打开 popup 仍记住该选择
 - [ ] 删除分组/密钥后，相关 latest/history/iconKeyId 清理正确
 
 ---

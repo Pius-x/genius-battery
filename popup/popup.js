@@ -540,8 +540,15 @@ $('keyBtn').addEventListener('click', (ev) => {
 $('keyMenu').addEventListener('click', (ev) => {
   const item = ev.target.closest('.item');
   if (!item) return;
-  app.selectedKeyId = item.dataset.id || null;
+  const id = item.dataset.id || null;
+  app.selectedKeyId = id;
   closeKeyMenu();
+  // 记住顶部选择的密钥：写入 settings.iconKeyId，并让后台立即重绘工具栏图标（不触发采样）
+  if (id && app.store) {
+    app.store.settings = { ...app.store.settings, iconKeyId: id };
+    chrome.storage.local.set({ settings: app.store.settings }).catch(() => {});
+    chrome.runtime.sendMessage({ type: 'iconKeyUpdated' }).catch(() => {});
+  }
   render();
 });
 

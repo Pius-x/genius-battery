@@ -196,7 +196,11 @@ function buildKeyRow(group, key) {
       editingSecrets.delete(key.id);
       renderGroups();
     });
-    secretWrap.append(secInput, done);
+    const copyEdit = buildCopyButton(key);
+    secInput.addEventListener('input', () => {
+      copyEdit.disabled = !secInput.value.trim();
+    });
+    secretWrap.append(secInput, copyEdit, done);
   } else {
     const masked = el('span', 'ksecret');
     masked.textContent = maskSecret(key.secret) || '（未填写）';
@@ -211,29 +215,77 @@ function buildKeyRow(group, key) {
         if (input) input.focus();
       });
     });
-    secretWrap.append(masked, edit);
+    const copy = buildCopyButton(key);
+    secretWrap.append(masked, copy, edit);
   }
 
-  const chk = el('label', 'chk');
-  const radio = el('input');
-  radio.type = 'radio';
-  radio.name = 'iconKey';
-  radio.value = key.id;
-  radio.checked = draft.settings.iconKeyId === key.id;
-  radio.addEventListener('change', () => {
-    if (!radio.checked) return;
-    draft.settings.iconKeyId = key.id;
-    renderGroups();
-  });
-  chk.append(radio, document.createTextNode(' 图标展示'));
+  // 当前工具栏图标展示的密钥（由 popup 顶栏最后选择决定，此处只读标记）
+  let tag = null;
+  if (draft.settings.iconKeyId === key.id) {
+    tag = el('span', 'ktag');
+    tag.textContent = '工具栏图标';
+    tag.title = '当前工具栏图标展示的密钥（在 popup 顶栏切换密钥即可更换）';
+  }
 
   const del = el('button', 'kdel');
   del.type = 'button';
   del.textContent = '删除';
   del.addEventListener('click', () => deleteKey(group, key));
 
-  row.append(nameInput, secretWrap, chk, del);
+  row.append(nameInput, secretWrap);
+  if (tag) row.append(tag);
+  row.append(del);
   return row;
+}
+
+function buildCopyButton(key) {
+  const copy = el('button', 'mini-btn kcopy');
+  copy.type = 'button';
+  copy.title = '复制密钥';
+  copy.innerHTML =
+    '<svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
+    '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
+    '<svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>';
+  copy.disabled = !key.secret;
+  copy.addEventListener('click', async () => {
+    if (!key.secret) return;
+    const ok = await copyText(key.secret);
+    if (!ok) {
+      showNotice('复制失败，请手动编辑复制', 'error');
+      return;
+    }
+    copy.classList.add('copied');
+    copy.title = '已复制';
+    setTimeout(() => {
+      copy.classList.remove('copied');
+      copy.title = '复制密钥';
+    }, 1200);
+  });
+  return copy;
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 降级到 execCommand
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 function deleteGroup(group) {
@@ -334,9 +386,15 @@ async function onSave() {
     adapter: g.adapter,
     keys: g.keys.map((k) => ({ id: k.id, name: k.name.trim(), secret: k.secret.trim() })),
   }));
+  let iconKeyId = draft.settings.iconKeyId || null;
+  if (!iconKeyId) {
+    // 没有指定时默认选第一个密钥，工具栏图标就有展示了；之后由 popup 顶栏切换决定
+    const first = groups.flatMap((g) => g.keys)[0];
+    if (first) iconKeyId = first.id;
+  }
   const settings = {
     intervalMin: Number(draft.settings.intervalMin),
-    iconKeyId: draft.settings.iconKeyId || null,
+    iconKeyId,
   };
 
   // host 权限：必须在保存点击的用户手势内先同步调用 request（此前不能有任何 await），

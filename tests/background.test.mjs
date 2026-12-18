@@ -239,6 +239,27 @@ test('settingsUpdated: 采样周期变化时重建 alarm', async () => {
   assert.equal(alarms.get('sample').periodInMinutes, 5);
 });
 
+test('iconKeyUpdated: 切换图标展示密钥只重绘图标，不触发采样', async () => {
+  storage.settings = { intervalMin: 10, iconKeyId: 'k2' };
+  storage.groups = [
+    { id: 'g1', name: 'Packy 主账号', baseUrl: 'https://www.packyapi.net', adapter: 'packy',
+      keys: [{ id: 'k1', name: '令牌 A', secret: 'sk-aaa' }, { id: 'k2', name: '令牌 B', secret: 'sk-bbb' }] },
+  ];
+  storage.latest = {
+    k1: { ok: true, used: 185.4, total: 501, remain: 315.6, pct: 63, today: 1, day: localDay(), at: 1, err: null },
+    k2: { ok: true, used: 330.9, total: 501, remain: 170.1, pct: 34, today: 1, day: localDay(), at: 1, err: null },
+  };
+  fetchCalls = 0;
+  const callsBefore = actionCalls.length;
+  const resp = await sendMessage({ type: 'iconKeyUpdated' });
+  assert.equal(resp.ok, true);
+  assert.equal(fetchCalls, 0, '不应触发采样请求');
+  assert.ok(actionCalls.length > callsBefore, '应重绘图标');
+  assert.deepEqual(lastAction('setBadgeText'), { text: '34' });
+  assert.deepEqual(lastAction('setBadgeBackgroundColor'), { color: '#9a6718' });
+  assert.ok(lastAction('setTitle').title.includes('Packy 主账号/令牌 B'));
+});
+
 test('onStartup: 距上次采样未超周期不补采；超周期立即补采', async () => {
   storage.settings.intervalMin = 10;
   fetchImpl = async (url, opts) => {
