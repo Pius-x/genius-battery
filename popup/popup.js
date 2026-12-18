@@ -73,17 +73,42 @@ function seriesFor(off) {
   });
 }
 
-// ---------- 密钥下拉 ----------
-function fillKeySelect() {
-  const sel = $('keySel');
-  sel.innerHTML = '';
-  for (const item of app.keyList) {
-    const o = document.createElement('option');
-    o.value = item.keyId;
-    o.textContent = item.groupName + ' / ' + item.keyName;
-    sel.appendChild(o);
+// ---------- 顶栏密钥切换 ----------
+function closeKeyMenu() {
+  $('keyMenu').style.display = 'none';
+}
+
+function renderKeyPicker() {
+  const cur = app.keyList.find((k) => k.keyId === app.selectedKeyId) || null;
+  $('keyLabel').textContent = cur
+    ? cur.groupName + ' / ' + cur.keyName
+    : app.keyList.length
+      ? '选择密钥'
+      : '未配置密钥';
+
+  const menu = $('keyMenu');
+  menu.innerHTML = '';
+  if (!app.keyList.length) {
+    closeKeyMenu();
+    return;
   }
-  if (app.selectedKeyId) sel.value = app.selectedKeyId;
+  for (const item of app.keyList) {
+    const active = item.keyId === app.selectedKeyId;
+    const row = document.createElement('div');
+    row.className = 'item' + (active ? ' active' : '');
+    row.dataset.id = item.keyId;
+
+    const check = document.createElement('span');
+    check.className = 'check';
+    check.textContent = active ? '✓' : '';
+
+    const txt = document.createElement('span');
+    txt.className = 'txt';
+    txt.textContent = item.groupName + ' / ' + item.keyName;
+
+    row.append(check, txt);
+    menu.appendChild(row);
+  }
 }
 
 // 按浮层实际尺寸定位，避免长文案在右边缘被裁切；默认在数据点上方，空间不够时放到下方
@@ -441,6 +466,7 @@ function renderStats(rec) {
 
 function render() {
   if (!app.store) return;
+  renderKeyPicker();
   const rec = currentRecord();
   renderHero(rec);
 
@@ -469,14 +495,31 @@ async function reloadAndRender() {
     const prefer = app.store.settings.iconKeyId;
     app.selectedKeyId = prefer && ids.has(prefer) ? prefer : app.keyList.length ? app.keyList[0].keyId : null;
   }
-  fillKeySelect();
   render();
 }
 
 // ---------- 事件 ----------
-$('keySel').addEventListener('change', function () {
-  app.selectedKeyId = this.value || null;
+$('keyBtn').addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  if (!app.keyList.length) return;
+  const menu = $('keyMenu');
+  menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+});
+
+$('keyMenu').addEventListener('click', (ev) => {
+  const item = ev.target.closest('.item');
+  if (!item) return;
+  app.selectedKeyId = item.dataset.id || null;
+  closeKeyMenu();
   render();
+});
+
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest('.key-pick')) closeKeyMenu();
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') closeKeyMenu();
 });
 
 document.querySelectorAll('.tab').forEach((t) => {

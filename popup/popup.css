@@ -6,26 +6,40 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--panel); color: var(--text);
   font: 13px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
-body { width: 340px; }
+body { width: 360px; }
 button { font-family: inherit; }
-.app { width: 340px; overflow: hidden; }
+.app { width: 360px; overflow: hidden; }
 
-.win-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+.win-head { position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 12px;
   border-bottom: 1px solid var(--line); background: #262931; }
-.win-head .title { font-weight: 600; font-size: 13px; }
+.win-head .title { font-weight: 600; font-size: 13px; flex: none; }
 .win-head .spacer { flex: 1; }
 .icon-btn { display: inline-flex; align-items: center; gap: 4px; background: transparent;
   border: 1px solid var(--line); color: var(--muted); border-radius: 7px;
-  padding: 3px 7px; font-size: 11px; cursor: pointer; }
+  padding: 3px 7px; font-size: 11px; cursor: pointer; flex: none; }
 .icon-btn:hover { color: var(--text); border-color: #555a66; }
 .icon-btn svg { width: 12px; height: 12px; display: block; }
 .icon-btn.busy svg { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.sel-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
-.sel-row label { font-size: 11px; color: var(--muted); flex: none; }
-.sel-row select { flex: 1; background: var(--panel-2); color: var(--text);
-  border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 12px; outline: none; }
+/* 顶栏密钥切换：按钮宽度随文本自适应，点击展开候选、点击项直接切换 */
+.key-pick { position: relative; min-width: 0; }
+.key-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 170px;
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+  border-radius: 7px; padding: 3px 7px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.key-btn:hover { border-color: #555a66; }
+.key-btn .key-label { overflow: hidden; text-overflow: ellipsis; }
+.key-btn .caret { color: var(--muted); font-size: 9px; flex: none; }
+.key-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30;
+  min-width: 140px; max-width: 240px; max-height: 210px; overflow-y: auto;
+  background: #1c1e24; border: 1px solid #4a4e58; border-radius: 8px; padding: 3px;
+  box-shadow: 0 8px 20px rgba(0,0,0,.45); }
+.key-menu .item { display: flex; align-items: center; gap: 5px; padding: 4px 7px;
+  border-radius: 6px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.key-menu .item:hover { background: #2c2f36; }
+.key-menu .item.active { color: var(--green); }
+.key-menu .item .check { width: 10px; flex: none; color: var(--green); }
+.key-menu .item .txt { overflow: hidden; text-overflow: ellipsis; }
 
 .body { padding: 10px 12px 12px; }
 .hero { display: flex; align-items: center; gap: 12px; }
@@ -94,7 +108,7 @@ button { font-family: inherit; }
   color: var(--muted); font-size: 11px; }
 
 /* 两个 tab 面板保持同一高度，切换时 popup 不上下跳动 */
-#paneCurve, #paneStats { height: 192px; overflow: hidden; }
+#paneCurve, #paneStats { height: 196px; overflow: hidden; }
 
 .win-foot { display: flex; align-items: center; justify-content: space-between;
   padding: 8px 12px; border-top: 1px solid var(--line); background: #262931;

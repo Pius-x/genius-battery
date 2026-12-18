@@ -9,15 +9,18 @@
 <div class="app">
   <div class="win-head">
     <span class="title">🔋 天才电量</span>
+    <div class="key-pick">
+      <button class="key-btn" id="keyBtn" title="切换密钥">
+        <span class="key-label" id="keyLabel"></span>
+        <span class="caret">▾</span>
+      </button>
+      <div class="key-menu" id="keyMenu" style="display:none"></div>
+    </div>
     <span class="spacer"></span>
     <button class="icon-btn" id="btnRefresh" title="立即采样">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
       刷新
     </button>
-  </div>
-  <div class="sel-row">
-    <label for="keySel">密钥</label>
-    <select id="keySel"></select>
   </div>
   <div class="body">
     <div class="hero">
