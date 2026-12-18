@@ -16,6 +16,14 @@ async function ensureAlarm() {
   }
 }
 
+function liveKeyIds(groups) {
+  const ids = new Set();
+  for (const group of groups || []) {
+    for (const key of group.keys || []) ids.add(key.id);
+  }
+  return ids;
+}
+
 async function runSampleAll() {
   const startedAt = Date.now();
   const configState = await loadState();
@@ -49,10 +57,7 @@ async function runSampleAll() {
   // 采样期间配置/存储可能已变化：重读最新状态，只合并仍存在的密钥，
   // 避免复活已删除密钥的数据、覆盖刚写入的新采样点或用旧配置重绘图标
   const fresh = await loadState();
-  const liveIds = new Set();
-  for (const group of fresh.groups) {
-    for (const key of group.keys || []) liveIds.add(key.id);
-  }
+  const liveIds = liveKeyIds(fresh.groups);
   for (const r of results) {
     if (liveIds.has(r.keyId)) recordSample(fresh, r.keyId, r.res, r.at);
   }
@@ -86,10 +91,7 @@ async function handleSettingsUpdated() {
   // 清理已删除分组/密钥遗留的 latest / history，并修正失效的 iconKeyId
   const state = await loadState();
   pruneOrphans(state.latest, state.history, state.groups);
-  const liveIds = new Set();
-  for (const g of state.groups) {
-    for (const k of g.keys || []) liveIds.add(k.id);
-  }
+  const liveIds = liveKeyIds(state.groups);
   if (state.settings.iconKeyId && !liveIds.has(state.settings.iconKeyId)) {
     state.settings = { ...state.settings, iconKeyId: null };
     await saveState({ settings: state.settings });
@@ -106,6 +108,12 @@ async function handleSettingsUpdated() {
     }
   }
   return sampleAll();
+}
+
+async function handleIconKeyUpdated() {
+  const state = await loadState();
+  await updateAction(state);
+  return { ok: true };
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -133,34 +141,25 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
+function respondAsync(fn, sendResponse) {
+  fn()
+    .then((result) => sendResponse(result))
+    .catch((error) => sendResponse({ ok: false, err: (error && error.message) || String(error) }));
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg && msg.type === 'refresh') {
-    sampleAll()
-      .then((result) => sendResponse(result))
-      .catch((error) => sendResponse({ ok: false, err: (error && error.message) || String(error) }));
-    return true;
+  switch (msg && msg.type) {
+    case 'refresh':
+      return respondAsync(sampleAll, sendResponse);
+    case 'settingsUpdated':
+      return respondAsync(handleSettingsUpdated, sendResponse);
+    case 'iconKeyUpdated':
+      // popup 顶栏切换密钥：只按新 settings.iconKeyId 重绘工具栏图标，不触发采样
+      return respondAsync(handleIconKeyUpdated, sendResponse);
+    default:
+      return false;
   }
-
-  if (msg && msg.type === 'settingsUpdated') {
-    handleSettingsUpdated()
-      .then((result) => sendResponse(result))
-      .catch((error) => sendResponse({ ok: false, err: (error && error.message) || String(error) }));
-    return true;
-  }
-
-  // popup 顶栏切换密钥：只按新 settings.iconKeyId 重绘工具栏图标，不触发采样
-  if (msg && msg.type === 'iconKeyUpdated') {
-    (async () => {
-      const state = await loadState();
-      await updateAction(state);
-      return { ok: true };
-    })()
-      .then((result) => sendResponse(result))
-      .catch((error) => sendResponse({ ok: false, err: (error && error.message) || String(error) }));
-    return true;
-  }
-
-  return false;
 });
 
 // Service worker 每次启动（包括在 chrome://extensions 点「重新加载」后）先用当前 storage 重绘工具栏图标，

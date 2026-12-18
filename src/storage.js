@@ -2,7 +2,7 @@
 
 export const INTERVALS = [5, 10, 20, 30, 60, 120];
 export const DEFAULT_SETTINGS = { intervalMin: 10, iconKeyId: null };
-export const HISTORY_DAYS = 30;
+const HISTORY_DAYS = 30;
 
 export function localDayKey(ts = Date.now()) {
   const d = new Date(ts);
@@ -54,7 +54,7 @@ export function pruneOrphans(latest, history, groups) {
   }
 }
 
-export function normalizeState(raw = {}) {
+function normalizeState(raw = {}) {
   const settings = { ...DEFAULT_SETTINGS, ...(raw.settings || {}) };
   if (!INTERVALS.includes(Number(settings.intervalMin))) settings.intervalMin = DEFAULT_SETTINGS.intervalMin;
   settings.intervalMin = Number(settings.intervalMin);

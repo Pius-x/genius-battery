@@ -51,7 +51,6 @@ export function computeActionState(state) {
       ? Math.max(0, rec.remain)
       : Math.max(0, rec.total - rec.used)
     : 0;
-  const ratio = hasData ? Math.max(0, Math.min(1, remain / rec.total)) : 0;
 
   // 失败态 / 额度用尽只看当前图标展示密钥；其它密钥的状态不影响工具栏图标
   const iconFailed = !!(rec && rec.ok === false);
@@ -73,8 +72,7 @@ export function computeActionState(state) {
   const arcPct = iconKind === 'ok' ? pct : iconKind === 'failed' && hasData ? pct : 0;
   let color = null;
   if (iconKind === 'ok') color = tierColor(pct);
-  else if (iconKind === 'failed') color = FAIL_COLOR;
-  else if (iconKind === 'exhausted') color = FAIL_COLOR;
+  else if (iconKind === 'failed' || iconKind === 'exhausted') color = FAIL_COLOR;
 
   let title = '血条余额';
   if (iconKey && iconGroup && (hasData || iconFailed || iconExhausted)) {
@@ -100,13 +98,11 @@ export function computeActionState(state) {
   return {
     hasData,
     pct,
-    ratio,
     color,
     iconKind,
     iconText,
     arcPct,
     title,
-    iconKeyId: iconKey ? iconKey.id : null,
   };
 }
 

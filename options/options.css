@@ -1,6 +1,6 @@
 :root {
   /* 深色主题（默认；覆盖浏览器深色模式） */
-  --bg: #15161a; --canvas: #1b1c21; --panel: #24262c; --panel-2: #2c2f36;
+  --bg: #15161a; --panel: #24262c; --panel-2: #2c2f36;
   --head-bg: #262931; --row-bg: #22242a; --input-bg: #2c2f36;
   --line: #3a3d46; --line-strong: #555a66; --line-stronger: #7a7f8a; --focus-border: #5a6070;
   --text: #e8eaee; --muted: #9aa0ab;
@@ -15,7 +15,7 @@
 @media (prefers-color-scheme: light) {
   :root {
     /* 浅色主题（跟随浏览器浅色模式） */
-    --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #f4f6f9;
+    --bg: #eceef2; --panel: #ffffff; --panel-2: #f4f6f9;
     --head-bg: #f6f7f9; --row-bg: #ffffff; --input-bg: #ffffff;
     --line: #d5dae3; --line-strong: #b6bfcc; --line-stronger: #98a2b3; --focus-border: #8fa0b8;
     --text: #1a1d23; --muted: #667085;

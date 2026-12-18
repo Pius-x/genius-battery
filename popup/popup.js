@@ -38,8 +38,11 @@ function dayLabel(off) {
 }
 
 // ---------- 颜色（跟随浏览器深/浅色：读取 CSS 变量，主题变化时重绘） ----------
+function tierKey(pct) {
+  return pct >= 50 ? 'green' : pct >= 20 ? 'orange' : 'red';
+}
 function pctColor(pct) {
-  return pct >= 50 ? 'var(--green)' : pct >= 20 ? 'var(--orange)' : 'var(--red)';
+  return 'var(--' + tierKey(pct) + ')';
 }
 function cssVar(name, fallback) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -60,7 +63,7 @@ function chartPalette() {
   };
 }
 function tierColor(pct, C) {
-  return pct >= 50 ? C.green : pct >= 20 ? C.orange : C.red;
+  return C[tierKey(pct)];
 }
 
 // ---------- 状态读取 ----------
