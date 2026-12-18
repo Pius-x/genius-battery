@@ -86,6 +86,23 @@ function fillKeySelect() {
   if (app.selectedKeyId) sel.value = app.selectedKeyId;
 }
 
+// 按浮层实际尺寸定位，避免长文案在右边缘被裁切；默认在数据点上方，空间不够时放到下方
+function positionTip(tip, box, svg, px, py, W, H) {
+  const rect = svg.getBoundingClientRect();
+  const boxRect = box.getBoundingClientRect();
+  if (!rect.width) return;
+  const tw = tip.offsetWidth;
+  const th = tip.offsetHeight;
+  const centerX = rect.left - boxRect.left + (px / W) * rect.width;
+  const anchorY = rect.top - boxRect.top + (py / H) * rect.height;
+  const left = Math.max(4, Math.min(Math.max(4, boxRect.width - tw - 4), centerX - tw / 2));
+  let top = anchorY - th - 10;
+  if (top < 4) top = Math.min(Math.max(4, boxRect.height - th - 4), anchorY + 12);
+  if (top < 4) top = 4;
+  tip.style.left = left + 'px';
+  tip.style.top = top + 'px';
+}
+
 // ---------- 当日曲线绘制 ----------
 function showChartEmpty(msg) {
   const svg = $('chartSvg');
@@ -166,7 +183,11 @@ function drawCurve(series, rec) {
     s += '<text x="' + tx + '" y="' + (T + 6) + '" fill="#f5a524" font-size="7.5" text-anchor="' + anchor + '">额度重置</text>';
   });
 
-  s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="' + color + '"/>';
+  const lastPoint = series[series.length - 1];
+  if (!lastPoint[2]) {
+    // 末点是重置点时保留空心圆标记，不再叠加实心终点圆
+    s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="' + color + '"/>';
+  }
   s += '<line id="cx" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="#9aa0ab" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>';
   s += '<circle id="dot" cx="0" cy="0" r="3.2" fill="#fff" stroke="' + color + '" stroke-width="2" visibility="hidden"/>';
   svg.innerHTML = s;
@@ -189,13 +210,7 @@ function drawCurve(series, rec) {
       (d[2] ? ' · <span style="color:#f5a524">额度重置</span>' : '') +
       ' · 累计消耗 <b>¥' + d[1].toFixed(2) + '</b>';
     tip.style.display = 'block';
-    const rect = svg.getBoundingClientRect();
-    const boxRect = box.getBoundingClientRect();
-    if (!rect.width) return;
-    const left = rect.left - boxRect.left + (px / W) * rect.width;
-    const top = rect.top - boxRect.top + (py / H) * rect.height;
-    tip.style.left = Math.max(38, Math.min(boxRect.width - 38, left)) + 'px';
-    tip.style.top = Math.max(8, top - 6) + 'px';
+    positionTip(tip, box, svg, px, py, W, H);
   };
   const hide = () => {
     cx.setAttribute('visibility', 'hidden');
@@ -278,13 +293,15 @@ function drawBars(items, exp) {
     const top = T + plotH - h;
     if (h > 0) {
       const fill = i === n - 1 ? '#34d399' : 'rgba(52,211,153,.5)';
-      s += '<rect class="bar" data-i="' + i + '" x="' + (cx - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) +
+      s += '<g class="bar" data-i="' + i + '">';
+      s += '<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) +
            '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + Math.min(2.5, bw / 2).toFixed(1) +
            '" fill="' + fill + '"/>';
       if (d.reset) {
         s += '<circle cx="' + cx.toFixed(1) + '" cy="' + Math.max(T - 1, top - 3).toFixed(1) +
              '" r="1.6" fill="#f5a524"/>';
       }
+      s += '</g>';
     }
     if (labelIdx.indexOf(i) !== -1) {
       s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" fill="#7d8490" font-size="8" text-anchor="middle">' +
@@ -317,19 +334,13 @@ function showBarTip(i) {
     (d.reset ? ' · <span style="color:#f5a524">含额度重置</span>' : '') +
     (app.barExp ? '<br><span style="color:#5aa9ff">预期 ¥' + fmtMoney(app.barExp.daily) + '/天</span>' : '');
   tip.style.display = 'block';
-  const rect = svg.getBoundingClientRect();
-  const boxRect = box.getBoundingClientRect();
-  if (!rect.width) return;
-  const left = rect.left - boxRect.left + (cx / W) * rect.width;
-  const top = rect.top - boxRect.top + (py / H) * rect.height;
-  tip.style.left = Math.max(40, Math.min(boxRect.width - 40, left)) + 'px';
-  tip.style.top = Math.max(6, top - 22) + 'px';
+  positionTip(tip, box, svg, cx, py, W, H);
 }
 
 // ---------- 渲染 ----------
 function renderHero(rec) {
   if (!rec || rec.ok !== true) {
-    $('ringArc').style.stroke = 'var(--red)';
+    $('ringArc').style.stroke = 'var(--line)';
     $('ringArc').setAttribute('stroke-dashoffset', '175.9');
     $('ringPct').textContent = '—';
     $('ringPct').style.color = '';
@@ -407,9 +418,11 @@ function renderStats(rec) {
   const hist = currentHistory();
   const todayKey = dayKeyOf(dateOfOffset(0));
   const items = [];
+  let hasRecord = false;
   for (let off = n - 1; off >= 0; off--) {
     const dayKey = dayKeyOf(dateOfOffset(off));
     const series = hist[dayKey] || [];
+    if (series.length) hasRecord = true;
     let total = 0;
     if (off === 0 && rec.day === todayKey) {
       total = typeof rec.today === 'number' ? rec.today : 0;
@@ -418,6 +431,10 @@ function renderStats(rec) {
     }
     const reset = series.some((p) => p.reset === true);
     items.push({ off, short: shortDay(off), total, reset });
+  }
+  if (!hasRecord) {
+    showEmptyState('暂无历史数据');
+    return;
   }
   drawBars(items, expectedDaily(rec, new Date()));
 }

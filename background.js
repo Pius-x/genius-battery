@@ -1,7 +1,7 @@
 // Service worker：alarm、采样、消息
 
 import { adapters } from './src/adapters.js';
-import { loadState, saveState, pruneHistory, DEFAULT_SETTINGS } from './src/storage.js';
+import { loadState, saveState, pruneHistory, pruneOrphans, DEFAULT_SETTINGS } from './src/storage.js';
 import { recordSample } from './src/sample.js';
 import { updateAction } from './src/action-icon.js';
 
@@ -16,53 +16,96 @@ async function ensureAlarm() {
   }
 }
 
+async function runSampleAll() {
+  const startedAt = Date.now();
+  const configState = await loadState();
+  const results = [];
+  const jobs = [];
+
+  for (const group of configState.groups) {
+    for (const key of group.keys || []) {
+      const keyId = key.id;
+      jobs.push(
+        (async () => {
+          const adapter = adapters[group.adapter || 'packy'];
+          let res;
+          if (!adapter) {
+            res = { ok: false, err: '未知适配器：' + group.adapter };
+          } else {
+            try {
+              res = await adapter.fetchUsage({ baseUrl: group.baseUrl, secret: key.secret });
+            } catch (error) {
+              res = { ok: false, err: (error && error.message) || String(error) };
+            }
+          }
+          results.push({ keyId, res, at: Date.now() });
+        })()
+      );
+    }
+  }
+
+  await Promise.allSettled(jobs);
+
+  // 采样期间配置/存储可能已变化：重读最新状态，只合并仍存在的密钥，
+  // 避免复活已删除密钥的数据、覆盖刚写入的新采样点或用旧配置重绘图标
+  const fresh = await loadState();
+  const liveIds = new Set();
+  for (const group of fresh.groups) {
+    for (const key of group.keys || []) liveIds.add(key.id);
+  }
+  for (const r of results) {
+    if (liveIds.has(r.keyId)) recordSample(fresh, r.keyId, r.res, r.at);
+  }
+  fresh.lastSampleAt = startedAt;
+  pruneHistory(fresh.history, startedAt, 30);
+  pruneOrphans(fresh.latest, fresh.history, fresh.groups);
+
+  await saveState({
+    latest: fresh.latest,
+    history: fresh.history,
+    lastSampleAt: fresh.lastSampleAt,
+  });
+  await updateAction(fresh);
+  return { ok: true, at: startedAt };
+}
+
 async function sampleAll() {
   if (samplingPromise) return samplingPromise;
 
-  samplingPromise = (async () => {
-    const startedAt = Date.now();
-    const state = await loadState();
-    const jobs = [];
-
-    for (const group of state.groups) {
-      for (const key of group.keys || []) {
-        jobs.push(
-          (async () => {
-            const adapter = adapters[group.adapter || 'packy'];
-            let res;
-            if (!adapter) {
-              res = { ok: false, err: '未知适配器：' + group.adapter };
-            } else {
-              try {
-                res = await adapter.fetchUsage({ baseUrl: group.baseUrl, secret: key.secret });
-              } catch (error) {
-                res = { ok: false, err: (error && error.message) || String(error) };
-              }
-            }
-            recordSample(state, key.id, res, Date.now());
-          })()
-        );
-      }
-    }
-
-    await Promise.allSettled(jobs);
-    state.lastSampleAt = startedAt;
-    pruneHistory(state.history, startedAt, 30);
-
-    await saveState({
-      latest: state.latest,
-      history: state.history,
-      lastSampleAt: state.lastSampleAt,
-    });
-    await updateAction(state);
-    return { ok: true, at: startedAt };
-  })();
-
+  samplingPromise = runSampleAll();
   try {
     return await samplingPromise;
   } finally {
     samplingPromise = null;
   }
+}
+
+async function handleSettingsUpdated() {
+  await ensureAlarm();
+
+  // 清理已删除分组/密钥遗留的 latest / history，并修正失效的 iconKeyId
+  const state = await loadState();
+  pruneOrphans(state.latest, state.history, state.groups);
+  const liveIds = new Set();
+  for (const g of state.groups) {
+    for (const k of g.keys || []) liveIds.add(k.id);
+  }
+  if (state.settings.iconKeyId && !liveIds.has(state.settings.iconKeyId)) {
+    state.settings = { ...state.settings, iconKeyId: null };
+    await saveState({ settings: state.settings });
+  }
+  await saveState({ latest: state.latest, history: state.history });
+  await updateAction(state);
+
+  // 保存时若有采样在途：先等它结束（它按最新配置丢弃已删除密钥），再按新配置补采一轮
+  if (samplingPromise) {
+    try {
+      await samplingPromise;
+    } catch {
+      // 旧采样失败不阻塞重新采样
+    }
+  }
+  return sampleAll();
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -99,13 +142,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg && msg.type === 'settingsUpdated') {
-    (async () => {
-      await ensureAlarm();
-      const state = await loadState();
-      await updateAction(state);
-      const result = await sampleAll();
-      sendResponse(result);
-    })().catch((error) => sendResponse({ ok: false, err: (error && error.message) || String(error) }));
+    handleSettingsUpdated()
+      .then((result) => sendResponse(result))
+      .catch((error) => sendResponse({ ok: false, err: (error && error.message) || String(error) }));
     return true;
   }
 

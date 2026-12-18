@@ -1,4 +1,4 @@
-import { loadState, saveState, maskSecret, makeId, pruneOrphans, INTERVALS } from '../src/storage.js';
+import { loadState, saveState, maskSecret, makeId, INTERVALS } from '../src/storage.js';
 import { adapters } from '../src/adapters.js';
 
 const $ = (id) => document.getElementById(id);
@@ -218,6 +218,7 @@ function buildKeyRow(group, key) {
   const radio = el('input');
   radio.type = 'radio';
   radio.name = 'iconKey';
+  radio.value = key.id;
   radio.checked = draft.settings.iconKeyId === key.id;
   radio.addEventListener('change', () => {
     if (!radio.checked) return;
@@ -338,29 +339,35 @@ async function onSave() {
     iconKeyId: draft.settings.iconKeyId || null,
   };
 
-  // host 权限：在保存点击手势内逐个 origin 申请
+  // host 权限：必须在保存点击的用户手势内先同步调用 request（此前不能有任何 await），
+  // 否则 Chrome 会报 "Must be called from a user gesture"；多个 origin 合并为一次请求
   const origins = [...new Set(groups.map((g) => originOf(g.baseUrl)).filter(Boolean))];
+  const patterns = origins.map((origin) => origin + '/*');
+  let requested = true;
+  if (patterns.length) {
+    try {
+      requested = await chrome.permissions.request({ origins: patterns });
+    } catch {
+      requested = false;
+    }
+  }
+  // request 返回 false 时逐个 contains，区分「原本已授权」与「本次被拒绝」的 origin
   const denied = [];
   for (const origin of origins) {
-    let granted = false;
-    try {
-      granted = await chrome.permissions.contains({ origins: [origin + '/*'] });
-      if (!granted) {
-        granted = await chrome.permissions.request({ origins: [origin + '/*'] });
+    let granted = requested;
+    if (!granted) {
+      try {
+        granted = await chrome.permissions.contains({ origins: [origin + '/*'] });
+      } catch {
+        granted = false;
       }
-    } catch {
-      granted = false;
     }
     if (!granted) denied.push(origin);
   }
 
-  const state = await loadState();
-  const latest = state.latest || {};
-  const history = state.history || {};
-  pruneOrphans(latest, history, groups);
-
-  await saveState({ groups, settings, latest, history });
-  // 后台会重建 alarm、重绘图标并立即采样一次；不等待其采样结束，避免界面卡顿
+  // 只写 groups / settings；latest/history 的孤儿清理与采样由后台串行处理，避免覆盖并发采样结果
+  await saveState({ groups, settings });
+  // 后台会清理已删除密钥的数据、重建 alarm、重绘图标并立即采样一次；不等待其采样结束，避免界面卡顿
   chrome.runtime.sendMessage({ type: 'settingsUpdated' }).catch(() => {});
 
   if (denied.length) {

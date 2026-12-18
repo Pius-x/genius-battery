@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { localDayKey as localDay } from '../src/storage.js';
 
 // ---- chrome / OffscreenCanvas / fetch 最小 mock ----
 const listeners = { installed: [], startup: [], alarm: [], message: [] };
@@ -270,4 +271,77 @@ test('alarm 触发采样；并发 refresh 共用同一次采样（防重）', as
     setTimeout(resolve, 100);
   });
   assert.equal(fetchCalls, 2, 'alarm 应触发采样');
+});
+
+test('settingsUpdated: 清理孤儿 latest/history 与失效 iconKeyId', async () => {
+  storage.settings = { intervalMin: 10, iconKeyId: 'orphan' };
+  storage.groups = [
+    { id: 'g1', name: 'Packy 主账号', baseUrl: 'https://www.packyapi.net', adapter: 'packy',
+      keys: [{ id: 'k1', name: '令牌 A', secret: 'sk-aaa' }] },
+  ];
+  storage.latest = { k1: { ok: true, used: 1, total: 501, remain: 500, pct: 100, today: 1, day: localDay(), at: 1, err: null }, orphan: { ok: true } };
+  storage.history = { k1: {}, orphan: {} };
+  fetchImpl = async (url, opts) => {
+    if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 5);
+    throw new Error('unexpected ' + opts.headers.Authorization);
+  };
+
+  const resp = await sendMessage({ type: 'settingsUpdated' });
+  assert.equal(resp.ok, true);
+  assert.deepEqual(Object.keys(storage.latest), ['k1']);
+  assert.deepEqual(Object.keys(storage.history), ['k1']);
+  assert.equal(storage.settings.iconKeyId, null);
+  assert.equal(storage.latest.k1.used, 5);
+  assert.deepEqual(lastAction('setBadgeText'), { text: '' }, 'iconKeyId 已失效后应回到未配置空电池');
+});
+
+test('settingsUpdated 发生在采样进行中：不复活已删除密钥，并按新配置补采新密钥', async () => {
+  storage.settings = { intervalMin: 10, iconKeyId: 'k1' };
+  storage.groups = [
+    { id: 'g1', name: 'Packy 主账号', baseUrl: 'https://www.packyapi.net', adapter: 'packy',
+      keys: [{ id: 'k1', name: '令牌 A', secret: 'sk-aaa' }, { id: 'k2', name: '令牌 B', secret: 'sk-bbb' }] },
+  ];
+  storage.latest = {
+    k1: { ok: true, used: 1, total: 501, remain: 500, pct: 100, today: 1, day: localDay(), at: 1, err: null },
+    k2: { ok: true, used: 1, total: 501, remain: 500, pct: 100, today: 1, day: localDay(), at: 1, err: null },
+  };
+  storage.history = { k1: {}, k2: {} };
+
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let gated = 0;
+  fetchImpl = async (url, opts) => {
+    if (gated < 2) {
+      gated++;
+      await gate;
+    }
+    const auth = opts.headers.Authorization;
+    if (auth === 'Bearer sk-aaa') return okJson(501, 10);
+    if (auth === 'Bearer sk-bbb') return okJson(501, 20);
+    if (auth === 'Bearer sk-ccc') return okJson(501, 30);
+    throw new Error('unexpected ' + auth);
+  };
+
+  const refreshP = sendMessage({ type: 'refresh' });
+  await new Promise((r) => setTimeout(r, 10));
+
+  // 模拟 options 保存：删除 k2、新增 k3（只写 groups/settings）
+  storage.groups = [
+    { id: 'g1', name: 'Packy 主账号', baseUrl: 'https://www.packyapi.net', adapter: 'packy',
+      keys: [{ id: 'k1', name: '令牌 A', secret: 'sk-aaa' }, { id: 'k3', name: '令牌 C', secret: 'sk-ccc' }] },
+  ];
+  const settingsP = sendMessage({ type: 'settingsUpdated' });
+  await new Promise((r) => setTimeout(r, 20));
+  release();
+
+  const [refreshResp, settingsResp] = await Promise.all([refreshP, settingsP]);
+  assert.equal(refreshResp.ok, true);
+  assert.equal(settingsResp.ok, true);
+  assert.deepEqual(Object.keys(storage.latest).sort(), ['k1', 'k3'], '已删除的 k2 不应复活，新密钥 k3 应被补采');
+  assert.deepEqual(Object.keys(storage.history).sort(), ['k1', 'k3']);
+  assert.equal(storage.latest.k3.ok, true);
+  assert.equal(storage.latest.k3.used, 30);
+  assert.equal(fetchCalls, 4, '第一轮 2 个 + 按新配置补采 2 个');
 });

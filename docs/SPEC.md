@@ -69,7 +69,7 @@
 
 - host 权限是**运行时**按用户填的 Base URL 申请的（`chrome.permissions.request({ origins: [origin + "/*"] })`），不要写死 `<all_urls>` 进 `host_permissions`。
   - `origin` 用 `new URL(baseUrl).origin`（如 `https://www.packyapi.net`）。保存设置时对每个用到的新 origin 申请；用户拒绝时提示「未授权 <origin>，该分组无法采样」并保留分组但标为未授权/失败。
-  - 注意：`chrome.permissions.request` 必须在用户手势（点击保存按钮）中调用；若一次要申请多个 origin，逐个 await 申请。
+  - 注意：`chrome.permissions.request` 必须在用户手势（点击保存按钮）中调用；**保存回调里先同步调用一次 `request({ origins: [...全部 origin + '/*'] })`（此前不能有 `await`，否则失去用户手势）**，多个 origin 合并为一次授权框；拒绝后再用 `contains` 逐个判断未授权项。
 - `icons/*.png`：用电池图形（绿填充）生成 16/32/48/128 PNG；实现时可先写一个生成脚本（如用 canvas 页面 / 手写简单 PNG，或任何可用方式）。工具栏动态图标由代码用 canvas 绘制，不依赖这些静态文件。
 
 ---
@@ -274,8 +274,8 @@ export const adapters = {
   - `+ 添加分组`：追加空分组
 - 保存流程：
   1. 校验：至少一个分组？可以允许空（清空配置）；每个分组要 name、合法 baseUrl；每个密钥要 name、secret；重复 id 处理。
-  2. 生成最终 `groups` / `settings`（`iconKeyId`），对每个分组的 `origin` 调用 `chrome.permissions.contains` → 没有则 `chrome.permissions.request({ origins: [origin + '/*'] })`（需在点击事件内逐个调用）。被拒绝的 origin 记录为未授权，保存后提示「未授权 <origin>，该分组无法采样」并在该分组上标出「⚠ 未授权」。
-  3. 写 `chrome.storage.local.set({ groups, settings })`（同时清理已删除密钥对应的 `latest` / `history`）；发 `{type:'settingsUpdated'}` 给 background（重建 alarm + 重绘图标 + 立即采样一次）。保存成功提示（如页面顶部 toast「已保存」）。
+  2. 生成最终 `groups` / `settings`（`iconKeyId`），在保存点击回调里**先同步调用一次** `chrome.permissions.request({ origins: [...全部 origin + '/*'] })`（此前不能有 `await`，否则失去用户手势）；返回 false 时再用 `contains` 逐个判断哪些 origin 未授权。被拒绝的 origin 记录为未授权，保存后提示「未授权 <origin>，该分组无法采样」并在该分组上标出「⚠ 未授权」。
+  3. 仅写 `chrome.storage.local.set({ groups, settings })`；发 `{type:'settingsUpdated'}` 给 background：background 清理已删除密钥对应的 `latest` / `history`、重建 alarm、重绘图标、立即采样一次（`latest/history` 的写入统一由 background 串行处理，避免与采样互相覆盖）。保存成功提示（如页面顶部 toast「已保存」）。
 - 「取消」：重载 storage 丢弃编辑。
 - 样式照 `prototype/options.html`。
 
