@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>天才电量 · 工具栏图标方案</title>
+<style>
+  :root {
+    --bg: #15161a; --canvas: #1b1c21; --panel: #24262c; --panel-2: #2c2f36;
+    --line: #3a3d46; --text: #e8eaee; --muted: #9aa0ab;
+    --green: #34d399; --orange: #f5a524; --red: #f04d4d; --blue: #5aa9ff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #eef1f5;
+      --line: #d5dae3; --text: #1a1d23; --muted: #667085;
+      --green: #12a36c; --orange: #cf7a05; --red: #d92d20; --blue: #2b7de0;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .board { max-width: 860px; margin: 0 auto; padding: 28px 20px 56px; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+  .bar-tools { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .switch { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 2px; }
+  .switch button { border: 0; background: transparent; color: var(--muted); font: inherit;
+    font-size: 11px; padding: 3px 10px; border-radius: 6px; cursor: pointer; }
+  .switch button.active { background: var(--panel); color: var(--text); font-weight: 600; }
+  .hint { color: var(--muted); font-size: 11px; }
+
+  .scheme { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px 18px; margin-bottom: 16px; }
+  .scheme-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
+  .scheme-head h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  .tag { font-size: 10px; color: var(--green); border: 1px solid var(--green); border-radius: 5px;
+    padding: 1px 6px; }
+  .scheme-desc { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .cell { background: var(--canvas); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 6px 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .cell .big { width: 64px; height: 64px; display: block; }
+  .cell .row { display: flex; align-items: center; gap: 8px; }
+  .cell .cap { color: var(--muted); font-size: 11px; text-align: center; }
+
+  /* 工具栏按钮模拟（Chrome 真实环境底色） */
+  .tb { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+    position: relative; flex: none; }
+  .tb.dark { background: #35363a; }
+  .tb.light { background: #ffffff; border: 1px solid #dadce0; }
+  .tb canvas { width: 16px; height: 16px; display: block; }
+  .tb .chrome-badge { position: absolute; right: 1px; bottom: 1px; font-size: 9px; line-height: 9px;
+    font-weight: 700; color: #fff; padding: 1px 2px; border-radius: 2px; letter-spacing: -.02em;
+    background: #9a2f2f; }
+  .tb.small .chrome-badge { font-size: 8px; line-height: 8px; padding: 0 1px; }
+  .badge-g { background: #2c7a5b !important; }
+  .badge-o { background: #9a6718 !important; }
+  .badge-r { background: #9a2f2f !important; }
+  .badge-n { background: #5b5e66 !important; }
+
+  /* 放大版的 badge 模拟 */
+  .big-wrap { position: relative; width: 64px; height: 64px; }
+  .big-wrap canvas { width: 64px; height: 64px; display: block; }
+  .big-wrap .chrome-badge { position: absolute; right: -2px; bottom: -2px; font-size: 15px; line-height: 15px;
+    font-weight: 700; color: #fff; padding: 2px 4px; border-radius: 4px; letter-spacing: -.02em; }
+
+  .footnote { color: var(--muted); font-size: 12px; line-height: 1.8; margin-top: 4px; }
+  .footnote b { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>天才电量 · 工具栏图标新方案</h1>
+  <div class="sub">16px 真实尺寸 + 64px 放大预览 · 模拟 Chrome 工具栏底色与原生 badge 叠加</div>
+
+  <div class="bar-tools">
+    <span class="hint">工具栏底色</span>
+    <div class="switch" id="bgSwitch">
+      <button data-bg="dark" class="active">深色</button>
+      <button data-bg="light">浅色</button>
+    </div>
+    <span class="hint">Chrome 原生 badge 固定叠在图标右下角且字号不可调（约 9px），这就是「53」盖住电池的原因。</span>
+  </div>
+
+  <div id="schemes"></div>
+
+  <div class="footnote">
+    <b>状态定义</b>：正常三档（≥50 绿 / 20–50 橙 / &lt;20 红）、已用尽 0%、采样失败（!）、未配置（灰色空电池）。<br>
+    <b>浅色/深色工具栏</b>：以上所有颜色均为不透明实色，在浅色和深色工具栏上都可辨认；工具栏浅色时方案 C 的轨道/文字对比度需注意。<br>
+    <b>方案 A / C</b> 不使用 Chrome badge（badge 留空），数字由图标自身绘制；<b>方案 B</b> 继续用 Chrome badge 显示数字。
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var C = {
+    green: '#34d399', orange: '#f5a524', red: '#f04d4d',
+    bgGreen: '#2c7a5b', bgOrange: '#9a6718', bgRed: '#9a2f2f',
+    grey: '#8b909a', trackDark: '#4a4e58', trackLight: '#c9ced6', blue: '#5aa9ff'
+  };
+
+  var STATES = [
+    { id: 'g63', label: '正常 · 63%', kind: 'ok', pct: 63 },
+    { id: 'o34', label: '正常 · 34%', kind: 'ok', pct: 34 },
+    { id: 'r8', label: '低电量 · 8%', kind: 'ok', pct: 8 },
+    { id: 'h100', label: '满额 · 100%', kind: 'ok', pct: 100 },
+    { id: 'zero', label: '已用尽 · 0%', kind: 'exhausted', pct: 0 },
+    { id: 'fail', label: '采样失败', kind: 'failed' },
+    { id: 'none', label: '未配置', kind: 'unconfigured' }
+  ];
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+    ctx.lineTo(x + r, y + h);
+    ctx.arcTo(x, y + h, x, y + h - r, r);
+    ctx.lineTo(x, y + r);
+    ctx.arcTo(x, y, x + r, y, r);
+    ctx.closePath();
+  }
+
+  function lightColor(pct) { return pct >= 50 ? C.green : pct >= 20 ? C.orange : C.red; }
+  function bgColor(pct) { return pct >= 50 ? C.bgGreen : pct >= 20 ? C.bgOrange : C.bgRed; }
+
+  // ---------- 方案 A：数字圆角方块（自绘数字，不用 Chrome badge） ----------
+  function drawA(ctx, state) {
+    var S = 32;
+    if (state.kind === 'unconfigured') {
+      drawEmptyBattery(ctx);
+      return;
+    }
+    var text, bg;
+    if (state.kind === 'failed') { text = '!'; bg = C.bgRed; }
+    else if (state.kind === 'exhausted') { text = '0'; bg = C.bgRed; }
+    else { text = String(state.pct); bg = bgColor(state.pct); }
+
+    ctx.fillStyle = bg;
+    roundRect(ctx, 2, 2, 28, 28, 8);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var fontSize = state.kind === 'failed' ? 22 : text.length >= 3 ? 14 : 19;
+    ctx.font = '700 ' + fontSize + 'px "Segoe UI", "Microsoft YaHei UI", Arial, sans-serif';
+    ctx.fillText(text, 16, 17);
+  }
+
+  function drawEmptyBattery(ctx) {
+    // 灰色空电池（未配置）
+    ctx.strokeStyle = C.grey;
+    ctx.fillStyle = C.grey;
+    ctx.lineWidth = 2.5;
+    roundRect(ctx, 3, 8, 20, 16, 4);
+    ctx.stroke();
+    roundRect(ctx, 24.5, 12, 3.5, 8, 1.5);
+    ctx.fill();
+  }
+
+  // ---------- 方案 B：小电池放在左上 + 右下留给 Chrome badge ----------
+  function drawB(ctx, state) {
+    if (state.kind === 'unconfigured') {
+      ctx.strokeStyle = C.grey;
+      ctx.fillStyle = C.grey;
+      ctx.lineWidth = 2.4;
+      roundRect(ctx, 1.5, 6, 20, 15, 4);
+      ctx.stroke();
+      roundRect(ctx, 22.5, 10, 3, 7, 1.5);
+      ctx.fill();
+      return;
+    }
+    var empty = state.kind === 'exhausted';
+    var pct = state.kind === 'ok' ? state.pct : state.kind === 'failed' ? 63 : 0;
+
+    // 电池轮廓（占左上，右下留空给 badge）
+    ctx.strokeStyle = C.grey;
+    ctx.lineWidth = 2.2;
+    roundRect(ctx, 1.5, 6, 20, 15, 4);
+    ctx.stroke();
+    ctx.fillStyle = C.grey;
+    roundRect(ctx, 22.5, 10, 3, 7, 1.5);
+    ctx.fill();
+
+    if (!empty && pct > 0) {
+      var innerW = 15.5;
+      var w = Math.max(2.5, (pct / 100) * innerW);
+      ctx.fillStyle = lightColor(pct);
+      roundRect(ctx, 3.8, 8.2, w, 10.6, 1.8);
+      ctx.fill();
+    }
+  }
+
+  // ---------- 方案 C：圆环进度 + 自绘数字（不用 Chrome badge） ----------
+  function drawC(ctx, state) {
+    var cx = 16, cy = 16, r = 11.5, lw = 4.5;
+    var isLight = (state.kind === 'ok' && state.pct >= 50);
+    ctx.lineWidth = lw;
+
+    // 轨道
+    ctx.strokeStyle = '#555a66';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (state.kind === 'unconfigured') {
+      ctx.fillStyle = '#9aa0ab';
+      ctx.font = '700 11px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      return;
+    }
+
+    var pct = state.kind === 'ok' ? state.pct : state.kind === 'exhausted' ? 0 : 63;
+    var color = state.kind === 'failed' ? C.red : state.kind === 'exhausted' ? C.bgRed : lightColor(state.kind === 'ok' ? state.pct : 63);
+
+    if (pct > 0 || state.kind === 'exhausted') {
+      var start = -Math.PI / 2;
+      var end = start + (Math.max(pct, state.kind === 'exhausted' ? 0.001 : 0) / 100) * Math.PI * 2;
+      ctx.strokeStyle = color;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, start, end);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var text = state.kind === 'failed' ? '!' : state.kind === 'exhausted' ? '0' : String(state.pct);
+    var fs = text.length >= 3 ? 9 : text === '!' ? 15 : 12;
+    ctx.font = '700 ' + fs + 'px "Segoe UI", "Microsoft YaHei UI", Arial, sans-serif';
+    ctx.fillText(text, 16, 16.5);
+  }
+
+  var DRAW = { A: drawA, B: drawB, C: drawC };
+
+  function makeCanvas(scheme, state, size) {
+    var c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    var ctx = c.getContext('2d');
+    ctx.scale(size / 32, size / 32);
+    DRAW[scheme](ctx, state);
+    return c;
+  }
+
+  // 方案 B 的 Chrome 原生 badge 模拟
+  function badgeSpecFor(scheme, state) {
+    if (scheme !== 'B') return null;
+    if (state.kind === 'unconfigured') return null;
+    if (state.kind === 'failed') return { text: '!', cls: 'badge-r' };
+    if (state.kind === 'exhausted') return { text: '0', cls: 'badge-r' };
+    return { text: String(state.pct), cls: state.pct >= 50 ? 'badge-g' : state.pct >= 20 ? 'badge-o' : 'badge-r' };
+  }
+
+  var SCHEMES = [
+    {
+      id: 'A', name: '方案 A · 数字圆角方块', rec: true,
+      desc: '图标本身就是一个小圆角方块：底色随档位（绿 / 橙 / 红），中间自绘白色数字（失败显示 !，已用尽显示 0，未配置为灰色空电池）。不用 Chrome badge，因此没有任何遮挡；16px 下数字仍清晰可读。'
+    },
+    {
+      id: 'B', name: '方案 B · 小电池 + Chrome 原生 badge',
+      desc: '保留 Chrome badge 显示百分比数字，把电池缩小放到左上角、右下角完全留空给 badge。电池比原来更小，但数字由 Chrome 绘制、最清晰。'
+    },
+    {
+      id: 'C', name: '方案 C · 圆环进度 + 自绘数字',
+      desc: '圆环进度弧 + 中心数字，颜色同三档；失败红色环 + !，已用尽红环 + 0，未配置灰环。不用 Chrome badge。'
+    }
+  ];
+
+  var currentBg = 'dark';
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function render() {
+    var root = document.getElementById('schemes');
+    root.innerHTML = '';
+    SCHEMES.forEach(function (sc) {
+      var card = el('div', 'scheme');
+      var head = el('div', 'scheme-head');
+      head.appendChild(el('h2', null, sc.name));
+      if (sc.rec) head.appendChild(el('span', 'tag', '推荐'));
+      card.appendChild(head);
+      card.appendChild(el('p', 'scheme-desc', sc.desc));
+
+      var grid = el('div', 'grid');
+      STATES.forEach(function (st) {
+        var cell = el('div', 'cell');
+
+        // 放大预览 + 模拟 Chrome badge（仅方案 B）
+        var bigWrap = el('div', 'big-wrap');
+        bigWrap.appendChild(makeCanvas(sc.id, st, 64));
+        var bs = badgeSpecFor(sc.id, st);
+        if (bs) bigWrap.appendChild(el('span', 'chrome-badge ' + bs.cls, bs.text));
+        cell.appendChild(bigWrap);
+
+        // 真实尺寸（16px）：深/浅两种工具栏底色
+        var row = el('div', 'row');
+        ['dark', 'light'].forEach(function (bg) {
+          var tb = el('div', 'tb ' + bg + (bg === currentBg ? '' : ' faded'));
+          tb.appendChild(makeCanvas(sc.id, st, 16));
+          if (bs) tb.appendChild(el('span', 'chrome-badge ' + bs.cls, bs.text));
+          if (bg !== currentBg) tb.style.opacity = '0.28';
+          row.appendChild(tb);
+        });
+        cell.appendChild(row);
+        cell.appendChild(el('div', 'cap', st.label));
+        grid.appendChild(cell);
+      });
+      card.appendChild(grid);
+      root.appendChild(card);
+    });
+  }
+
+  document.querySelectorAll('#bgSwitch button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('#bgSwitch button').forEach(function (x) { x.classList.toggle('active', x === b); });
+      render();
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
