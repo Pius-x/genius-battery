@@ -16,20 +16,9 @@
     --err-bg: rgba(240,77,77,.12); --err-border: rgba(240,77,77,.4); --err-text: #ffb4b4;
     --shadow: 0 4px 10px rgba(0,0,0,.4);
   }
-  /* 浅色主题：默认跟随浏览器，也可被顶栏主题按钮强制指定（data-theme） */
-  :root[data-theme="light"] {
-    --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #eef1f5;
-    --head-bg: #f6f7f9; --chart-bg: #f6f7f9; --panel-active: #e2e6ed;
-    --line: #d5dae3; --line-strong: #b6bfcc; --text: #1a1d23; --muted: #667085;
-    --green: #12a36c; --orange: #cf7a05; --red: #d92d20; --blue: #2b7de0;
-    --grid: #d5dae3; --tick: #667085; --unit: #8a93a3;
-    --tip-bg: #ffffff; --tip-border: #c3cad6;
-    --bar-dim: rgba(18,163,108,.42);
-    --err-bg: rgba(217,45,32,.08); --err-border: rgba(217,45,32,.32); --err-text: #b42318;
-    --shadow: 0 4px 10px rgba(0,0,0,.12);
-  }
+  /* 浅色主题：跟随浏览器 prefers-color-scheme 自动切换 */
   @media (prefers-color-scheme: light) {
-    :root:not([data-theme]) {
+    :root {
       --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #eef1f5;
       --head-bg: #f6f7f9; --chart-bg: #f6f7f9; --panel-active: #e2e6ed;
       --line: #d5dae3; --line-strong: #b6bfcc; --text: #1a1d23; --muted: #667085;
@@ -47,9 +36,8 @@
   .stage { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 16px 44px; }
   .cap { color: var(--muted); font-size: 12px; }
 
-  /* ===== popup 本体（宽度 360px，对应 chrome.action.default_popup） ===== */
-  .win { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.35); width: 360px; }
+  /* ===== popup 本体（宽度 360px 对应 chrome.action.default_popup；Chrome 原生弹窗无圆角，这里也不做圆角/边框） ===== */
+  .win { background: var(--panel); overflow: hidden; width: 360px; }
   .win-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
     border-bottom: 1px solid var(--line); background: var(--head-bg); }
   .win-head .title { font-weight: 600; font-size: 13px; flex: none; }
@@ -65,13 +53,6 @@
   .icon-btn.done { color: var(--green); border-color: var(--green); }
   .icon-btn.done .icon-refresh { display: none; }
   .icon-btn.done .icon-check { display: block; }
-  .icon-btn .icon-moon { display: none; }
-  :root[data-theme="light"] .icon-btn .icon-sun { display: none; }
-  :root[data-theme="light"] .icon-btn .icon-moon { display: block; }
-  @media (prefers-color-scheme: light) {
-    :root:not([data-theme]) .icon-btn .icon-sun { display: none; }
-    :root:not([data-theme]) .icon-btn .icon-moon { display: block; }
-  }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* 顶栏密钥切换：按钮宽度随文本自适应，点击展开候选、点击项直接切换 */
@@ -189,10 +170,6 @@
       <button class="icon-btn" id="btnRefresh" title="立即采样" aria-label="立即采样">
         <svg class="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
         <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
-      </button>
-      <button class="icon-btn" id="btnTheme" title="切换主题" aria-label="切换主题">
-        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
     </div>
     <div class="body">
@@ -590,13 +567,12 @@
     s += '<text x="2" y="' + (T + 3) + '" fill="' + C.unit + '" font-size="7.5" text-anchor="start">元</text>';
 
     // 预期参考线：剩余额度 ÷ 当月剩余工作日数 = 每个工作日还能用多少
-    // 标签最后画（左对齐 + 底色描边），避免被右侧柱子遮挡
+    // 线条与标签在柱子之后画（最上层），柱子再高也不会挡住；pointer-events="none" 不影响柱子交互
+    var expLine = null;
     var expLabel = null;
     if (exp) {
-      var ey = y(exp.daily).toFixed(1);
-      var eyN = parseFloat(ey);
-      s += '<line x1="' + L + '" y1="' + ey + '" x2="' + (W - R) + '" y2="' + ey +
-           '" stroke="' + C.blue + '" stroke-width="1.1" stroke-dasharray="3 2"/>';
+      var eyN = y(exp.daily);
+      expLine = eyN.toFixed(1);
       expLabel = {
         lbl: '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日',
         ly: eyN < T + 12 ? eyN + 10 : eyN - 3
@@ -616,22 +592,28 @@
       var top = T + plotH - h;
       if (h > 0) {
         var fill = i === n - 1 ? C.green : C.barDim;
-        s += '<rect class="bar" data-i="' + i + '" x="' + (cx - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) +
+        s += '<g class="bar" data-i="' + i + '">';
+        s += '<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) +
              '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + Math.min(2.5, bw / 2).toFixed(1) +
              '" fill="' + fill + '"/>';
         if (d.reset) {
           s += '<circle cx="' + cx.toFixed(1) + '" cy="' + Math.max(T - 1, top - 3).toFixed(1) +
                '" r="1.6" fill="' + C.orange + '"/>';
         }
+        s += '</g>';
       }
       if (labelIdx.indexOf(i) !== -1) {
         s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" fill="' + C.tick + '" font-size="8" text-anchor="middle">' +
              d.short + '</text>';
       }
     });
+    if (expLine != null) {
+      s += '<line x1="' + L + '" y1="' + expLine + '" x2="' + (W - R) + '" y2="' + expLine +
+           '" stroke="' + C.blue + '" stroke-width="1.2" stroke-dasharray="3 2" pointer-events="none"/>';
+    }
     if (expLabel) {
       s += '<text x="' + (L + 3) + '" y="' + expLabel.ly.toFixed(1) + '" fill="' + C.blue +
-           '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start">' +
+           '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start" pointer-events="none">' +
            expLabel.lbl + '</text>';
     }
     svg.innerHTML = s;
@@ -810,7 +792,7 @@
     render();
   });
 
-  // 刷新：请求中旋转，成功后换 ✓ 图标并禁用 3 秒
+  // 刷新：请求中旋转至少一圈（800ms），成功后换 ✓ 图标并禁用 3 秒
   var refreshTimer = null;
   $('btnRefresh').addEventListener('click', function () {
     var b = this;
@@ -830,22 +812,15 @@
         b.disabled = false;
         b.title = '立即采样';
       }, 3000);
-    }, 600);
+    }, 800);
   });
   $('btnOptions').addEventListener('click', function () { /* 真实扩展里 chrome.runtime.openOptionsPage() */ });
 
-  // 主题切换（预览效果）：默认跟随浏览器，点击后强制切换并重绘 SVG
-  function currentTheme() {
-    var forced = document.documentElement.dataset.theme;
-    if (forced === 'light' || forced === 'dark') return forced;
-    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  // 主题跟随浏览器：prefers-color-scheme 变化时重绘 SVG
+  var themeMq = window.matchMedia('(prefers-color-scheme: light)');
+  if (typeof themeMq.addEventListener === 'function') {
+    themeMq.addEventListener('change', render);
   }
-  $('btnTheme').addEventListener('click', function () {
-    var next = currentTheme() === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    this.title = next === 'dark' ? '切换到浅色主题' : '切换到深色主题';
-    render();
-  });
 
   render();
 })();

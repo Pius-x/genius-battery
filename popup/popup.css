@@ -10,20 +10,9 @@
   --err-bg: rgba(240, 77, 77, .12); --err-border: rgba(240, 77, 77, .4); --err-text: #ffb4b4;
   --shadow: 0 4px 10px rgba(0, 0, 0, .4);
 }
-/* 浅色主题：默认跟随浏览器（prefers-color-scheme），也可被顶栏主题按钮强制指定（data-theme） */
-:root[data-theme="light"] {
-  --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #eef1f5;
-  --head-bg: #f6f7f9; --chart-bg: #f6f7f9; --panel-active: #e2e6ed;
-  --line: #d5dae3; --line-strong: #b6bfcc; --text: #1a1d23; --muted: #667085;
-  --green: #12a36c; --orange: #cf7a05; --red: #d92d20; --blue: #2b7de0;
-  --grid: #d5dae3; --tick: #667085; --unit: #8a93a3;
-  --tip-bg: #ffffff; --tip-border: #c3cad6;
-  --bar-dim: rgba(18, 163, 108, .42);
-  --err-bg: rgba(217, 45, 32, .08); --err-border: rgba(217, 45, 32, .32); --err-text: #b42318;
-  --shadow: 0 4px 10px rgba(0, 0, 0, .12);
-}
+/* 浅色主题：跟随浏览器 prefers-color-scheme 自动切换 */
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
+  :root {
     --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #eef1f5;
     --head-bg: #f6f7f9; --chart-bg: #f6f7f9; --panel-active: #e2e6ed;
     --line: #d5dae3; --line-strong: #b6bfcc; --text: #1a1d23; --muted: #667085;
@@ -38,11 +27,10 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text);
   font: 13px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
-/* 外层 8px 留白 + 内层圆角卡片，还原原型里的圆角弹窗观感 */
-body { width: 376px; padding: 8px; }
+/* Chrome 原生 popup 窗口不能改圆角，不做圆角也不加额外边框 */
+body { width: 360px; }
 button { font-family: inherit; }
-.app { width: 360px; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 12px; overflow: hidden; }
+.app { width: 360px; background: var(--panel); overflow: hidden; }
 
 .win-head { position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 12px;
   border-bottom: 1px solid var(--line); background: var(--head-bg); }
@@ -60,13 +48,6 @@ button { font-family: inherit; }
 .icon-btn.done { color: var(--green); border-color: var(--green); }
 .icon-btn.done .icon-refresh { display: none; }
 .icon-btn.done .icon-check { display: block; }
-.icon-btn .icon-moon { display: none; }
-:root[data-theme="light"] .icon-btn .icon-sun { display: none; }
-:root[data-theme="light"] .icon-btn .icon-moon { display: block; }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) .icon-btn .icon-sun { display: none; }
-  :root:not([data-theme]) .icon-btn .icon-moon { display: block; }
-}
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* 顶栏密钥切换：按钮宽度随文本自适应，点击展开候选、点击项直接切换 */

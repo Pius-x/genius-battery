@@ -313,13 +313,14 @@ function drawBars(items, exp) {
   }
   s += '<text x="2" y="' + (T + 3) + '" fill="' + C.unit + '" font-size="7.5" text-anchor="start">元</text>';
 
-  // 预期参考线：剩余额度 ÷ 当月剩余工作日数；标签最后画（带底色描边），避免被柱子遮挡
+  // 预期参考线：剩余额度 ÷ 当月剩余工作日数；线条与标签在柱子之后画（最上层），
+  // 这样柱子再高也不会挡住线和标签；pointer-events="none" 避免干扰柱子悬停/点击
+  let expLine = null;
   let expLabel = null;
   if (exp) {
     const ey = y(exp.daily).toFixed(1);
     const eyN = parseFloat(ey);
-    s += '<line x1="' + L + '" y1="' + ey + '" x2="' + (W - R) + '" y2="' + ey +
-         '" stroke="' + C.blue + '" stroke-width="1.1" stroke-dasharray="3 2"/>';
+    expLine = ey;
     const lbl = '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日';
     const ly = eyN < T + 12 ? eyN + 10 : eyN - 3;
     expLabel = { lbl, ly };
@@ -354,9 +355,13 @@ function drawBars(items, exp) {
            d.short + '</text>';
     }
   });
+  if (expLine != null) {
+    s += '<line x1="' + L + '" y1="' + expLine + '" x2="' + (W - R) + '" y2="' + expLine +
+         '" stroke="' + C.blue + '" stroke-width="1.2" stroke-dasharray="3 2" pointer-events="none"/>';
+  }
   if (expLabel) {
     s += '<text x="' + (L + 3) + '" y="' + expLabel.ly.toFixed(1) + '" fill="' + C.blue +
-         '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start">' +
+         '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start" pointer-events="none">' +
          expLabel.lbl + '</text>';
   }
   svg.innerHTML = s;
@@ -602,6 +607,8 @@ $('barSvg').addEventListener('click', (ev) => {
 });
 
 // 刷新按钮：请求中旋转，成功后换成 ✓ 并禁用 3 秒，之后恢复为刷新图标可再次点击
+// 至少转一圈（800ms，与 CSS spin .8s 一致），请求再快也完整转完一圈才变 ✓
+const MIN_SPIN_MS = 800;
 let refreshTimer = null;
 $('btnRefresh').addEventListener('click', async function () {
   const b = this;
@@ -611,6 +618,7 @@ $('btnRefresh').addEventListener('click', async function () {
   b.classList.add('busy');
   b.disabled = true;
   b.title = '正在采样…';
+  const startedAt = Date.now();
   let ok = false;
   try {
     const resp = await chrome.runtime.sendMessage({ type: 'refresh' });
@@ -620,20 +628,23 @@ $('btnRefresh').addEventListener('click', async function () {
   }
   try {
     await reloadAndRender();
-  } finally {
-    b.classList.remove('busy');
-    if (ok) {
-      b.classList.add('done');
-      b.title = '刷新成功';
-      refreshTimer = setTimeout(() => {
-        b.classList.remove('done');
-        b.disabled = false;
-        b.title = '立即采样';
-      }, 3000);
-    } else {
+  } catch {
+    // 渲染失败不影响按钮恢复
+  }
+  const remain = MIN_SPIN_MS - (Date.now() - startedAt);
+  if (remain > 0) await new Promise((r) => setTimeout(r, remain));
+  b.classList.remove('busy');
+  if (ok) {
+    b.classList.add('done');
+    b.title = '刷新成功';
+    refreshTimer = setTimeout(() => {
+      b.classList.remove('done');
       b.disabled = false;
-      b.title = '刷新失败，点击重试';
-    }
+      b.title = '立即采样';
+    }, 3000);
+  } else {
+    b.disabled = false;
+    b.title = '刷新失败，点击重试';
   }
 });
 
@@ -641,20 +652,7 @@ $('btnOptions').addEventListener('click', () => {
   chrome.runtime.openOptionsPage();
 });
 
-// ---------- 主题：默认跟随浏览器；顶栏按钮可手动切换预览效果 ----------
-function currentTheme() {
-  const forced = document.documentElement.dataset.theme;
-  if (forced === 'light' || forced === 'dark') return forced;
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-}
-$('btnTheme').addEventListener('click', () => {
-  const next = currentTheme() === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
-  $('btnTheme').title = next === 'dark' ? '切换到浅色主题' : '切换到深色主题';
-  if (app.store) render();
-});
-
-// 浏览器深/浅色切换时重绘（SVG 内联颜色取自 CSS 变量）
+// 主题跟随浏览器：prefers-color-scheme 变化时重绘 SVG（内联颜色取自 CSS 变量）
 const themeMq = window.matchMedia('(prefers-color-scheme: light)');
 if (typeof themeMq.addEventListener === 'function') {
   themeMq.addEventListener('change', () => {
