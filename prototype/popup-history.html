@@ -15,25 +15,39 @@
   .stage { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 16px 44px; }
   .cap { color: var(--muted); font-size: 12px; }
 
-  /* ===== popup 本体（宽度 340px，对应 chrome.action.default_popup） ===== */
+  /* ===== popup 本体（宽度 360px，对应 chrome.action.default_popup） ===== */
   .win { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-    overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.35); width: 340px; }
+    overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.35); width: 360px; }
   .win-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
     border-bottom: 1px solid var(--line); background: #262931; }
-  .win-head .title { font-weight: 600; font-size: 13px; }
+  .win-head .title { font-weight: 600; font-size: 13px; flex: none; }
   .win-head .spacer { flex: 1; }
   .icon-btn { display: inline-flex; align-items: center; gap: 4px; background: transparent;
     border: 1px solid var(--line); color: var(--muted); border-radius: 7px;
-    padding: 3px 7px; font-size: 11px; cursor: pointer; }
+    padding: 3px 7px; font-size: 11px; cursor: pointer; flex: none; }
   .icon-btn:hover { color: var(--text); border-color: #555a66; }
   .icon-btn svg { width: 12px; height: 12px; display: block; }
   .icon-btn.busy svg { animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  .sel-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
-  .sel-row label { font-size: 11px; color: var(--muted); flex: none; }
-  .sel-row select { flex: 1; background: var(--panel-2); color: var(--text);
-    border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 12px; outline: none; }
+  /* 顶栏密钥切换：按钮宽度随文本自适应，点击展开候选、点击项直接切换 */
+  .key-pick { position: relative; min-width: 0; }
+  .key-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 170px;
+    background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 7px; padding: 3px 7px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+  .key-btn:hover { border-color: #555a66; }
+  .key-btn .key-label { overflow: hidden; text-overflow: ellipsis; }
+  .key-btn .caret { color: var(--muted); font-size: 9px; flex: none; }
+  .key-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30;
+    min-width: 140px; max-width: 240px; max-height: 210px; overflow-y: auto;
+    background: #1c1e24; border: 1px solid #4a4e58; border-radius: 8px; padding: 3px;
+    box-shadow: 0 8px 20px rgba(0,0,0,.45); }
+  .key-menu .item { display: flex; align-items: center; gap: 5px; padding: 4px 7px;
+    border-radius: 6px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+  .key-menu .item:hover { background: #2c2f36; }
+  .key-menu .item.active { color: var(--green); }
+  .key-menu .item .check { width: 10px; flex: none; color: var(--green); }
+  .key-menu .item .txt { overflow: hidden; text-overflow: ellipsis; }
 
   .body { padding: 10px 12px 12px; }
   .hero { display: flex; align-items: center; gap: 12px; }
@@ -102,7 +116,7 @@
     color: var(--muted); font-size: 11px; }
 
   /* 两个 tab 面板保持同一高度，切换时 popup 不上下跳动 */
-  #paneCurve, #paneStats { height: 192px; overflow: hidden; }
+  #paneCurve, #paneStats { height: 196px; overflow: hidden; }
 
   .win-foot { display: flex; align-items: center; justify-content: space-between;
     padding: 8px 12px; border-top: 1px solid var(--line); background: #262931;
@@ -116,15 +130,18 @@
   <div class="win">
     <div class="win-head">
       <span class="title">🔋 天才电量</span>
+      <div class="key-pick">
+        <button class="key-btn" id="keyBtn" title="切换密钥">
+          <span class="key-label" id="keyLabel"></span>
+          <span class="caret">▾</span>
+        </button>
+        <div class="key-menu" id="keyMenu" style="display:none"></div>
+      </div>
       <span class="spacer"></span>
       <button class="icon-btn" id="btnRefresh" title="立即采样">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
         刷新
       </button>
-    </div>
-    <div class="sel-row">
-      <label for="keySel">密钥</label>
-      <select id="keySel"></select>
     </div>
     <div class="body">
       <div class="hero">
@@ -183,7 +200,7 @@
       <span id="footTime">更新于 11:30 · 每 10 分钟</span>
     </div>
   </div>
-  <div class="cap">新功能原型 · 当日曲线可回看近 30 天 + 每日统计柱状图（区间切换 / 悬停看值 / 点击柱子查看当日曲线）<br>每日统计蓝色虚线 = 预期日耗（当前剩余 ÷ 当月剩余工作日数）；「令牌 A 绿 / 令牌 B 橙 / 令牌 D 红」看环形三档颜色；「令牌 C · 含重置」看额度重置</div>
+  <div class="cap">新功能原型 · 弹窗加宽至 360px；密钥切换移到顶栏（点击「分组 / 密钥」展开菜单，点一项直接切换）<br>每日统计蓝色虚线 = 预期日耗（当前剩余 ÷ 当月剩余工作日数）；「令牌 A 绿 / 令牌 B 橙 / 令牌 D 红」看环形三档颜色；「令牌 C · 含重置」看额度重置</div>
 </div>
 
 <script>
@@ -356,13 +373,20 @@
     return { daily: Math.max(0, k.total - k.used) / wd.left, workdaysLeft: wd.left };
   }
 
-  // ---------- 密钥下拉 ----------
-  KEYS.forEach(function (k) {
-    var o = document.createElement('option');
-    o.value = k.id;
-    o.textContent = k.group + ' / ' + k.name;
-    $('keySel').appendChild(o);
-  });
+  // ---------- 顶栏密钥切换 ----------
+  function renderKeyPicker() {
+    var cur = currentKey();
+    $('keyLabel').textContent = cur.group + ' / ' + cur.name;
+    $('keyMenu').innerHTML = KEYS.map(function (k) {
+      return '<div class="item' + (k.id === state.keyId ? ' active' : '') + '" data-id="' + k.id + '">' +
+        '<span class="check">' + (k.id === state.keyId ? '✓' : '') + '</span>' +
+        '<span class="txt">' + k.group + ' / ' + k.name + '</span></div>';
+    }).join('');
+  }
+
+  function closeKeyMenu() {
+    $('keyMenu').style.display = 'none';
+  }
 
   // ---------- 当日曲线（支持任意日期 series） ----------
   function drawCurve(series, ok) {
@@ -633,6 +657,7 @@
 
   function render() {
     var k = currentKey();
+    renderKeyPicker();
     renderHero(k);
     $('errStrip').style.display = k.err ? 'block' : 'none';
     $('errStrip').textContent = k.err ? '该密钥采样失败：' + k.err : '';
@@ -648,9 +673,26 @@
   }
 
   // ---------- 事件 ----------
-  $('keySel').addEventListener('change', function () {
-    state.keyId = this.value;
+  $('keyBtn').addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    var menu = $('keyMenu');
+    menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+  });
+
+  $('keyMenu').addEventListener('click', function (ev) {
+    var item = ev.target.closest('.item');
+    if (!item) return;
+    state.keyId = item.dataset.id;
+    closeKeyMenu();
     render();
+  });
+
+  document.addEventListener('click', function (ev) {
+    if (!ev.target.closest('.key-pick')) closeKeyMenu();
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') closeKeyMenu();
   });
 
   document.querySelectorAll('.tab').forEach(function (t) {
