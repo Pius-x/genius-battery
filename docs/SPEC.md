@@ -24,7 +24,7 @@
 1. **多分组**：一组 = 一个 Base URL + 一个适配器（adapter）；分组可增删改。不同分组的 Base URL 可不同。
 2. **多密钥**：每个分组下可添加多个密钥；密钥共用该分组的 Base URL。可以添加、删除、编辑密钥名称/内容。
 3. **采样周期**：设置页全局一个下拉，选项 `5 / 10 / 20 / 30 / 60 / 120` 分钟，**默认 10 分钟**。
-4. **工具栏图标**：电池形状；填充比例 = 勾选的「图标展示」密钥的 `剩余 / 总额`；badge 文字 = 剩余百分比（如 `63%`）；悬停 title 显示「天才电量 · 分组名/密钥名 · 剩余 ¥x / ¥y（z%）」。档位颜色：≥50% 绿、20–50% 橙、<20% 红。
+4. **工具栏图标**：电池形状；填充比例 = 勾选的「图标展示」密钥的 `剩余 / 总额`；badge 文字 = 剩余百分比数字（如 `63`，不带 `%`）；悬停 title 显示「天才电量 · 分组名/密钥名 · 剩余 ¥x / ¥y（z%）」。档位颜色：≥50% 绿、20–50% 橙、<20% 红（与 popup 环形图同阈值同色值）。失败 `!` 仅针对「图标展示」密钥。
 5. **图标展示勾选**：设置页每个密钥行有一个「图标展示」单选（**全局只能选一个**）；决定工具栏图标显示哪个密钥。未选或未配置时为灰色空电池、无 badge。
 6. **Popup 小窗**（点击工具栏图标弹出，宽 340px，深色，见 `prototype/popup-history.html`）：
    - 顶栏：`🔋 天才电量` + 右侧「刷新」按钮（立即采样，带旋转动画）
@@ -228,12 +228,12 @@ export const adapters = {
 - 填充色：`pct >= 50` → `#34d399`；`20 <= pct < 50` → `#f5a524`；`pct < 20` → `#f04d4d`。
 - 画布用 `OffscreenCanvas`（或 `document` 不可用 → 用 `OffscreenCanvas`）在 16/32/48 像素尺寸上绘制，再 `chrome.action.setIcon({ imageData: { 16: imageData16, 32: imageData32, 48: imageData48 } })`。
   - 可简化：只生成 32px 一张？Chrome 需要 imageData 提供尺寸；提供 16 和 32 即可适配大部分。建议 16/32/48。
-- badge：`chrome.action.setBadgeText({ text: pct + '%' })`；`chrome.action.setBadgeBackgroundColor({ color: '#2c7a5b' / '#9a6718' / '#9a2f2f' })`；`chrome.action.setBadgeTextColor({ color: '#ffffff' })`（Chrome 110+ 支持；不支持时忽略）。
-- 失败态：若任意密钥 `latest[k].ok === false`（且存在失败），`badge text = '!'`、badge 背景 `#9a2f2f`；图标仍按 `iconKeyId` 上次成功的 `pct` 绘制（无成功数据 → 灰色空电池）。
+- badge：`chrome.action.setBadgeText({ text: String(pct) })`（只显示数字、不带 `%`，badge 更窄更紧凑；Chrome 不提供 badge 字号 API）；`chrome.action.setBadgeBackgroundColor({ color: '#2c7a5b' / '#9a6718' / '#9a2f2f' })`；`chrome.action.setBadgeTextColor({ color: '#ffffff' })`（Chrome 110+ 支持；不支持时忽略）。
+- 失败态：**只看「图标展示」密钥（`iconKeyId`）**——若它的 `latest[k].ok === false`，`badge text = '!'`、badge 背景 `#9a2f2f`；图标仍按它上次成功的 `pct` 绘制（无成功数据 → 灰色空电池）。其它密钥失败**不影响**工具栏图标与 badge。
 - 未配置（无 `iconKeyId` 或找不到对应密钥 / 无 latest）：灰色空电池图标（填充无）、badge text `''`、title `天才电量`。
 - title（`chrome.action.setTitle({ title })`）：
   - 正常：`天才电量 · ${group.name}/${key.name} · 剩余 ¥${remain} / ¥${total}（${pct}%）`（金额保留 1~3 位，参见 fmtMoney：>=100 一位小数、>=1 两位、否则三位）
-  - 有失败密钥：后面追加 ` · ⚠ ${n} 个密钥采样失败`
+  - 图标展示密钥采样失败：后面追加 ` · ⚠ 采样失败`；若此前无成功数据则 title 为 `天才电量 · ${group.name}/${key.name} · ⚠ 采样失败`
   - 未配置：`天才电量`
 
 ---

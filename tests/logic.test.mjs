@@ -260,7 +260,7 @@ test('computeActionState: 三档颜色 / badge / title', () => {
   });
   assert.equal(st.pct, 63);
   assert.equal(st.color, '#34d399');
-  assert.equal(st.badgeText, '63%');
+  assert.equal(st.badgeText, '63');
   assert.equal(st.badgeBgColor, '#2c7a5b');
   assert.equal(st.title, '天才电量 · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）');
 
@@ -272,19 +272,49 @@ test('computeActionState: 三档颜色 / badge / title', () => {
   assert.equal(st.color, '#f04d4d');
   assert.equal(st.badgeBgColor, '#9a2f2f');
 
-  // 任一密钥失败 → badge '!' 红底，title 追加提示
-  st = computeActionState({
+  // 非「图标展示」密钥失败 → 不影响 badge / title / 图标
+  const twoKeys = {
     settings: { iconKeyId: 'k1' },
     groups: [{ name: 'Packy 主账号', keys: [{ id: 'k1', name: '令牌 A' }, { id: 'k2', name: '令牌 B' }] }],
+  };
+  st = computeActionState({
+    ...twoKeys,
     latest: {
       k1: { ok: true, used: 185.4, total: 501, remain: 315.6, pct: 63 },
       k2: { ok: false, used: null, total: null, remain: null, pct: null, err: 'HTTP 401' },
     },
   });
+  assert.equal(st.badgeText, '63');
+  assert.equal(st.badgeBgColor, '#2c7a5b');
+  assert.equal(st.pct, 63);
+  assert.equal(st.color, '#34d399');
+  assert.equal(st.title, '天才电量 · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）');
+
+  // 「图标展示」密钥失败（此前有成功数据）→ badge '!' 红底，图标按上次成功 pct，title 追加失败提示
+  st = computeActionState({
+    ...twoKeys,
+    latest: {
+      k1: { ok: false, used: 185.4, total: 501, remain: 315.6, pct: 63, err: 'HTTP 401' },
+      k2: { ok: true, used: 330.9, total: 501, remain: 170.1, pct: 34 },
+    },
+  });
   assert.equal(st.badgeText, '!');
   assert.equal(st.badgeBgColor, '#9a2f2f');
-  assert.ok(st.title.includes('⚠ 1 个密钥采样失败'));
   assert.equal(st.pct, 63);
+  assert.equal(st.color, '#34d399');
+  assert.ok(st.title.includes('⚠ 采样失败'));
+  assert.ok(st.title.includes('剩余 ¥315.6 / ¥501.0（63%）'));
+
+  // 「图标展示」密钥失败且无任何成功数据 → badge '!'，空电池，title 带分组/密钥名与失败提示
+  st = computeActionState({
+    ...twoKeys,
+    latest: { k1: { ok: false, used: null, total: null, remain: null, pct: null, err: 'HTTP 401' } },
+  });
+  assert.equal(st.hasData, false);
+  assert.equal(st.badgeText, '!');
+  assert.equal(st.badgeBgColor, '#9a2f2f');
+  assert.equal(st.color, null);
+  assert.equal(st.title, '天才电量 · Packy 主账号/令牌 A · ⚠ 采样失败');
 
   // 未配置 → 空电池无 badge
   st = computeActionState({ settings: { iconKeyId: null }, groups: [], latest: {} });

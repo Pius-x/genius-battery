@@ -52,40 +52,35 @@ export function computeActionState(state) {
     : 0;
   const ratio = hasData ? Math.max(0, Math.min(1, remain / rec.total)) : 0;
 
-  let failCount = 0;
-  for (const g of groups) {
-    for (const k of g.keys || []) {
-      const r = latest[k.id];
-      if (r && r.ok === false) failCount++;
-    }
-  }
+  // 失败态只看「图标展示」的密钥；其它密钥失败不影响工具栏图标
+  const iconFailed = !!(rec && rec.ok === false);
 
   let badgeText = '';
   let badgeBgColor = null;
-  if (failCount > 0) {
+  if (iconFailed) {
     badgeText = '!';
     badgeBgColor = '#9a2f2f';
   } else if (hasData) {
-    badgeText = pct + '%';
+    // 只显示数字（不带 %），badge 更窄更紧凑
+    badgeText = String(pct);
     badgeBgColor = badgeBg(pct);
   }
 
   let title = '天才电量';
-  if (iconKey && iconGroup && hasData) {
-    title =
-      '天才电量 · ' +
-      iconGroup.name +
-      '/' +
-      iconKey.name +
-      ' · 剩余 ¥' +
-      fmtMoney(remain) +
-      ' / ¥' +
-      fmtMoney(rec.total) +
-      '（' +
-      pct +
-      '%）';
+  if (iconKey && iconGroup && (hasData || iconFailed)) {
+    title = '天才电量 · ' + iconGroup.name + '/' + iconKey.name;
+    if (hasData) {
+      title +=
+        ' · 剩余 ¥' +
+        fmtMoney(remain) +
+        ' / ¥' +
+        fmtMoney(rec.total) +
+        '（' +
+        pct +
+        '%）';
+    }
   }
-  if (failCount > 0) title += ' · ⚠ ' + failCount + ' 个密钥采样失败';
+  if (iconFailed) title += ' · ⚠ 采样失败';
 
   return {
     hasData,

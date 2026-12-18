@@ -158,7 +158,7 @@ test('onInstalled: 初始化默认 settings、alarm、立即采样并更新图�
   assert.equal(storage.history.k1[storage.latest.k1.day].length, 1);
   assert.ok(storage.lastSampleAt > 0);
 
-  assert.deepEqual(lastAction('setBadgeText'), { text: '63%' });
+  assert.deepEqual(lastAction('setBadgeText'), { text: '63' });
   assert.deepEqual(lastAction('setBadgeBackgroundColor'), { color: '#2c7a5b' });
   assert.ok(lastAction('setTitle').title.includes('Packy 主账号/令牌 A'));
   assert.ok(lastAction('setTitle').title.includes('剩余 ¥315.6 / ¥501.0（63%）'));
@@ -167,7 +167,7 @@ test('onInstalled: 初始化默认 settings、alarm、立即采样并更新图�
   assert.ok(lastAction('setIcon').imageData[48]);
 });
 
-test('refresh: 同一密钥增量累加；另一个密钥 401 失败保留旧值并 badge !', async () => {
+test('refresh: 同一密钥增量累加；非图标密钥 401 失败保留旧值但不影响 badge', async () => {
   fetchImpl = async (url, opts) => {
     if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 190);
     return {
@@ -189,17 +189,29 @@ test('refresh: 同一密钥增量累加；另一个密钥 401 失败保留旧值
   assert.equal(storage.latest.k2.used, 330.9, '失败时保留上次成功字段');
   assert.equal(storage.latest.k2.today, 330.9);
 
+  // k1 是「图标展示」密钥且成功 → badge 仍是百分比数字；k2 失败不影响工具栏图标
+  assert.deepEqual(lastAction('setBadgeText'), { text: '62' });
+  assert.deepEqual(lastAction('setBadgeBackgroundColor'), { color: '#2c7a5b' });
+  assert.ok(!lastAction('setTitle').title.includes('采样失败'));
+
+  // 把「图标展示」切到失败的 k2 → badge 变 ! 红底，title 追加失败提示，沿用 k2 上次成功数据
+  storage.settings.iconKeyId = 'k2';
+  await sendMessage({ type: 'settingsUpdated' });
   assert.deepEqual(lastAction('setBadgeText'), { text: '!' });
   assert.deepEqual(lastAction('setBadgeBackgroundColor'), { color: '#9a2f2f' });
-  assert.ok(lastAction('setTitle').title.includes('⚠ 1 个密钥采样失败'));
+  assert.ok(lastAction('setTitle').title.includes('Packy 主账号/令牌 B'));
+  assert.ok(lastAction('setTitle').title.includes('剩余 ¥170.1 / ¥501.0（34%）'));
+  assert.ok(lastAction('setTitle').title.includes('⚠ 采样失败'));
 });
 
 test('refresh: 同一天内额度重置 → today 累加并打 reset 标记', async () => {
   await new Promise((r) => setTimeout(r, 5)); // 跨过毫秒，避免同一 t 覆盖
+  storage.settings.iconKeyId = 'k1';
   fetchImpl = async (url, opts) => {
     if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 2.77);
     return okJson(501, 330.9);
   };
+  const beforeLen = (storage.history.k1[storage.latest.k1.day] || []).length;
 
   const resp = await sendMessage({ type: 'refresh' });
   assert.equal(resp.ok, true);
@@ -207,10 +219,11 @@ test('refresh: 同一天内额度重置 → today 累加并打 reset 标记', as
   assert.equal(storage.latest.k1.used, 2.77);
   assert.equal(storage.latest.k1.today, 192.77);
   const pts = storage.history.k1[storage.latest.k1.day];
-  assert.equal(pts.length, 3);
-  assert.equal(pts[2].reset, true);
-  assert.equal(pts[2].today, 192.77);
-  assert.deepEqual(lastAction('setBadgeText'), { text: '99%' });
+  assert.equal(pts.length, beforeLen + 1);
+  const last = pts[pts.length - 1];
+  assert.equal(last.reset, true);
+  assert.equal(last.today, 192.77);
+  assert.deepEqual(lastAction('setBadgeText'), { text: '99' });
 });
 
 test('settingsUpdated: 采样周期变化时重建 alarm', async () => {
