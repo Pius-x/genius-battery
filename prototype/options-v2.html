@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>天才电量 · 设置页优化原型 v2</title>
+<style>
+  :root {
+    /* 深色主题（默认；跟随浏览器深色模式） */
+    --bg: #15161a; --canvas: #1b1c21; --panel: #24262c; --panel-2: #2c2f36;
+    --head-bg: #262931; --row-bg: #22242a; --input-bg: #2c2f36;
+    --line: #3a3d46; --line-strong: #555a66; --line-stronger: #7a7f8a; --focus-border: #5a6070;
+    --text: #e8eaee; --muted: #9aa0ab;
+    --green: #34d399; --orange: #f5a524; --red: #f04d4d; --blue: #5aa9ff;
+    --primary-btn-text: #0b1220;
+    --ok-bg: rgba(52, 211, 153, .12); --ok-border: rgba(52, 211, 153, .4); --ok-text: #9be8c8;
+    --warn-bg: rgba(245, 165, 36, .12); --warn-border: rgba(245, 165, 36, .45); --warn-text: #ffd591;
+    --err-bg: rgba(240, 77, 77, .12); --err-border: rgba(240, 77, 77, .4); --err-text: #ffb4b4;
+    --shadow: 0 12px 32px rgba(0, 0, 0, .35);
+    --track: #3a3d46;
+  }
+  /* 浅色主题：默认跟随浏览器；原型预览条可强制指定 data-theme（仅演示用） */
+  :root[data-theme="light"] {
+    --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #f4f6f9;
+    --head-bg: #f6f7f9; --row-bg: #ffffff; --input-bg: #ffffff;
+    --line: #d5dae3; --line-strong: #b6bfcc; --line-stronger: #98a2b3; --focus-border: #8fa0b8;
+    --text: #1a1d23; --muted: #667085;
+    --green: #12a36c; --orange: #cf7a05; --red: #d92d20; --blue: #2b7de0;
+    --primary-btn-text: #ffffff;
+    --ok-bg: rgba(18, 163, 108, .10); --ok-border: rgba(18, 163, 108, .35); --ok-text: #067647;
+    --warn-bg: rgba(207, 122, 5, .10); --warn-border: rgba(207, 122, 5, .38); --warn-text: #93370d;
+    --err-bg: rgba(217, 45, 32, .08); --err-border: rgba(217, 45, 32, .32); --err-text: #b42318;
+    --shadow: 0 12px 32px rgba(0, 0, 0, .10);
+    --track: #e1e5ec;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme]) {
+      --bg: #eceef2; --canvas: #ffffff; --panel: #ffffff; --panel-2: #f4f6f9;
+      --head-bg: #f6f7f9; --row-bg: #ffffff; --input-bg: #ffffff;
+      --line: #d5dae3; --line-strong: #b6bfcc; --line-stronger: #98a2b3; --focus-border: #8fa0b8;
+      --text: #1a1d23; --muted: #667085;
+      --green: #12a36c; --orange: #cf7a05; --red: #d92d20; --blue: #2b7de0;
+      --primary-btn-text: #ffffff;
+      --ok-bg: rgba(18, 163, 108, .10); --ok-border: rgba(18, 163, 108, .35); --ok-text: #067647;
+      --warn-bg: rgba(207, 122, 5, .10); --warn-border: rgba(207, 122, 5, .38); --warn-text: #93370d;
+      --err-bg: rgba(217, 45, 32, .08); --err-border: rgba(217, 45, 32, .32); --err-text: #b42318;
+      --shadow: 0 12px 32px rgba(0, 0, 0, .10);
+      --track: #e1e5ec;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  button { font-family: inherit; }
+  .page { max-width: 860px; margin: 0 auto; padding: 24px 20px 48px; }
+
+  /* ===== 原型预览条（不属于设置页本身） ===== */
+  .proto-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: var(--canvas); border: 1px dashed var(--line-strong); border-radius: 10px;
+    padding: 8px 12px; margin-bottom: 18px; font-size: 11px; color: var(--muted); }
+  .proto-bar b { color: var(--text); font-weight: 600; }
+  .switch { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 2px; }
+  .switch button { border: 0; background: transparent; color: var(--muted); font: inherit;
+    font-size: 11px; padding: 2px 10px; border-radius: 6px; cursor: pointer; }
+  .switch button.active { background: var(--panel); color: var(--text); font-weight: 600; }
+
+  .page h1 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
+  .page .sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+
+  .win { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    overflow: visible; box-shadow: var(--shadow); }
+  .win-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+  .notice { font-size: 12px; border-radius: 8px; padding: 7px 10px; border: 1px solid transparent; word-break: break-all; }
+  .notice.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
+  .notice.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+  .notice.error { background: var(--err-bg); border-color: var(--err-border); color: var(--err-text); }
+
+  .field-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .field-row .lbl { font-size: 12px; color: var(--muted); min-width: 68px; }
+  label.lbl { cursor: default; }
+  select, input[type=text], input[type=password] {
+    background: var(--input-bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; font-size: 12px; outline: none; font-family: inherit;
+    transition: border-color .12s, box-shadow .12s;
+  }
+  select:focus, input[type=text]:focus, input[type=password]:focus {
+    border-color: var(--focus-border); box-shadow: 0 0 0 3px rgba(90, 169, 255, .18);
+  }
+  .field-row input[type=text] { flex: 1; min-width: 160px; }
+  .hint { color: var(--muted); font-size: 11px; }
+  .perm-warn { color: var(--orange); }
+
+  .group { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+    padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .group-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .group-head .lbl { font-size: 12px; color: var(--muted); min-width: 68px; flex: none; }
+  .group-head .gname { flex: 1 1 200px; min-width: 140px; max-width: 320px; font-weight: 600; }
+  .group-head .status-chip { flex: none; font-size: 10px; padding: 1px 7px; border-radius: 5px;
+    border: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn-text); white-space: nowrap; }
+  .group-head .del { margin-left: auto; color: var(--muted); font-size: 12px; cursor: pointer;
+    background: transparent; border: 0; padding: 0; flex: none; }
+  .group-head .del:hover { color: var(--red); }
+
+  .key-list { display: flex; flex-direction: column; gap: 6px; }
+  .key-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 7px;
+    background: var(--row-bg); border: 1px solid var(--line); border-radius: 8px; }
+  .key-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .key-row .kname { flex: 0 1 140px; min-width: 80px; font-size: 12px; font-weight: 500; }
+  .key-row .ksecret-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .key-row .ksecret { flex: 1; min-width: 0; font-family: Consolas, monospace; font-size: 11px; color: var(--muted);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .key-row .ksecret-input { flex: 1; min-width: 80px; font-family: Consolas, monospace; font-size: 11px; padding: 4px 6px; }
+  .key-row .kdel { color: var(--muted); cursor: pointer; font-size: 12px; background: transparent; border: 0; padding: 0; flex: none; }
+  .key-row .kdel:hover { color: var(--red); }
+  .mini-btn { background: transparent; border: 1px solid var(--line); color: var(--muted);
+    border-radius: 6px; padding: 2px 6px; font-size: 10px; cursor: pointer; flex: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
+  .mini-btn:hover { color: var(--text); border-color: var(--line-strong); }
+  .mini-btn svg { width: 12px; height: 12px; display: block; }
+  .mini-btn:disabled { opacity: .4; cursor: default; }
+  .kcopy, .keye { padding: 3px 5px; }
+  .kcopy .icon-check, .keye .icon-check { display: none; }
+  .kcopy.copied { color: var(--green); border-color: var(--green); }
+  .kcopy.copied .icon-copy { display: none; }
+  .kcopy.copied .icon-check { display: block; }
+
+  /* ===== 新增：每个密钥的用量进度条 ===== */
+  .key-usage { display: flex; align-items: center; gap: 10px; padding-left: 0; }
+  .usage-bar { flex: 1; height: 6px; border-radius: 4px; background: var(--track); overflow: hidden; }
+  .usage-fill { height: 100%; border-radius: 4px; background: var(--green); }
+  .usage-fill.orange { background: var(--orange); }
+  .usage-fill.red { background: var(--red); }
+  .usage-fill.grey { background: var(--muted); }
+  .usage-meta { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .usage-meta b { color: var(--text); font-weight: 600; }
+  .usage-tag { display: inline-block; margin-left: 6px; font-size: 10px; padding: 0 5px; line-height: 1.5;
+    border-radius: 4px; border: 1px solid transparent; vertical-align: 1px; }
+  .usage-tag.ok { color: var(--green); border-color: var(--green); }
+  .usage-tag.warn { color: var(--orange); border-color: var(--orange); background: var(--warn-bg); }
+  .usage-tag.err { color: var(--red); border-color: var(--red); background: var(--err-bg); }
+  .usage-tag.muted { color: var(--muted); border-color: var(--line-strong); }
+
+  .add-btn { align-self: flex-start; background: transparent; border: 1px dashed var(--line-strong); color: var(--muted);
+    border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+  .add-btn:hover { color: var(--text); border-color: var(--line-stronger); }
+
+  /* 保存 / 取消 吸底，长页面也能随时点 */
+  .win-foot { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px;
+    padding: 12px 16px; border-top: 1px solid var(--line); background: var(--head-bg);
+    border-radius: 0 0 12px 12px; }
+  .ghost { background: transparent; border: 1px solid var(--line); color: var(--text); border-radius: 8px;
+    padding: 6px 14px; cursor: pointer; font-size: 12px; }
+  .ghost:hover { border-color: var(--line-strong); }
+  .primary-btn { background: var(--blue); border: 0; color: var(--primary-btn-text); font-weight: 600; border-radius: 8px;
+    padding: 7px 16px; cursor: pointer; font-size: 12px; }
+  .empty-hint { color: var(--muted); font-size: 12px; border: 1px dashed var(--line);
+    border-radius: 10px; padding: 18px; text-align: center; }
+
+  .footnote { margin-top: 12px; padding: 0 4px; color: var(--muted); font-size: 11px; line-height: 1.8; }
+  .footnote b { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page">
+  <!-- 原型预览条：只用于原型切换主题，不属于设置页 -->
+  <div class="proto-bar">
+    <b>原型预览</b>
+    <span>主题（正式实现跟随浏览器，无此切换条）：</span>
+    <div class="switch" id="themeSwitch">
+      <button data-theme="dark" class="active">深色</button>
+      <button data-theme="light">浅色</button>
+    </div>
+    <span>· 演示了正常 / 已用尽 / 失败 / 未授权 / 编辑态 5 种情况</span>
+  </div>
+
+  <h1>天才电量 · 设置</h1>
+  <div class="sub">采样周期 / 分组（Base URL + 适配器）/ 多密钥</div>
+
+  <div class="win">
+    <div class="win-body">
+      <div class="notice warn" id="noticeDemo">未授权 https://api.example.com，该分组无法采样</div>
+
+      <div class="field-row">
+        <label class="lbl" for="intervalSel">采样周期</label>
+        <select id="intervalSel">
+          <option value="5">每 5 分钟</option>
+          <option value="10" selected>每 10 分钟（默认）</option>
+          <option value="20">每 20 分钟</option>
+          <option value="30">每 30 分钟</option>
+          <option value="60">每 1 小时</option>
+          <option value="120">每 2 小时</option>
+        </select>
+        <span class="hint">浏览器运行期间生效；启动时若已超过周期会立刻补采一次</span>
+      </div>
+
+      <!-- 分组 1 -->
+      <div class="group">
+        <div class="group-head">
+          <label class="lbl" for="gname1">分组名</label>
+          <input class="gname" id="gname1" type="text" value="Packy 主账号" placeholder="分组名">
+          <button class="del" type="button">删除分组</button>
+        </div>
+        <div class="field-row">
+          <label class="lbl" for="gurl1">Base URL</label>
+          <input id="gurl1" type="text" value="https://www.packyapi.net">
+          <select title="适配器"><option selected>packy</option></select>
+        </div>
+        <div class="key-list">
+          <!-- 正常 63% 剩余 -->
+          <div class="key-row">
+            <div class="key-main">
+              <input class="kname" type="text" value="令牌 A">
+              <div class="ksecret-wrap">
+                <span class="ksecret">sk-65k••••••••••V8ve</span>
+                <button class="mini-btn kcopy" type="button" title="复制密钥">
+                  <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+                </button>
+                <button class="mini-btn" type="button">编辑</button>
+              </div>
+              <button class="kdel" type="button">删除</button>
+            </div>
+            <div class="key-usage">
+              <div class="usage-bar"><div class="usage-fill" style="width:37%"></div></div>
+              <span class="usage-meta">已用 <b>¥185.4</b> / ¥501（37%）<span class="usage-tag ok">剩余 63%</span></span>
+            </div>
+          </div>
+
+          <!-- 正常 34% 剩余（橙） -->
+          <div class="key-row">
+            <div class="key-main">
+              <input class="kname" type="text" value="令牌 B">
+              <div class="ksecret-wrap">
+                <span class="ksecret">sk-12a••••••••••xYz9</span>
+                <button class="mini-btn kcopy" type="button" title="复制密钥">
+                  <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+                </button>
+                <button class="mini-btn" type="button">编辑</button>
+              </div>
+              <button class="kdel" type="button">删除</button>
+            </div>
+            <div class="key-usage">
+              <div class="usage-bar"><div class="usage-fill orange" style="width:66%"></div></div>
+              <span class="usage-meta">已用 <b>¥330.9</b> / ¥501（66%）<span class="usage-tag ok" style="color:var(--orange);border-color:var(--orange)">剩余 34%</span></span>
+            </div>
+          </div>
+
+          <!-- 已用尽 -->
+          <div class="key-row">
+            <div class="key-main">
+              <input class="kname" type="text" value="旧令牌">
+              <div class="ksecret-wrap">
+                <span class="ksecret">sk-77a••••••••••Q1mN</span>
+                <button class="mini-btn kcopy" type="button" title="复制密钥">
+                  <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+                </button>
+                <button class="mini-btn" type="button">编辑</button>
+              </div>
+              <button class="kdel" type="button">删除</button>
+            </div>
+            <div class="key-usage">
+              <div class="usage-bar"><div class="usage-fill red" style="width:100%"></div></div>
+              <span class="usage-meta">已用 <b>¥501.0</b> / ¥501（100%）<span class="usage-tag warn">已用尽</span></span>
+            </div>
+          </div>
+
+          <!-- 采样失败 -->
+          <div class="key-row">
+            <div class="key-main">
+              <input class="kname" type="text" value="旧令牌 2">
+              <div class="ksecret-wrap">
+                <span class="ksecret">sk-88b••••••••••R2pL</span>
+                <button class="mini-btn kcopy" type="button" title="复制密钥">
+                  <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+                </button>
+                <button class="mini-btn" type="button">编辑</button>
+              </div>
+              <button class="kdel" type="button">删除</button>
+            </div>
+            <div class="key-usage">
+              <div class="usage-bar"><div class="usage-fill grey" style="width:0%"></div></div>
+              <span class="usage-meta" style="color:var(--red)">最近一次采样失败（HTTP 401 无效的令牌）<span class="usage-tag err">失败</span></span>
+            </div>
+          </div>
+
+          <!-- 编辑态：明文可显隐切换 -->
+          <div class="key-row">
+            <div class="key-main">
+              <input class="kname" type="text" value="新令牌（编辑中）">
+              <div class="ksecret-wrap">
+                <input class="ksecret-input" id="editSecret" type="password" value="sk-edit1234567890ABCD" autocomplete="off">
+                <button class="mini-btn keye" id="btnEye" type="button" title="显示 / 隐藏明文">
+                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                </button>
+                <button class="mini-btn kcopy" type="button" title="复制密钥">
+                  <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+                </button>
+                <button class="mini-btn" type="button">完成</button>
+              </div>
+              <button class="kdel" type="button">删除</button>
+            </div>
+            <div class="key-usage">
+              <div class="usage-bar"><div class="usage-fill grey" style="width:0%"></div></div>
+              <span class="usage-meta">暂无采样数据<span class="usage-tag muted">未采样</span></span>
+            </div>
+          </div>
+        </div>
+        <button class="add-btn" type="button">+ 添加密钥</button>
+      </div>
+
+      <!-- 分组 2：未授权示例 -->
+      <div class="group">
+        <div class="group-head">
+          <label class="lbl" for="gname2">分组名</label>
+          <input class="gname" id="gname2" type="text" value="备用分组" placeholder="分组名">
+          <span class="status-chip">⚠ 未授权</span>
+          <button class="del" type="button">删除分组</button>
+        </div>
+        <div class="field-row">
+          <label class="lbl" for="gurl2">Base URL</label>
+          <input id="gurl2" type="text" value="https://api.example.com">
+          <select title="适配器"><option selected>packy</option></select>
+        </div>
+        <div class="key-list">
+          <div class="key-row">
+            <div class="key-main">
+              <input class="kname" type="text" value="备用">
+              <div class="ksecret-wrap">
+                <span class="ksecret">sk-BAC••••••••••ZZZZ</span>
+                <button class="mini-btn kcopy" type="button" title="复制密钥">
+                  <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+                </button>
+                <button class="mini-btn" type="button">编辑</button>
+              </div>
+              <button class="kdel" type="button">删除</button>
+            </div>
+            <div class="key-usage">
+              <div class="usage-bar"><div class="usage-fill grey" style="width:0%"></div></div>
+              <span class="usage-meta">暂无采样数据<span class="usage-tag muted">未采样</span></span>
+            </div>
+          </div>
+        </div>
+        <button class="add-btn" type="button">+ 添加密钥</button>
+      </div>
+
+      <button class="add-btn" type="button">+ 添加分组</button>
+    </div>
+    <div class="win-foot">
+      <button class="ghost" type="button">取消</button>
+      <button class="primary-btn" type="button">保存</button>
+    </div>
+  </div>
+
+  <div class="footnote">
+    <b>说明</b>：密钥只保存在本机 chrome.storage，只用于请求所属分组的 Base URL；列表仅显示掩码，点复制按钮可复制明文。工具栏图标展示哪个密钥由 popup 顶栏最后选择的密钥决定。<br>
+    <b>进度条</b>：长度 = 已用 / 总额；颜色按剩余档位（剩余 ≥50% 绿 / 20–50% 橙 / &lt;20% 红）；已用尽为满条红色 +「已用尽」，采样失败为灰条 + 红色说明，从未采样为空心轨道。
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  // 原型预览：深/浅主题切换（正式实现跟随浏览器 prefers-color-scheme）
+  document.querySelectorAll('#themeSwitch button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var t = b.dataset.theme;
+      if (t === 'dark') document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.dataset.theme = t;
+      document.querySelectorAll('#themeSwitch button').forEach(function (x) {
+        x.classList.toggle('active', x === b);
+      });
+    });
+  });
+
+  // 编辑态：明文显隐切换
+  var editSecret = document.getElementById('editSecret');
+  var btnEye = document.getElementById('btnEye');
+  btnEye.addEventListener('click', function () {
+    var show = editSecret.type === 'password';
+    editSecret.type = show ? 'text' : 'password';
+    btnEye.querySelector('.icon-eye').style.display = show ? 'none' : 'block';
+    btnEye.querySelector('.icon-eye-off').style.display = show ? 'block' : 'none';
+  });
+
+  // 复制按钮：短暂显示 ✓（原型里仅改样式，不真正写剪贴板）
+  document.querySelectorAll('.kcopy').forEach(function (b) {
+    b.addEventListener('click', function () {
+      b.classList.add('copied');
+      setTimeout(function () { b.classList.remove('copied'); }, 1200);
+    });
+  });
+})();
+</script>
+</body>
+</html>
