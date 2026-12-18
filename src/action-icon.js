@@ -2,9 +2,10 @@
 
 import { fmtMoney } from './format.js';
 
-const TRACK_COLOR = '#555a66';
+const TRACK_COLOR = '#4a4e58';
 const EMPTY_RING_COLOR = '#8b909a';
 const FAIL_COLOR = '#f04d4d';
+const CENTER_BG = '#24262c';
 const ICON_SIZES = [16, 32, 48];
 
 export function tierColor(pct) {
@@ -99,19 +100,25 @@ export function computeActionState(state) {
   };
 }
 
-// 32×32 设计坐标绘制：圆环外径 = r + lw/2 = 13 + 2.5 = 15.5，几乎贴满整个图标
+// 按目标像素尺寸原生绘制（不缩放，文字更清晰）：细环占满整个图标 + 大号数字 + 深色内盘
 function drawRingIcon(size, st) {
   const canvas = new OffscreenCanvas(size, size);
   const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, size, size);
-  ctx.scale(size / 32, size / 32);
+  const cx = size / 2;
+  const cy = size / 2;
+  const lw = size * 0.115; // 16px 时约 1.8px；外径 = size/2，贴满整个图标
+  const r = size / 2 - lw / 2;
 
-  const cx = 16;
-  const cy = 16;
-  const r = 13;
-  ctx.lineWidth = 5;
+  // 深色内盘：保证白色数字在浅色 / 深色工具栏上都清晰可读
+  if (st.iconKind !== 'unconfigured') {
+    ctx.fillStyle = CENTER_BG;
+    ctx.beginPath();
+    ctx.arc(cx, cy, size / 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // 轨道环（未配置时用更亮的灰）
+  // 轨道环（未配置时用更亮的灰，不画内盘）
+  ctx.lineWidth = lw;
   ctx.strokeStyle = st.iconKind === 'unconfigured' ? EMPTY_RING_COLOR : TRACK_COLOR;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -130,14 +137,14 @@ function drawRingIcon(size, st) {
     ctx.stroke();
   }
 
-  // 中心数字 / !
+  // 中心数字 / !（尽量放大：1–2 位 = 0.66×尺寸，3 位 = 0.43×尺寸，!=0.72×尺寸）
+  const text = st.iconText || '';
+  const fontSize = text.length >= 3 ? size * 0.43 : text === '!' ? size * 0.72 : size * 0.66;
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const text = st.iconText || '';
-  const fontSize = text.length >= 3 ? 11 : text === '!' ? 18 : 14;
   ctx.font = '700 ' + fontSize + 'px "Segoe UI", "Microsoft YaHei UI", Arial, sans-serif';
-  ctx.fillText(text, cx, cy + 0.8);
+  ctx.fillText(text, cx, cy + size * 0.03);
 
   return ctx.getImageData(0, 0, size, size);
 }

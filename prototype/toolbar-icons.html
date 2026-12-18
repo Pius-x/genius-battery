@@ -88,8 +88,8 @@
   <div id="schemes"></div>
 
   <div class="footnote">
-    <b>状态定义</b>：正常三档（≥50 绿 / 20–50 橙 / &lt;20 红）、已用尽 0%、采样失败（!）、未配置（灰色空电池）。<br>
-    <b>浅色/深色工具栏</b>：以上所有颜色均为不透明实色，在浅色和深色工具栏上都可辨认；工具栏浅色时方案 C 的轨道/文字对比度需注意。<br>
+    <b>状态定义</b>：正常三档（≥50 绿 / 20–50 橙 / &lt;20 红）、已用尽 0%、采样失败（!）、未配置（灰色空环）。<br>
+    <b>Chrome 工具栏图标固定 16px 逻辑尺寸</b>（高 DPI 屏用 32px 图，物理上更清晰），不可能更大；方案 C 改为按目标像素尺寸原生绘制：细环占满 16px + 深色内盘 + 大号白色数字（2 位约 10.6px）。<br>
     <b>方案 A / C</b> 不使用 Chrome badge（badge 留空），数字由图标自身绘制；<b>方案 B</b> 继续用 Chrome badge 显示数字。
   </div>
 </div>
@@ -199,14 +199,24 @@
     }
   }
 
-  // ---------- 方案 C：圆环进度 + 自绘数字（不用 Chrome badge；圆环占满整个图标） ----------
-  function drawC(ctx, state) {
-    // 32x32 设计坐标：外径 = r + lw/2 = 13 + 2.5 = 15.5，几乎贴满 16 半径（仅留 0.5 抗锯齿边）
-    var cx = 16, cy = 16, r = 13, lw = 5;
-    ctx.lineWidth = lw;
+  // ---------- 方案 C：圆环进度 + 自绘数字（按目标尺寸原生绘制：细环 + 大数字 + 深色内盘） ----------
+  function drawC(ctx, state, size) {
+    var S = size || 32;
+    var cx = S / 2, cy = S / 2;
+    var lw = S * 0.115;          // 细环：16px 时约 1.8px，32px 时约 3.7px
+    var r = S / 2 - lw / 2;      // 外径贴满整个 S×S（= S/2）
+
+    // 深色内盘：保证白色数字在浅色 / 深色工具栏上都清晰可读
+    if (state.kind !== 'unconfigured') {
+      ctx.fillStyle = '#24262c';
+      ctx.beginPath();
+      ctx.arc(cx, cy, S / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // 轨道
-    ctx.strokeStyle = state.kind === 'unconfigured' ? '#8b909a' : '#555a66';
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = state.kind === 'unconfigured' ? '#8b909a' : '#4a4e58';
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.stroke();
@@ -217,22 +227,21 @@
     var color = state.kind === 'failed' ? C.red : state.kind === 'exhausted' ? C.bgRed : lightColor(state.kind === 'ok' ? state.pct : 63);
 
     if (pct > 0) {
-      var start = -Math.PI / 2;
-      var end = start + (pct / 100) * Math.PI * 2;
       ctx.strokeStyle = color;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(cx, cy, r, start, end);
+      ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + (pct / 100) * Math.PI * 2);
       ctx.stroke();
     }
 
+    // 数字尽可能大：1–2 位 = 0.66×尺寸（16px 时约 10.6px），3 位 = 0.43×尺寸，! = 0.72×尺寸
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     var text = state.kind === 'failed' ? '!' : state.kind === 'exhausted' ? '0' : String(state.pct);
-    var fs = text.length >= 3 ? 11 : text === '!' ? 18 : 14;
+    var fs = text.length >= 3 ? S * 0.43 : text === '!' ? S * 0.72 : S * 0.66;
     ctx.font = '700 ' + fs + 'px "Segoe UI", "Microsoft YaHei UI", Arial, sans-serif';
-    ctx.fillText(text, 16, 16.8);
+    ctx.fillText(text, cx, cy + S * 0.03);
   }
 
   var DRAW = { A: drawA, B: drawB, C: drawC };
@@ -242,8 +251,13 @@
     c.width = size;
     c.height = size;
     var ctx = c.getContext('2d');
-    ctx.scale(size / 32, size / 32);
-    DRAW[scheme](ctx, state);
+    if (scheme === 'C') {
+      // 方案 C 直接按目标像素尺寸绘制，不缩放（文字 sharper、数字可放大）
+      drawC(ctx, state, size);
+    } else {
+      ctx.scale(size / 32, size / 32);
+      DRAW[scheme](ctx, state);
+    }
     return c;
   }
 
@@ -267,7 +281,7 @@
     },
     {
       id: 'C', name: '方案 C · 圆环进度 + 自绘数字', rec: true,
-      desc: '圆环进度弧 + 中心数字，颜色同三档；失败红色环 + !，已用尽红环 + 0，未配置灰环。不用 Chrome badge。圆环占满整个图标（外径几乎贴 16px 边界，仅留抗锯齿边）。'
+      desc: '细环占满整个图标（外径贴满 16px），中心数字放大到 10.6px（2 位），带深色内盘保证浅色工具栏上也看得清；失败红环 + !，已用尽 0，未配置灰环。按目标尺寸原生绘制，不做缩放。'
     }
   ];
 

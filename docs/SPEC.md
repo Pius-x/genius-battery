@@ -228,11 +228,13 @@ export const adapters = {
 
 > 原型见 `prototype/toolbar-icons.html`（方案 C 定稿）。Chrome 原生 badge 固定在图标右下角且字号不可调，会遮挡电池，因此图标改为自绘。
 
-- **32×32 设计坐标**（按 16/32/48 像素尺寸等比缩放绘制）：
-  - 圆环中心 `(16,16)`，半径 `r = 13`，线宽 `lw = 5`，外径 `r + lw/2 = 15.5`，**尽量占满整个图标**（仅留 0.5 抗锯齿边）；`ctx.scale(size / 32, size / 32)` 后绘制。
-  - 轨道环：整圆描边，颜色 `#555a66`（未配置时为更亮的 `#8b909a`）。
+- **按目标像素尺寸原生绘制**（16 / 32 / 48 各自直接按像素坐标绘制，**不做 `ctx.scale(size/32)` 缩放**，文字更清晰、数字可以真正放大）：
+  - `cx = cy = size/2`，线宽 `lw = size * 0.115`（16px 时约 1.8px），半径 `r = size/2 - lw/2`，外径 = `size/2` **贴满整个图标**。
+  - **深色内盘** `#24262c`：非未配置状态下先画整圆填充（半径 `size/2`），保证白色数字在浅色 / 深色 Chrome 工具栏上都清晰可读；未配置时不画内盘。
+  - 轨道环：整圆描边，颜色 `#4a4e58`（未配置时为 `#8b909a`）。
   - 进度弧：从顶部 12 点方向（`-π/2`）顺时针画 `pct%` 对应的圆弧，`lineCap = 'round'`，颜色按三档：`pct >= 50` → `#34d399`；`20 <= pct < 50` → `#f5a524`；`pct < 20` → `#f04d4d`。
-  - 中心数字：白色粗体，居中（`textAlign center` / `textBaseline middle`）；正常为剩余百分比整数（如 `63`、`100`，3 位数字字号 11，1–2 位字号 14），失败为 `!`（字号 18）；未配置不显示数字。
+  - 中心数字：白色粗体，居中（`textAlign center` / `textBaseline middle`，`y = cy + size*0.03`）；字号按尺寸取比例：1–2 位 `size * 0.66`（16px 时约 10.6px，是能塞进 16px 图标的较大字号）、3 位 `size * 0.43`、`!` 为 `size * 0.72`；未配置不显示数字。
+  - 背景说明：Chrome 工具栏图标槽位固定 16px 逻辑尺寸（高 DPI 屏用 32px/48px 图，物理更清晰），图标本身无法再放大。
 - **不使用 Chrome badge**：每次 `updateAction` 都调用 `chrome.action.setBadgeText({ text: '' })` 清空（同时清掉旧版遗留的 badge）；不调用 `setBadgeBackgroundColor`。
 - 状态（`computeActionState` 返回 `iconKind` / `iconText` / `arcPct` / `color`）：
   - `ok`：`iconKind='ok'`、`iconText=String(pct)`、`arcPct=pct`、`color=tierColor(pct)`。
