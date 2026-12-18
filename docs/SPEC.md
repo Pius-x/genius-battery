@@ -1,0 +1,366 @@
+# 天才电量（genius-battery）实现规格 v1.0
+
+> 给执行 agent：本文件是实现的唯一事实源。先读本文件，再打开 `prototype/` 下的三个定稿原型（看视觉效果与交互），然后按第 9 节「实施步骤」逐阶段实现并自测。
+> 需求、命名、交互口径已由用户确认，不要自行增删功能；有歧义以 `prototype/` 表现和本文件为准。
+
+---
+
+## 0. 项目信息
+
+| 项 | 值 |
+|---|---|
+| 显示名（扩展 `name`、界面标题） | **天才电量** |
+| 项目名 / 仓库名 | `genius-battery` |
+| 工作目录 | 本文件所在仓库根目录 `D:\Project\github\genius-battery` |
+| 形态 | Chrome 扩展，**Manifest V3**，纯原生 HTML/CSS/JS，**无构建、无依赖、无远程脚本**（MV3 CSP 禁止远程代码，图表用原生 SVG 手绘） |
+| 目标浏览器 | Chrome（本机 Chrome 159，MV3 全兼容）；只做 Chrome，不做 Firefox |
+| 入口 | 工具栏图标（电池 + badge）+ 点击弹出 popup 小窗 + 设置页（options）；**不打开网页、不起本地服务** |
+| 与现有系统的关系 | 与 `packy-usage` skill / `~/.zcode/workspace/default/packy-readings.json` **完全无关**，不要读写它们 |
+
+---
+
+## 1. 需求定稿（用户确认，必须全部满足）
+
+1. **多分组**：一组 = 一个 Base URL + 一个适配器（adapter）；分组可增删改。不同分组的 Base URL 可不同。
+2. **多密钥**：每个分组下可添加多个密钥；密钥共用该分组的 Base URL。可以添加、删除、编辑密钥名称/内容。
+3. **采样周期**：设置页全局一个下拉，选项 `5 / 10 / 20 / 30 / 60 / 120` 分钟，**默认 10 分钟**。
+4. **工具栏图标**：电池形状；填充比例 = 勾选的「图标展示」密钥的 `剩余 / 总额`；badge 文字 = 剩余百分比（如 `63%`）；悬停 title 显示「天才电量 · 分组名/密钥名 · 剩余 ¥x / ¥y（z%）」。档位颜色：≥50% 绿、20–50% 橙、<20% 红。
+5. **图标展示勾选**：设置页每个密钥行有一个「图标展示」单选（**全局只能选一个**）；决定工具栏图标显示哪个密钥。未选或未配置时为灰色空电池、无 badge。
+6. **Popup 小窗**（点击工具栏图标弹出，宽 340px，深色，见 `prototype/popup-history.html`）：
+   - 顶栏：`🔋 天才电量` + 右侧「刷新」按钮（立即采样，带旋转动画）
+   - 密钥下拉（`分组名 / 密钥名` 格式）；**同一屏只展示当前选中的这一个密钥**，不把所有密钥平铺同屏
+   - 主区：**68px 小环形电量**（环内显示百分比 + 「剩余」）+ 右侧三行（剩余 ¥x / 总额、已用、今日消耗）
+   - **今日累计消耗折线图**：X 轴 0/6/12/18/24 点刻度；**Y 轴左侧有数字刻度**（按当日最大累计消耗取整取 nice step，顶部标「元」，水平虚线网格）；**鼠标悬停**出现垂直虚线 + 高亮点 + 浮层「HH:MM · 累计消耗 ¥x.xx」；移出隐藏
+   - 错误态：当前密钥最近一次采样失败时显示红色错误条（`该密钥采样失败：<错误信息>`），环形/数值显示 `—`，曲线显示「采样失败，暂无曲线」
+   - 底栏：`⚙ 设置`（打开 options 页）+ 右侧 `更新于 HH:MM · 每 N 分钟`
+7. **设置页**（见 `prototype/options.html`）：
+   - 采样周期下拉（6 个选项，默认 10）
+   - 每个分组卡片：分组名、Base URL、适配器下拉（v1 只有 `packy`）、删除分组；密钥列表（每条：名称、掩码 secret、`图标展示` 单选、删除）；`+ 添加密钥`
+   - 底部 `+ 添加分组`、`取消`、`保存`
+   - 说明文字：密钥只保存在本机 `chrome.storage`，只用于请求所属分组的 Base URL；列表只显示掩码
+8. **通用化**：不止 Packy。通过适配器层实现，v1 实现 `packy` 适配器；其它站点后续可通过 `custom` 适配器扩展（v1 可只留接口，不必做 UI）。
+9. **不打开网页**：一切都在扩展 popup / options 内完成。
+10. **当日曲线回看**：Popup「当日曲线」tab 可回看近 30 天（日期导航 `‹ 12-18 今天 ›` 整体居中，右侧「回到今天」）；历史日显示 `00:00 – 24:00` 整天曲线；图表尺寸与每日统计保持一致（`viewBox 0 0 300 140`）。
+11. **每日统计**：Popup「每日统计」tab：区间 `近 7 天 / 近 14 天 / 近 30 天`；柱状图（Y 轴刻度 + 悬停 + 今天柱高亮 + 点击柱子跳到当日曲线）；蓝色虚线「预期日耗 = 当前剩余 ÷ 当月剩余工作日数」；不显示汇总卡与明细列表。
+12. **额度重置处理**：同一天内读数回落视为额度重置：当日累计消耗 `today = prevToday + used`（不回落、不丢重置前当天消耗），该采样点记 `reset: true`；曲线在重置点画橙色竖虚线 + 空心点 +「额度重置」标签，柱状图该日柱顶加橙点。
+
+---
+
+## 2. 扩展清单与权限（`manifest.json`）
+
+```json
+{
+  "manifest_version": 3,
+  "name": "天才电量",
+  "version": "0.1.0",
+  "description": "在工具栏用电池图标显示 API 额度余量，点击查看当日消耗曲线",
+  "permissions": ["storage", "alarms"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "天才电量",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "options_page": "options/options.html",
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+}
+```
+
+- host 权限是**运行时**按用户填的 Base URL 申请的（`chrome.permissions.request({ origins: [origin + "/*"] })`），不要写死 `<all_urls>` 进 `host_permissions`。
+  - `origin` 用 `new URL(baseUrl).origin`（如 `https://www.packyapi.net`）。保存设置时对每个用到的新 origin 申请；用户拒绝时提示「未授权 <origin>，该分组无法采样」并保留分组但标为未授权/失败。
+  - 注意：`chrome.permissions.request` 必须在用户手势（点击保存按钮）中调用；若一次要申请多个 origin，逐个 await 申请。
+- `icons/*.png`：用电池图形（绿填充）生成 16/32/48/128 PNG；实现时可先写一个生成脚本（如用 canvas 页面 / 手写简单 PNG，或任何可用方式）。工具栏动态图标由代码用 canvas 绘制，不依赖这些静态文件。
+
+---
+
+## 3. 数据模型（`chrome.storage.local`）
+
+```json
+{
+  "settings": { "intervalMin": 10, "iconKeyId": "k1" },
+  "groups": [
+    {
+      "id": "g1",
+      "name": "Packy 主账号",
+      "baseUrl": "https://www.packyapi.net",
+      "adapter": "packy",
+      "keys": [
+        { "id": "k1", "name": "令牌 A", "secret": "sk-..." },
+        { "id": "k2", "name": "令牌 B", "secret": "sk-..." }
+      ]
+    }
+  ],
+  "latest": {
+    "k1": {
+      "ok": true,
+      "used": 5.09,
+      "total": 501,
+      "remain": 495.91,
+      "pct": 99,
+      "today": 5.09,
+      "day": "2026-12-18",
+      "at": 1797578220000,
+      "err": null
+    },
+    "k3": { "ok": false, "used": null, "total": null, "remain": null, "pct": null, "today": null,
+            "day": "2026-12-18", "at": 1797578000000, "err": "HTTP 401 ..." }
+  },
+  "history": {
+    "k1": {
+      "2026-12-18": [
+        { "t": 1797577200000, "today": 0.567 },
+        { "t": 1797578220000, "today": 5.09 },
+        { "t": 1797582000000, "today": 6.29, "reset": true }
+      ]
+    }
+  },
+  "lastSampleAt": 1797578220000
+}
+```
+
+约定：
+- `id` 可用 `crypto.randomUUID()` 或时间戳+随机；`settings.iconKeyId` 全局唯一，指向某个 `key.id`。
+- `secret` **只存本地 storage**；UI（设置页列表、popup、title）只显示掩码：保留前 6 位 + 10 个圆点 + 后 4 位（如 `sk-65k••••••••••V8ve`），长度不足 10 时全部 `•`。**禁止**把 secret 打进 console 日志 / 错误消息。
+- `history` 按 keyId → 日期（本地时区 `YYYY-MM-DD`）→ 采样点数组（`t` 毫秒时间戳，`today` = 当天累计消耗；`reset: true` 表示该点是当天内额度重置后的首个采样点，普通点省略该字段）；保留最近 **30 天**（裁剪更早的日期）；同一天按 `t` 升序、去重（同一 `t` 覆盖）。
+- `latest[k].pct` = `Math.round(remain / total * 100)`（0–100 截断）；`remain = max(0, total - used)`。
+- `lastSampleAt` 记录最近一次开始采样的时间（用于启动补采判断）。
+
+---
+
+## 4. 适配器层（`src/adapters.js`）
+
+导出 registry，如：
+
+```js
+export const adapters = {
+  packy: {
+    id: 'packy',
+    name: 'packy',
+    async fetchUsage({ baseUrl, secret, fetchImpl }) { /* 返回 { ok, used, total, periodStart?, resetPeriod?, err } */ }
+  }
+  // custom: 预留
+};
+```
+
+### 4.1 `packy` 适配器（v1 唯一实现）
+
+- 请求：`GET ${baseUrl.replace(/\/+$/, '')}/api/usage/token/`
+  - Header：`Authorization: Bearer ${secret}`、`Accept: application/json`
+  - 超时：`AbortSignal.timeout(15000)`
+- 成功响应（HTTP 200，`payload.code === true`）：
+  - `data.total_granted`、`data.total_available`（单位 token；**1 元 = 500000 token**）
+  - `total = total_granted / 500000`；`used = (total_granted - total_available) / 500000`
+  - 名称字段 `data.name`（可忽略/记录）
+  - `data.quota_period_start`、`data.quota_reset_period`（周期信息，可用于调试/未来判断；v1 今日/重置算法见第 5 节，不依赖它们）
+- 失败：
+  - HTTP 非 2xx 或 `payload.code !== true`：
+    - 错误消息取 `payload?.error?.message || payload?.message || ('HTTP ' + status)`（实测 401 时响应体形如 `{"error":{"code":"","message":"[sk-...] 该令牌额度已用尽 ...","type":"packy_api_error"}}`）
+    - 返回 `{ ok: false, err: 'HTTP ' + status + ' ' + message }`
+  - 网络错误/超时：`{ ok: false, err: '请求超时（15 秒）' }` / `{ ok: false, err: error.message }`
+- 429 限流：按失败记录（err 写明 `HTTP 429`），**不要**在同一次采样里循环重试；等下一个采样周期。
+- 其它站点：v1 的 UI 适配器下拉只列 `packy`；`adapters.js` 留出扩展点即可（不做 `custom` UI）。
+
+---
+
+## 5. 采集、今日消耗与重置规则
+
+### 5.1 Service worker（`background.js`）
+
+- 事件：
+  - `chrome.runtime.onInstalled`：初始化默认 `settings`（若空：`intervalMin: 10, iconKeyId: null`）、`ensureAlarm()`、可选立即采样。
+  - `chrome.runtime.onStartup`：`ensureAlarm()`；检查 `lastSampleAt`，若 `Date.now() - lastSampleAt >= intervalMin*60000`（或从未采样）→ 立即 `sampleAll()`（覆盖「浏览器关闭超过一个周期」的补采）。
+  - `chrome.alarms.onAlarm`（name=`sample`）：`sampleAll()`。
+  - `chrome.runtime.onMessage`：
+    - `{ type: 'refresh' }` → `await sampleAll()` → 返回 `{ ok, at }`（popup 刷新按钮用；可只采全部密钥，简单可靠）
+    - 其它消息按需。
+- `ensureAlarm()`：`chrome.alarms.get('sample')` 不存在或周期不符 → `chrome.alarms.create('sample', { periodInMinutes: settings.intervalMin })`。设置页保存后调用 `ensureAlarm()`（可在 options 页直接调用 `chrome.alarms`，或发消息给 background 让它做——推荐发消息 `{type:'settingsUpdated'}`）。
+- `sampleAll()`：
+  - 读 `settings/groups/latest/history`。
+  - 对每个分组的所有密钥 `Promise.allSettled`（每个 fetch 有 15s 超时，总耗时远低于 MV3 service worker 的 30s 空闲超时）。
+  - 每个密钥拿到适配器结果后更新 `latest[keyId]` 与 `history[keyId][today]`（算法见 5.2）。
+  - 写回 storage；调用 `updateAction()` 重绘图标（见第 6 节）。
+  - 写 `lastSampleAt = Date.now()`。
+- 并发防重：采样进行中再收到 refresh/alarm 时，共用同一次进行中的 Promise（简单 in-memory guard）。
+
+### 5.2 今日消耗（today）与重置处理
+
+对某密钥本次成功读数 `used`（本周期累计已用，元）：
+
+- 取该密钥「上一次的读数」：优先 `latest[keyId].used`（最近一次成功值，**不论日期**）。
+- 设当天本地日期字符串 `day = YYYY-MM-DD`。
+- 计算规则（按顺序判断）：
+  1. **无上一次读数**（首次成功）→ `today = used`（从 0 起），`reset = false`。
+  2. **`used < 上一次 used - 1e-9`** → 视为**额度重置 / 换新周期**：
+     - 若 `prevDay === day`（同一天内重置）→ `today = prevToday + used`（**保留重置前当天已用的部分，当日累计不回落**），并给本采样点打 `reset: true` 标记。
+     - 若 `prevDay !== day`（跨天后回落）→ `today = used`（新的一天从本次读数起算），`reset = false`。
+  3. 否则（读数未回落）：
+     - 若上一次读数的日期 `prevDay === day`：`today = prevToday + (used - prevUsed)`。
+     - 若 `prevDay !== day`（跨天后的第一条）：`today = max(0, used - prevUsed)`。
+       - 例：昨天收在 185.4，今天第一次读到 190 → 今日消耗 = 4.6。昨天无数据/首次则按规则 1。
+- 判定「上一次读数」时，失败记录不覆盖 `used/today`（只把 `ok:false, err` 写入 `latest[keyId]` 的失败态，**保留**上一次成功的 `used/total/today` 供图标与曲线继续展示；popup 见 `ok === false` 时显示错误条 + 数值 `—`）。
+  - 推荐结构：失败时 `{ ...prevLatest, ok:false, err, at: now }`（保留 used/total/remain/pct/today，`ok` 变 false）。
+  - popup 判断：`latest.ok === false` → 显示错误条 + 数值 `—`；`ok === true` → 正常显示。
+- 把本次点追加到 `history[keyId][day]`：`{ t: now, today }`（`today` 是该次采样时的当天累计消耗，`reset:true` 时带 `reset`）；若已存在同 `t` 覆盖。跨天时 `history` 的新一天从第一条 `today` 开始。
+- `latest[keyId]` 成功时写入：`{ ok:true, used, total, remain: max(0,total-used), pct: clamp(round(remain/total*100),0,100), today, day, at: now, err: null }`。
+- 数值精度：`used / total / remain / today` 保留 6 位小数（token ÷ 500000 的最小粒度 0.000002）。
+
+> 注：12/16 那次额度重置已实测：接口读数从 344.329 回落到 2.77、总额度变 501；12/18 换新令牌后从 0.567 起算。**同一天内**发生重置时 today 不回落（`prevToday + used`），曲线/柱状图用 `reset:true` 标出重置点；跨天后的回落按新一天 `used` 起算。
+
+### 5.3 曲线数据
+
+- Popup 画图：用 `history[keyId][今天]` 的点（`t` → 本地时间小时浮点 `h = hours + minutes/60`；`y = today`）。
+- 若今天无点：显示「今日暂无采样」。
+- 若点只有 1 个：画一个点（线段自然退化，仍显示坐标轴与点）。
+- X 轴范围固定 0–24，Y 轴上限 = `ceil(maxToday / step) * step`，`step` 取 1/2/5×10^n 的 nice step（参见 `prototype/popup.html` 的 `niceStep`）。
+
+---
+
+## 6. 工具栏图标（`src/action-icon.js` + background）
+
+### 6.1 何时更新
+- 每次 `sampleAll()` 结束后；
+- 设置保存后（iconKeyId / 分组 / 密钥变化）；
+- `onStartup` / `onInstalled` 初始化后（用已有 storage 重绘）。
+
+### 6.2 画什么
+- 图标底：24×15 电池轮廓（圆角矩形描边 #8b909a + 右侧电池端子小矩形），填充宽度 = `(remain/total)` 比例的约 19px 内宽（最小可见 2px 若 pct>0；0 显示空电池）。
+- 填充色：`pct >= 50` → `#34d399`；`20 <= pct < 50` → `#f5a524`；`pct < 20` → `#f04d4d`。
+- 画布用 `OffscreenCanvas`（或 `document` 不可用 → 用 `OffscreenCanvas`）在 16/32/48 像素尺寸上绘制，再 `chrome.action.setIcon({ imageData: { 16: imageData16, 32: imageData32, 48: imageData48 } })`。
+  - 可简化：只生成 32px 一张？Chrome 需要 imageData 提供尺寸；提供 16 和 32 即可适配大部分。建议 16/32/48。
+- badge：`chrome.action.setBadgeText({ text: pct + '%' })`；`chrome.action.setBadgeBackgroundColor({ color: '#2c7a5b' / '#9a6718' / '#9a2f2f' })`；`chrome.action.setBadgeTextColor({ color: '#ffffff' })`（Chrome 110+ 支持；不支持时忽略）。
+- 失败态：若任意密钥 `latest[k].ok === false`（且存在失败），`badge text = '!'`、badge 背景 `#9a2f2f`；图标仍按 `iconKeyId` 上次成功的 `pct` 绘制（无成功数据 → 灰色空电池）。
+- 未配置（无 `iconKeyId` 或找不到对应密钥 / 无 latest）：灰色空电池图标（填充无）、badge text `''`、title `天才电量`。
+- title（`chrome.action.setTitle({ title })`）：
+  - 正常：`天才电量 · ${group.name}/${key.name} · 剩余 ¥${remain} / ¥${total}（${pct}%）`（金额保留 1~3 位，参见 fmtMoney：>=100 一位小数、>=1 两位、否则三位）
+  - 有失败密钥：后面追加 ` · ⚠ ${n} 个密钥采样失败`
+  - 未配置：`天才电量`
+
+---
+
+## 7. Popup（`popup/popup.html|css|js`）
+
+- 打开时从 `chrome.storage.local` 读 `groups / settings / latest / history`；**不要**每次打开都自动打接口（读缓存渲染即可）；点「刷新」按钮发 `{type:'refresh'}` 给 background 并等待返回后重读 storage 再渲染（期间按钮转圈）。
+- 密钥下拉：列 `groups × keys` 所有密钥（`分组名 / 密钥名`）；默认选中 `settings.iconKeyId` 对应的密钥（若为空选第一个密钥）。切换只重绘展示，不发请求。
+- 数据展示（见 `prototype/popup-history.html`，定稿）：
+  - 环形：68×68，viewBox 0 0 68 68，`r=28`，`stroke-width=7`，`stroke-dasharray=175.9`，`stroke-dashoffset = 175.9 * (1 - pct/100)`；环色同档位色（≥50 绿 / 20–50 橙 / <20 红），环内百分比字号 **13px** + 9px「剩余」。
+  - 右侧三行：剩余 `¥x <small>/ total 元</small>`（主色 + 16px）、已用 `¥x`、今日消耗 `+¥x`。
+  - 下方 Tab：`当日曲线` / `每日统计`（默认「当日曲线」）。两个面板固定 `height: 192px; overflow: hidden`，切换时 popup 总高不变化。
+  - **当日曲线**（`#paneCurve`）：
+    - 日期导航：`‹  12-18 今天  ›` 作为一组水平居中，`‹`/`›` 每次 ±1 天；`‹` 最多回看 29 天前（近 30 天）；右侧绝对定位「回到今天」（off=0 时隐藏）。
+    - 图表：`viewBox 0 0 300 140`；L=32,R=8,T=10,B=22；Y 轴刻度数字 + 虚线网格；单位「元」画在左上角 `x=2,y=T+3`（避免与顶部刻度数字重叠）；X 轴 0/6/12/18/24 点；hover 十字虚线 + 点 + 浮层 `HH:MM · 累计消耗 ¥x.xx`；重置点浮层 `HH:MM · 额度重置 · 累计消耗 ¥x.xx`。
+    - 数据取 `history[keyId][日期 YYYY-MM-DD]`，点 `{t, today, reset?}` → 小时浮点 `h` 与 `y=today`；`reset:true` 的点画橙色竖虚线 + 空心圆点 + 顶部「额度重置」小字（靠近右边缘时标签右对齐）。
+    - 空态：今天无点显示「当日暂无采样」；记录为失败态显示「采样失败，暂无曲线」；无密钥显示「尚未配置密钥」。
+  - **每日统计**（`#paneStats`）：
+    - 区间按钮 `近 7 天 / 近 14 天 / 近 30 天`（默认 7），按钮高 24px。
+    - 柱状图：`viewBox 0 0 300 140`；L=32,R=8,T=10,B=20；Y 轴刻度 + 虚线网格 + 左上角「元」；每个自然日一根柱（今天高亮 `#34d399`，其余 `rgba(52,211,153,.5)`），柱高 = 当日累计消耗（`history` 当日最后一个点的 `today`；今天优先用 `latest.today`）。
+    - 有 `reset:true` 点的日期：柱顶加橙色圆点，悬停浮层追加「含额度重置」。
+    - **预期日耗参考线**：蓝色（`#5aa9ff`）水平虚线 + 标签 `预期 ¥x/天 · 剩 N 工作日`；`预期日耗 = 当前剩余额度 ÷ 当月剩余工作日数`；工作日仅按周一至周五计（不考虑法定节假日/调休），`已过工作日` 含当天（口径同「第 14/23 个工作日」→ 剩 9）；剩余工作日为 0 或无记录时不画。Y 轴上限取 `max(柱值, 预期值)`。
+    - 悬停柱子：`日期 · 消耗 ¥x.xx` + 可选「含额度重置」+ `预期 ¥x/天`；点击柱子 → 切到「当日曲线」并定位到那一天。
+    - 失败态：隐藏区间按钮与柱图，显示「采样失败，暂无历史数据」；无记录显示「暂无历史数据」；无密钥显示「尚未配置密钥」。
+    - 不显示区间合计 / 日均 / 最高 汇总卡，也不显示每日明细列表。
+  - 错误条：`latest[keyId].ok === false` → `display:block`，文案 `该密钥采样失败：${err}`；数值区显示 `—`，环形灰色、曲线显示「采样失败，暂无曲线」。
+  - 底栏：`⚙ 设置` 点击 `chrome.runtime.openOptionsPage()`；右侧 `更新于 ${HH:MM} · 每 ${intervalMin} 分钟`（`更新于` 取 `latest[keyId].at` 的本地 HH:MM；无数据则 `尚未采样`）。
+- 窗口尺寸：正文宽度 340px；popup 自己不带边框/阴影（Chrome 弹窗容器自带），设计原型里的 `.win` 外框只为演示。高度自适应（不设固定高，但两个 tab 面板等高）。
+
+## 8. 设置页（`options/options.html|css|js`）
+
+- 读 storage 渲染；编辑全部在内存；点「保存」才写回 storage。
+- 采样周期下拉：6 个选项，值 5/10/20/30/60/120 分钟；默认 10。
+- 分组卡片：
+  - 分组名（可编辑 input）、Base URL（input，需校验 `http(s)://` 开头）、适配器下拉（只有 `packy`）、`删除分组`（确认后移除；若该组含 `iconKeyId` 对应密钥则清空 iconKeyId）
+  - 密钥行：名称 input、secret（**password 类型 input** 或掩码显示 + 编辑按钮；明文仅编辑时可见）、`图标展示` radio（name 全局唯一，例如 `name="iconKey"`，value = 该密钥临时 id）、`删除`
+  - `+ 添加密钥`：向该组追加空密钥行（内存 id）
+  - `+ 添加分组`：追加空分组
+- 保存流程：
+  1. 校验：至少一个分组？可以允许空（清空配置）；每个分组要 name、合法 baseUrl；每个密钥要 name、secret；重复 id 处理。
+  2. 生成最终 `groups` / `settings`（`iconKeyId`），对每个分组的 `origin` 调用 `chrome.permissions.contains` → 没有则 `chrome.permissions.request({ origins: [origin + '/*'] })`（需在点击事件内逐个调用）。被拒绝的 origin 记录为未授权，保存后提示「未授权 <origin>，该分组无法采样」并在该分组上标出「⚠ 未授权」。
+  3. 写 `chrome.storage.local.set({ groups, settings })`（同时清理已删除密钥对应的 `latest` / `history`）；发 `{type:'settingsUpdated'}` 给 background（重建 alarm + 重绘图标 + 立即采样一次）。保存成功提示（如页面顶部 toast「已保存」）。
+- 「取消」：重载 storage 丢弃编辑。
+- 样式照 `prototype/options.html`。
+
+---
+
+## 9. 文件结构建议
+
+```
+genius-battery/
+├── manifest.json
+├── background.js               # service worker (type: module)
+├── src/
+│   ├── storage.js              # 默认值、读取/写入、裁剪 history、掩码工具
+│   ├── format.js               # fmtMoney / niceStep / hm 等纯格式化函数
+│   ├── stats.js                # 工作日计算 + 预期日耗（纯函数）
+│   ├── adapters.js             # packy 适配器 + registry（预留 custom）
+│   ├── sample.js               # today/重置算法、recordSample（可单测纯函数）
+│   └── action-icon.js          # 画电池、设 badge/title（含纯状态计算 computeActionState）
+├── popup/
+│   └── popup.html  popup.css  popup.js
+├── options/
+│   └── options.html  options.css  options.js
+├── icons/  icon16.png icon32.png icon48.png icon128.png
+├── scripts/gen-icons.mjs       # 生成 icons/*.png（无依赖，手写 PNG）
+├── tests/                      # Node 单测（仓库根目录 node --test）
+├── docs/SPEC.md
+├── README.md
+└── prototype/...（不改；新功能原型见 prototype/popup-history.html）
+```
+
+---
+
+## 10. 实施步骤（逐阶段验收，可先后给用户看）
+
+1. **脚手架**：`manifest.json` + `icons/`（`scripts/gen-icons.mjs` 生成）+ `background.js` → `chrome://extensions` 开启开发者模式 →「加载已解压的扩展程序」→ 选仓库根 → 加载成功、无错误、工具栏出现图标。
+2. **存储 + 适配器 + 纯算法**：`storage.js`、`format.js`、`stats.js`、`adapters.js`（packy）、`sample.js` 的纯函数 `computeToday(prev, used, day)`；用 Node 单测覆盖（首次 / 同天递增 / 跨天 / 同天重置累加 / 跨天回落 / history 裁剪 / 掩码 / 适配器解析 / 预期日耗）。
+3. **background**：alarm 创建/重建、`onInstalled/onStartup`、`sampleAll()`、`refresh` 消息、`settingsUpdated` 消息、`lastSampleAt` 补采。
+4. **工具栏图标**：`action-icon.js` 动态绘制 + badge + title（四种状态：正常/低电量/失败!/未配置）。
+5. **popup**：照 `prototype/popup-history.html` 实现（下拉、环形、三行、Tab、日期导航回看 30 天、当日曲线含重置标记、每日统计柱状图 + 预期线、刷新、设置、错误条、底部时间）。
+6. **options**：照 `prototype/options.html` 实现；增删分组/密钥、图标展示单选、采样周期、保存 + 权限申请 + 触发采样。
+7. **联调自测**（清单见第 11 节）。
+
+---
+
+## 11. 验收清单（手工，在 Chrome 上加载真实扩展后逐条过）
+
+- [ ] `chrome://extensions` 加载无报错；工具栏出现电池图标，初始为灰色空电池
+- [ ] 设置页能加分组（Base URL = `https://www.packyapi.net`，适配器 packy）、加 2 个密钥、选一个「图标展示」并保存；保存时弹出该域名权限授权；授权后自动采样一次，图标出现填充 + badge 百分比 + hover title
+- [ ] popup 里下拉能切换 2 个密钥的数据，一屏只显示选中的那个
+- [ ] 今日累计折线：Y 轴有数字刻度与「元」（左上方不重叠）、X 轴 0/6/12/18/24 点；鼠标悬停出现虚线 + 点 + 浮层 `HH:MM · 累计消耗 ¥x.xx`
+- [ ] 环形仪表：百分比 13px；剩余 ≥50% 绿 / 20–50% 橙 / <20% 红 三档颜色正确
+- [ ] 「当日曲线 / 每日统计」切换时 popup 总高度不变（面板固定 192px）；两张 SVG 尺寸一致（300×140）
+- [ ] 当日曲线日期导航：`‹ 日期 今天 ›` 整体居中；`‹` 可回看近 30 天，历史日显示 00:00–24:00 曲线；「回到今天」可见且能回今日
+- [ ] 每日统计：近 7/14/30 天切换；柱状图悬停显示日期与金额；点击柱子跳到当日曲线对应日期
+- [ ] 每日统计预期线：蓝色虚线 + `预期 ¥x/天 · 剩 N 工作日`；数值 = 当前剩余 ÷ 当月剩余工作日数（周一至周五，含今天算已过）；Y 轴包含预期值
+- [ ] 「刷新」按钮：请求接口、更新数据与「更新于」时间
+- [ ] 将采样周期改为 5 分钟保存：`chrome.alarms.getAll()` 看到 periodInMinutes=5；改回 10 同样生效
+- [ ] 一个 401 失效密钥：采样后该 key `latest.ok=false`，popup 显示红色错误条；badge 显示 `!`（红底）；其它 key 数据正常
+- [ ] 同一天内额度重置（读数回落）：`today = 上次 today + 本次 used` 不回落；该采样点 `reset:true`；曲线有橙色竖虚线 +「额度重置」标签，悬停显示「额度重置」；每日统计该日柱顶橙点、悬停含「含额度重置」
+- [ ] 跨天回落（换新令牌/新周期）：新一天 `today = used`，不出现负数
+- [ ] 关闭 Chrome 再打开：storage 数据仍在，图标立即按缓存渲染；若距上次采样超过周期，`onStartup` 会立即补采一次
+- [ ] 切换「图标展示」到另一个密钥并保存：图标/badge/title 立即换成该密钥的
+- [ ] 删除分组/密钥后，相关 latest/history/iconKeyId 清理正确
+
+---
+
+## 12. 边界、限制与不做的事
+
+- **浏览器完全退出后不能定期采样**（Chrome MV3 扩展生命周期限制）：没有后台进程；Chrome 启动时若超周期补采一次；关闭期间的曲线点缺失（直接按已有采样点连线，不插值）。不要用「关闭后继续运行后台应用」之类的假设。
+- 不引入任何远程脚本/CDN（MV3 CSP 禁止远程代码）；图表用手写 SVG。
+- 不做 iTab 自定义卡片 / 不打开网页 / 不起本地服务；展示入口只有工具栏图标 + popup + options。
+- 不做自定义字段映射 UI（`custom` 适配器 v1 只留接口）；历史曲线只回看近 30 天（与 history 保留一致），不做跨月/全年视图；每日统计只展示柱状图 + 预期线，不做汇总卡与明细列表。
+- 不修改 `packy-usage` skill、`packy-readings.json`、Scripty 配置；不把密钥写到任何日志/网络以外的地方。
+- 密钥仅用于请求所属分组的 Base URL；失败时错误消息里若含掩码后的 key，可原样显示（接口自己会打码），但不得拼出完整 secret。
+- 429：单次采样失败即记录，不顺延重试风暴。
+- 需要用户提供的密钥：由用户在设置页粘贴（`PACKY_API_KEY_2` 的值用户自己填），代码与文档中不得出现真实密钥。
+
+---
+
+## 13. 参考：已有原型与设计决定
+
+- `prototype/popup-history.html` — 新功能定稿：环形 68px + Tab（当日曲线可回看近 30 天 / 每日统计柱状图 + 预期线）；含额度重置演示（令牌 C）与三档环色演示（令牌 A/B/D）。
+- `prototype/popup.html` — 初版定稿：环形 68px + 今日折线；3 个示例 key 可下拉切换（含失败态错误条）。
+- `prototype/options.html` — 定稿设置页。
+- `prototype/toolbar.html` — 工具栏 5 状态与规则。
+- `prototype/archive/` — 过程稿（popup 4 变体、旧总览），仅供对照，不要求实现。
+- 颜色变量：bg `#15161a`、panel `#24262c`、panel-2 `#2c2f36`、line `#3a3d46`、text `#e8eaee`、muted `#9aa0ab`、green `#34d399`、orange `#f5a524`、red `#f04d4d`、blue `#5aa9ff`。
+- 字体：`"Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif`。

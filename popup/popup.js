@@ -1,0 +1,538 @@
+import { loadState } from '../src/storage.js';
+import { fmtMoney, fmtTick, hm, hmFromTs, niceStep, pad2 } from '../src/format.js';
+import { expectedDaily } from '../src/stats.js';
+
+const $ = (id) => document.getElementById(id);
+const MAX_OFF = 29; // 近 30 天（含今天）
+const DOW = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+const app = {
+  store: null,
+  keyList: [],
+  selectedKeyId: null,
+  tab: 'curve',
+  dayOffset: 0,
+  range: 7,
+  barItems: [],
+  barExp: null,
+};
+
+// ---------- 日期工具 ----------
+function dateOfOffset(off) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - off);
+  return d;
+}
+function dayKeyOf(d) {
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function shortDay(off) {
+  const d = dateOfOffset(off);
+  return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function dayLabel(off) {
+  if (off === 0) return '今天';
+  if (off === 1) return '昨天';
+  return DOW[dateOfOffset(off).getDay()];
+}
+
+// ---------- 颜色 ----------
+function pctColor(pct) {
+  return pct >= 50 ? 'var(--green)' : pct >= 20 ? 'var(--orange)' : 'var(--red)';
+}
+function hexColor(pct) {
+  return pct >= 50 ? '#34d399' : pct >= 20 ? '#f5a524' : '#f04d4d';
+}
+
+// ---------- 状态读取 ----------
+function buildKeyList(groups) {
+  const list = [];
+  for (const g of groups || []) {
+    for (const k of g.keys || []) {
+      list.push({ keyId: k.id, keyName: k.name || '未命名', groupName: g.name || '未命名分组' });
+    }
+  }
+  return list;
+}
+function currentRecord() {
+  if (!app.selectedKeyId || !app.store) return null;
+  return app.store.latest[app.selectedKeyId] || null;
+}
+function currentHistory() {
+  if (!app.selectedKeyId || !app.store) return {};
+  return app.store.history[app.selectedKeyId] || {};
+}
+function seriesFor(off) {
+  const hist = currentHistory();
+  const key = dayKeyOf(dateOfOffset(off));
+  const pts = hist[key] || [];
+  return pts.map((p) => {
+    const d = new Date(p.t);
+    return [d.getHours() + d.getMinutes() / 60, p.today, !!p.reset];
+  });
+}
+
+// ---------- 密钥下拉 ----------
+function fillKeySelect() {
+  const sel = $('keySel');
+  sel.innerHTML = '';
+  for (const item of app.keyList) {
+    const o = document.createElement('option');
+    o.value = item.keyId;
+    o.textContent = item.groupName + ' / ' + item.keyName;
+    sel.appendChild(o);
+  }
+  if (app.selectedKeyId) sel.value = app.selectedKeyId;
+}
+
+// ---------- 当日曲线绘制 ----------
+function showChartEmpty(msg) {
+  const svg = $('chartSvg');
+  const tip = $('chartTip');
+  const box = $('chartBox');
+  svg.style.display = 'none';
+  tip.style.display = 'none';
+  let empty = box.querySelector('.chart-empty');
+  if (!empty) {
+    empty = document.createElement('div');
+    empty.className = 'chart-empty';
+    box.appendChild(empty);
+  }
+  empty.textContent = msg;
+}
+
+function drawCurve(series, rec) {
+  const svg = $('chartSvg');
+  const tip = $('chartTip');
+  const box = $('chartBox');
+  const empty = box.querySelector('.chart-empty');
+  if (empty) empty.remove();
+  svg.style.display = 'block';
+  tip.style.display = 'none';
+
+  const W = 300, H = 140, L = 32, R = 8, T = 10, B = 22;
+  const plotW = W - L - R, plotH = H - T - B;
+  const maxV = Math.max(...series.map((d) => d[1]));
+  const step = niceStep(maxV);
+  let ymax = Math.ceil(maxV / step) * step;
+  if (ymax <= 0) ymax = step;
+  const x = (h) => L + (h / 24) * plotW;
+  const y = (v) => T + (1 - v / ymax) * plotH;
+
+  const pct = rec && rec.ok === true ? rec.pct : 50;
+  const color = hexColor(pct);
+
+  let s =
+    '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0%" stop-color="' + color + '" stop-opacity=".35"/>' +
+    '<stop offset="100%" stop-color="' + color + '" stop-opacity="0"/></linearGradient></defs>';
+
+  for (let v = 0; v <= ymax + 1e-9; v += step) {
+    const yy = y(v).toFixed(1);
+    s +=
+      '<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy +
+      '" stroke="#3a3d46" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
+      (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
+    s +=
+      '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) +
+      '" fill="#7d8490" font-size="8.5" text-anchor="end">' + fmtTick(v) + '</text>';
+  }
+  s += '<text x="2" y="' + (T + 3) + '" fill="#6c737f" font-size="7.5" text-anchor="start">元</text>';
+
+  [0, 6, 12, 18, 24].forEach((h) => {
+    s +=
+      '<text x="' + x(h).toFixed(1) + '" y="' + (H - 6) + '" fill="#7d8490" font-size="8.5" text-anchor="middle">' +
+      h + '点</text>';
+  });
+
+  const pts = series.map((d) => [x(d[0]), y(d[1])]);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const area =
+    line + ' L' + x(series[series.length - 1][0]).toFixed(1) + ' ' + y(0) +
+    ' L' + x(series[0][0]).toFixed(1) + ' ' + y(0) + ' Z';
+  s += '<path d="' + area + '" fill="url(#g)"/>';
+  s += '<path d="' + line + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+
+  // 额度重置点：竖虚线 + 空心点 + 标签（today 仍为当日累计，曲线不回落）
+  series.forEach((d) => {
+    if (!d[2]) return;
+    const px = x(d[0]).toFixed(1);
+    const py = y(d[1]).toFixed(1);
+    s += '<line x1="' + px + '" y1="' + T + '" x2="' + px + '" y2="' + (T + plotH) + '" stroke="#f5a524" stroke-width="0.8" stroke-dasharray="2 2" opacity=".8"/>';
+    s += '<circle cx="' + px + '" cy="' + py + '" r="2.4" fill="#1c1e24" stroke="#f5a524" stroke-width="1.4"/>';
+    const anchor = parseFloat(px) > L + plotW * 0.75 ? 'end' : 'start';
+    const tx = (parseFloat(px) + (anchor === 'end' ? -3 : 3)).toFixed(1);
+    s += '<text x="' + tx + '" y="' + (T + 6) + '" fill="#f5a524" font-size="7.5" text-anchor="' + anchor + '">额度重置</text>';
+  });
+
+  s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="' + color + '"/>';
+  s += '<line id="cx" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="#9aa0ab" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>';
+  s += '<circle id="dot" cx="0" cy="0" r="3.2" fill="#fff" stroke="' + color + '" stroke-width="2" visibility="hidden"/>';
+  svg.innerHTML = s;
+
+  const cx = $('cx');
+  const dot = $('dot');
+
+  const showAt = (idx) => {
+    const d = series[idx];
+    const px = x(d[0]);
+    const py = y(d[1]);
+    cx.setAttribute('x1', px);
+    cx.setAttribute('x2', px);
+    cx.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', px);
+    dot.setAttribute('cy', py);
+    dot.setAttribute('visibility', 'visible');
+    tip.innerHTML =
+      hm(d[0]) +
+      (d[2] ? ' · <span style="color:#f5a524">额度重置</span>' : '') +
+      ' · 累计消耗 <b>¥' + d[1].toFixed(2) + '</b>';
+    tip.style.display = 'block';
+    const rect = svg.getBoundingClientRect();
+    const boxRect = box.getBoundingClientRect();
+    if (!rect.width) return;
+    const left = rect.left - boxRect.left + (px / W) * rect.width;
+    const top = rect.top - boxRect.top + (py / H) * rect.height;
+    tip.style.left = Math.max(38, Math.min(boxRect.width - 38, left)) + 'px';
+    tip.style.top = Math.max(8, top - 6) + 'px';
+  };
+  const hide = () => {
+    cx.setAttribute('visibility', 'hidden');
+    dot.setAttribute('visibility', 'hidden');
+    tip.style.display = 'none';
+  };
+  svg.onmousemove = (ev) => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const sx = ((ev.clientX - rect.left) / rect.width) * W;
+    let best = 0;
+    let bestD = Infinity;
+    series.forEach((d, i) => {
+      const dd = Math.abs(x(d[0]) - sx);
+      if (dd < bestD) {
+        bestD = dd;
+        best = i;
+      }
+    });
+    showAt(best);
+  };
+  svg.onmouseleave = hide;
+}
+
+// ---------- 每日统计柱状图 ----------
+function drawBars(items, exp) {
+  app.barItems = items;
+  app.barExp = exp || null;
+  const svg = $('barSvg');
+  const tip = $('barTip');
+  tip.style.display = 'none';
+
+  const W = 300, H = 140, L = 32, R = 8, T = 10, B = 20;
+  const plotW = W - L - R, plotH = H - T - B;
+  let maxV = Math.max(...items.map((d) => d.total));
+  if (exp) maxV = Math.max(maxV, exp.daily);
+  const step = niceStep(maxV || 1);
+  let ymax = Math.ceil((maxV || 0.0001) / step) * step;
+  if (ymax <= 0) ymax = step;
+  const y = (v) => T + (1 - v / ymax) * plotH;
+  const n = items.length;
+  const slot = plotW / n;
+  const bw = Math.max(2, Math.min(22, slot * 0.62));
+  let s = '';
+
+  for (let v = 0; v <= ymax + 1e-9; v += step) {
+    const yy = y(v).toFixed(1);
+    s +=
+      '<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy +
+      '" stroke="#3a3d46" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
+      (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
+    s +=
+      '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) +
+      '" fill="#7d8490" font-size="8.5" text-anchor="end">' + fmtTick(v) + '</text>';
+  }
+  s += '<text x="2" y="' + (T + 3) + '" fill="#6c737f" font-size="7.5" text-anchor="start">元</text>';
+
+  // 预期参考线：剩余额度 ÷ 当月剩余工作日数
+  if (exp) {
+    const ey = y(exp.daily).toFixed(1);
+    const eyN = parseFloat(ey);
+    s += '<line x1="' + L + '" y1="' + ey + '" x2="' + (W - R) + '" y2="' + ey +
+         '" stroke="#5aa9ff" stroke-width="1.1" stroke-dasharray="3 2"/>';
+    const lbl = '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日';
+    const ly = eyN < T + 12 ? eyN + 10 : eyN - 3;
+    s += '<text x="' + (W - R) + '" y="' + ly.toFixed(1) + '" fill="#5aa9ff" font-size="8.5" text-anchor="end">' + lbl + '</text>';
+  }
+
+  const labelStep = n <= 8 ? 1 : Math.ceil(n / 6);
+  const labelIdx = [];
+  for (let li = 0; li < n; li += labelStep) labelIdx.push(li);
+  if (labelIdx[labelIdx.length - 1] !== n - 1) {
+    if (n - 1 - labelIdx[labelIdx.length - 1] >= Math.ceil(labelStep / 2)) labelIdx.push(n - 1);
+    else labelIdx[labelIdx.length - 1] = n - 1;
+  }
+
+  items.forEach((d, i) => {
+    const cx = L + slot * (i + 0.5);
+    const h = d.total > 0 ? Math.max((d.total / ymax) * plotH, 1.5) : 0;
+    const top = T + plotH - h;
+    if (h > 0) {
+      const fill = i === n - 1 ? '#34d399' : 'rgba(52,211,153,.5)';
+      s += '<rect class="bar" data-i="' + i + '" x="' + (cx - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) +
+           '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="' + Math.min(2.5, bw / 2).toFixed(1) +
+           '" fill="' + fill + '"/>';
+      if (d.reset) {
+        s += '<circle cx="' + cx.toFixed(1) + '" cy="' + Math.max(T - 1, top - 3).toFixed(1) +
+             '" r="1.6" fill="#f5a524"/>';
+      }
+    }
+    if (labelIdx.indexOf(i) !== -1) {
+      s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" fill="#7d8490" font-size="8" text-anchor="middle">' +
+           d.short + '</text>';
+    }
+  });
+  svg.innerHTML = s;
+}
+
+function showBarTip(i) {
+  const svg = $('barSvg');
+  const tip = $('barTip');
+  const box = $('barBox');
+  const d = app.barItems[i];
+  if (!d) return;
+  const W = 300, H = 140, L = 32, R = 8, T = 10, B = 20;
+  const plotW = W - L - R, plotH = H - T - B;
+  const n = app.barItems.length;
+  const slot = plotW / n;
+  const cx = L + slot * (i + 0.5);
+  let maxV = Math.max(...app.barItems.map((x) => x.total));
+  if (app.barExp) maxV = Math.max(maxV, app.barExp.daily);
+  const step = niceStep(maxV || 1);
+  let ymax = Math.ceil((maxV || 0.0001) / step) * step;
+  if (ymax <= 0) ymax = step;
+  const h = d.total > 0 ? Math.max((d.total / ymax) * plotH, 1.5) : 0;
+  const py = T + plotH - h;
+  tip.innerHTML =
+    (d.off === 0 ? '今天' : d.short) + ' · 消耗 <b>¥' + fmtMoney(d.total) + '</b>' +
+    (d.reset ? ' · <span style="color:#f5a524">含额度重置</span>' : '') +
+    (app.barExp ? '<br><span style="color:#5aa9ff">预期 ¥' + fmtMoney(app.barExp.daily) + '/天</span>' : '');
+  tip.style.display = 'block';
+  const rect = svg.getBoundingClientRect();
+  const boxRect = box.getBoundingClientRect();
+  if (!rect.width) return;
+  const left = rect.left - boxRect.left + (cx / W) * rect.width;
+  const top = rect.top - boxRect.top + (py / H) * rect.height;
+  tip.style.left = Math.max(40, Math.min(boxRect.width - 40, left)) + 'px';
+  tip.style.top = Math.max(6, top - 22) + 'px';
+}
+
+// ---------- 渲染 ----------
+function renderHero(rec) {
+  if (!rec || rec.ok !== true) {
+    $('ringArc').style.stroke = 'var(--red)';
+    $('ringArc').setAttribute('stroke-dashoffset', '175.9');
+    $('ringPct').textContent = '—';
+    $('ringPct').style.color = '';
+    $('stRemain').textContent = '—';
+    $('stRemain').style.color = '';
+    $('stUsed').textContent = '—';
+    $('stToday').textContent = '—';
+    return;
+  }
+  const pct = Math.max(0, Math.min(100, Math.round(rec.pct)));
+  const color = pctColor(pct);
+  $('ringArc').style.stroke = color;
+  $('ringArc').setAttribute('stroke-dashoffset', (175.9 * (1 - pct / 100)).toFixed(1));
+  $('ringPct').textContent = pct + '%';
+  $('ringPct').style.color = color;
+  const remain = typeof rec.remain === 'number' ? rec.remain : Math.max(0, rec.total - rec.used);
+  $('stRemain').innerHTML = '¥' + fmtMoney(remain) + ' <small>/ ' + rec.total + ' 元</small>';
+  $('stRemain').style.color = color;
+  $('stUsed').textContent = '¥' + fmtMoney(rec.used);
+  $('stToday').textContent = '+¥' + fmtMoney(rec.today || 0);
+}
+
+function renderCurve(rec) {
+  const off = app.dayOffset;
+  $('dayCur').innerHTML = shortDay(off) + '<span>' + dayLabel(off) + '</span>';
+  $('dayPrev').disabled = off >= MAX_OFF;
+  $('dayNext').disabled = off <= 0;
+  $('btnToday').style.visibility = off > 0 ? 'visible' : 'hidden';
+
+  if (!app.selectedKeyId) {
+    showChartEmpty('尚未配置密钥');
+    return;
+  }
+  if (rec && rec.ok === false) {
+    showChartEmpty('采样失败，暂无曲线');
+    return;
+  }
+  const series = seriesFor(off);
+  if (!series.length) {
+    showChartEmpty('当日暂无采样');
+    return;
+  }
+  drawCurve(series, rec);
+}
+
+function renderStats(rec) {
+  document.querySelectorAll('.range-btn').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.r) === app.range);
+  });
+  const emptyEl = $('statsEmpty');
+  const showEmptyState = (msg) => {
+    $('rangeRow').style.display = 'none';
+    $('barBox').style.display = 'none';
+    emptyEl.style.display = 'flex';
+    emptyEl.textContent = msg;
+  };
+
+  if (!app.selectedKeyId) {
+    showEmptyState('尚未配置密钥');
+    return;
+  }
+  if (rec && rec.ok === false) {
+    showEmptyState('采样失败，暂无历史数据');
+    return;
+  }
+  if (!rec) {
+    showEmptyState('暂无历史数据');
+    return;
+  }
+  $('rangeRow').style.display = 'flex';
+  $('barBox').style.display = 'block';
+  emptyEl.style.display = 'none';
+
+  const n = app.range;
+  const hist = currentHistory();
+  const todayKey = dayKeyOf(dateOfOffset(0));
+  const items = [];
+  for (let off = n - 1; off >= 0; off--) {
+    const dayKey = dayKeyOf(dateOfOffset(off));
+    const series = hist[dayKey] || [];
+    let total = 0;
+    if (off === 0 && rec.day === todayKey) {
+      total = typeof rec.today === 'number' ? rec.today : 0;
+    } else if (series.length) {
+      total = series[series.length - 1].today || 0;
+    }
+    const reset = series.some((p) => p.reset === true);
+    items.push({ off, short: shortDay(off), total, reset });
+  }
+  drawBars(items, expectedDaily(rec, new Date()));
+}
+
+function render() {
+  if (!app.store) return;
+  const rec = currentRecord();
+  renderHero(rec);
+
+  const failed = !!(rec && rec.ok === false);
+  $('errStrip').style.display = failed ? 'block' : 'none';
+  $('errStrip').textContent = failed ? '该密钥采样失败：' + (rec.err || '未知错误') : '';
+
+  const interval = app.store.settings.intervalMin || 10;
+  const atText = rec && rec.at ? '更新于 ' + hmFromTs(rec.at) : '尚未采样';
+  $('footTime').textContent = atText + ' · 每 ' + interval + ' 分钟';
+
+  document.querySelectorAll('.tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.tab === app.tab);
+  });
+  $('paneCurve').style.display = app.tab === 'curve' ? 'block' : 'none';
+  $('paneStats').style.display = app.tab === 'stats' ? 'block' : 'none';
+  if (app.tab === 'curve') renderCurve(rec);
+  else renderStats(rec);
+}
+
+async function reloadAndRender() {
+  app.store = await loadState();
+  app.keyList = buildKeyList(app.store.groups);
+  const ids = new Set(app.keyList.map((k) => k.keyId));
+  if (!app.selectedKeyId || !ids.has(app.selectedKeyId)) {
+    const prefer = app.store.settings.iconKeyId;
+    app.selectedKeyId = prefer && ids.has(prefer) ? prefer : app.keyList.length ? app.keyList[0].keyId : null;
+  }
+  fillKeySelect();
+  render();
+}
+
+// ---------- 事件 ----------
+$('keySel').addEventListener('change', function () {
+  app.selectedKeyId = this.value || null;
+  render();
+});
+
+document.querySelectorAll('.tab').forEach((t) => {
+  t.addEventListener('click', () => {
+    app.tab = t.dataset.tab;
+    render();
+  });
+});
+
+$('dayPrev').addEventListener('click', () => {
+  if (app.dayOffset < MAX_OFF) {
+    app.dayOffset++;
+    render();
+  }
+});
+$('dayNext').addEventListener('click', () => {
+  if (app.dayOffset > 0) {
+    app.dayOffset--;
+    render();
+  }
+});
+$('btnToday').addEventListener('click', () => {
+  app.dayOffset = 0;
+  render();
+});
+
+document.querySelectorAll('.range-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    app.range = Number(b.dataset.r);
+    render();
+  });
+});
+
+$('barSvg').addEventListener('mousemove', (ev) => {
+  const bar = ev.target.closest('.bar');
+  if (!bar) {
+    $('barTip').style.display = 'none';
+    return;
+  }
+  showBarTip(Number(bar.getAttribute('data-i')));
+});
+$('barSvg').addEventListener('mouseleave', () => {
+  $('barTip').style.display = 'none';
+});
+$('barSvg').addEventListener('click', (ev) => {
+  const bar = ev.target.closest('.bar');
+  if (!bar) return;
+  const i = Number(bar.getAttribute('data-i'));
+  const item = app.barItems[i];
+  if (!item) return;
+  app.dayOffset = item.off;
+  app.tab = 'curve';
+  render();
+});
+
+$('btnRefresh').addEventListener('click', async function () {
+  const b = this;
+  if (b.classList.contains('busy')) return;
+  b.classList.add('busy');
+  try {
+    await chrome.runtime.sendMessage({ type: 'refresh' });
+  } catch {
+    // 后台暂时不可用时也重读缓存
+  }
+  try {
+    await reloadAndRender();
+  } finally {
+    b.classList.remove('busy');
+  }
+});
+
+$('btnOptions').addEventListener('click', () => {
+  chrome.runtime.openOptionsPage();
+});
+
+reloadAndRender();

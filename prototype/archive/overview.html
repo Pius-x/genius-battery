@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>quota-battery · HTML 原型</title>
+<style>
+  :root {
+    --bg: #15161a;
+    --canvas: #1b1c21;
+    --panel: #24262c;
+    --panel-2: #2c2f36;
+    --line: #3a3d46;
+    --text: #e8eaee;
+    --muted: #9aa0ab;
+    --green: #34d399;
+    --orange: #f5a524;
+    --red: #f04d4d;
+    --blue: #5aa9ff;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .board { max-width: 1180px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 26px; }
+  .row { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+  .col { flex: 1 1 340px; min-width: 320px; }
+  .col.wide { flex: 1.4 1 460px; }
+  .cap { font-size: 12px; color: var(--muted); margin: 0 0 10px; letter-spacing: .02em; }
+  .cap b { color: var(--text); font-weight: 600; }
+
+  /* ---------- 工具栏图标 ---------- */
+  .toolbar-mock {
+    display: flex; gap: 18px; align-items: center;
+    background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .tb-item { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .tb-item span { font-size: 11px; color: var(--muted); }
+  .tb-icon {
+    position: relative; width: 32px; height: 32px; display: grid; place-items: center;
+    border-radius: 8px;
+  }
+  .tb-icon:hover { background: #2a2c33; }
+  .badge {
+    position: absolute; right: -2px; bottom: 0;
+    font-size: 9px; line-height: 1; font-weight: 700; color: #fff;
+    background: #5b5e66; border-radius: 4px; padding: 2px 3px; letter-spacing: -.02em;
+  }
+  .badge.g { background: #2c7a5b; } .badge.o { background: #9a6718; } .badge.r { background: #9a2f2f; }
+  .tooltip {
+    background: #111; border: 1px solid #444; color: #eee; font-size: 11px;
+    padding: 5px 8px; border-radius: 6px; white-space: nowrap;
+  }
+
+  /* ---------- 通用卡片 ---------- */
+  .win {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.35);
+  }
+  .win-head {
+    display: flex; align-items: center; gap: 8px; padding: 12px 14px;
+    border-bottom: 1px solid var(--line); background: #262931;
+  }
+  .win-head .title { font-weight: 600; font-size: 13px; }
+  .win-head .spacer { flex: 1; }
+  .icon-btn {
+    display: inline-flex; align-items: center; gap: 4px; background: transparent;
+    border: 1px solid var(--line); color: var(--muted); border-radius: 7px;
+    padding: 4px 8px; font-size: 12px; cursor: pointer;
+  }
+  .icon-btn:hover { color: var(--text); border-color: #555a66; }
+  .icon-btn svg { width: 13px; height: 13px; display: block; }
+
+  /* ---------- Popup ---------- */
+  .popup { width: 340px; }
+  .popup-body { padding: 14px; }
+  .key-switch {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+  }
+  .key-switch label { font-size: 12px; color: var(--muted); flex: none; }
+  .key-switch select {
+    flex: 1; background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; font-size: 12px; outline: none;
+  }
+  .quota-card {
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+  }
+  .quota-top { display: flex; align-items: baseline; gap: 8px; }
+  .quota-used { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+  .quota-of { color: var(--muted); font-size: 12px; }
+  .quota-pct { margin-left: auto; font-weight: 700; font-size: 15px; }
+  .bar { position: relative; height: 8px; border-radius: 99px; background: #3a3e47; margin: 10px 0 6px; overflow: hidden; }
+  .bar > i { position: absolute; left: 0; top: 0; bottom: 0; display: block; border-radius: 99px; }
+  .quota-bottom { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+  .quota-bottom b { color: var(--text); font-weight: 600; }
+  .chart-box { margin-top: 12px; background: #1c1e24; border: 1px solid var(--line); border-radius: 10px; padding: 8px 8px 4px; }
+  .chart-box svg { display: block; width: 100%; }
+  .chart-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; padding: 2px 4px 4px; }
+  .err-strip { margin-top: 10px; background: rgba(240,77,77,.12); border: 1px solid rgba(240,77,77,.4);
+    color: #ffb4b4; font-size: 11px; border-radius: 8px; padding: 6px 9px; }
+  .popup-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 14px; border-top: 1px solid var(--line); background: #262931;
+  }
+  .popup-foot .link { color: var(--muted); font-size: 12px; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
+  .popup-foot .link:hover { color: var(--text); }
+  .popup-foot .time { font-size: 11px; color: var(--muted); }
+
+  /* ---------- Options ---------- */
+  .opt { width: 100%; }
+  .opt-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .field-row { display: flex; align-items: center; gap: 10px; }
+  .field-row .lbl { font-size: 12px; color: var(--muted); min-width: 64px; }
+  select, input[type=text], input[type=password] {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; font-size: 12px; outline: none; font-family: inherit;
+  }
+  input[type=text], input[type=password] { flex: 1; min-width: 0; }
+  .group {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+    padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .group-head { display: flex; align-items: center; gap: 8px; }
+  .group-head .name { font-weight: 600; }
+  .group-head .del { margin-left: auto; color: var(--muted); font-size: 12px; cursor: pointer; }
+  .group-head .del:hover { color: var(--red); }
+  .key-list { display: flex; flex-direction: column; gap: 6px; }
+  .key-row {
+    display: flex; align-items: center; gap: 8px; padding: 7px 8px;
+    background: #22242a; border: 1px solid transparent; border-radius: 8px;
+  }
+  .key-row.primary { border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.07); }
+  .key-row .kname { font-size: 12px; min-width: 64px; }
+  .key-row .ksecret { flex: 1; font-family: Consolas, monospace; font-size: 11px; color: var(--muted); }
+  .key-row label.chk { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .key-row .kdel { color: var(--muted); cursor: pointer; font-size: 12px; }
+  .key-row .kdel:hover { color: var(--red); }
+  .add-btn {
+    align-self: flex-start; background: transparent; border: 1px dashed #555a66; color: var(--muted);
+    border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+  }
+  .add-btn:hover { color: var(--text); border-color: #7a7f8a; }
+  .hint { color: var(--muted); font-size: 11px; }
+  .ghost { background: transparent; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  .primary-btn { background: var(--blue); border: 0; color: #0b1220; font-weight: 600; border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+  .opt-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); background: #262931; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>quota-battery · HTML 原型</h1>
+  <div class="sub">Chrome MV3 扩展原型：工具栏电池图标（总体显示）+ 点击弹窗（按 key 下拉切换）+ 设置页（分组 / 多 key / 图标展示勾选 / 采样周期）</div>
+
+  <div class="row">
+
+    <!-- ================= 工具栏图标 ================= -->
+    <div class="col">
+      <p class="cap"><b>① 工具栏图标</b> · 勾选的「图标展示」密钥；badge 显示剩余百分比</p>
+      <div class="toolbar-mock">
+        <div class="tb-item">
+          <div class="tb-icon" title="Packy 主账号 · 令牌 A · 剩余 ¥315.6 / ¥501.0（63%）">
+            <svg width="22" height="14" viewBox="0 0 22 14">
+              <rect x="0.75" y="0.75" width="17.5" height="12.5" rx="3" fill="none" stroke="#8b909a" stroke-width="1.5"/>
+              <rect x="19.2" y="4.2" width="2.3" height="5.6" rx="1.2" fill="#8b909a"/>
+              <rect x="2.4" y="2.4" width="10.9" height="9.2" rx="1.6" fill="#34d399"/>
+            </svg>
+            <span class="badge g">63%</span>
+          </div>
+          <span>63% 绿</span>
+        </div>
+        <div class="tb-item">
+          <div class="tb-icon" title="Packy 主账号 · 令牌 B · 剩余 ¥165.6 / ¥501.0（33%）">
+            <svg width="22" height="14" viewBox="0 0 22 14">
+              <rect x="0.75" y="0.75" width="17.5" height="12.5" rx="3" fill="none" stroke="#8b909a" stroke-width="1.5"/>
+              <rect x="19.2" y="4.2" width="2.3" height="5.6" rx="1.2" fill="#8b909a"/>
+              <rect x="2.4" y="2.4" width="5.7" height="9.2" rx="1.6" fill="#f5a524"/>
+            </svg>
+            <span class="badge o">33%</span>
+          </div>
+          <span>33% 橙</span>
+        </div>
+        <div class="tb-item">
+          <div class="tb-icon" title="Packy 主账号 · 令牌 C · 剩余 ¥52.0 / ¥501.0（10%）">
+            <svg width="22" height="14" viewBox="0 0 22 14">
+              <rect x="0.75" y="0.75" width="17.5" height="12.5" rx="3" fill="none" stroke="#8b909a" stroke-width="1.5"/>
+              <rect x="19.2" y="4.2" width="2.3" height="5.6" rx="1.2" fill="#8b909a"/>
+              <rect x="2.4" y="2.4" width="1.9" height="9.2" rx="1" fill="#f04d4d"/>
+            </svg>
+            <span class="badge r">10%</span>
+          </div>
+          <span>10% 红</span>
+        </div>
+        <div class="tb-item">
+          <div class="tb-icon" title="Packy 主账号 · 令牌 A · 剩余 ¥315.6 / ¥501.0（63%）">
+            <svg width="22" height="14" viewBox="0 0 22 14">
+              <rect x="0.75" y="0.75" width="17.5" height="12.5" rx="3" fill="none" stroke="#8b909a" stroke-width="1.5"/>
+              <rect x="19.2" y="4.2" width="2.3" height="5.6" rx="1.2" fill="#8b909a"/>
+              <rect x="2.4" y="2.4" width="10.9" height="9.2" rx="1.6" fill="#34d399"/>
+            </svg>
+            <span class="badge r">!</span>
+          </div>
+          <span>有 key 失效</span>
+        </div>
+      </div>
+      <div style="margin-top:10px" class="tooltip">hover：Packy 主账号 · 令牌 A · 剩余 ¥315.6 / ¥501.0（63%）</div>
+      <p class="hint" style="margin-top:12px">
+        填充比例 = (总额度 − 已用) / 总额度；≥50% 绿、20–50% 橙、&lt;20% 红；badge = 同一比例取整百分比。
+        任意 key 采样失败时 badge 右下角叠加红色「!」，不遮住百分比。
+      </p>
+    </div>
+
+    <!-- ================= Popup ================= -->
+    <div class="col">
+      <p class="cap"><b>② Popup 小窗</b> · 只显示当前选中的 key，多 key 用下拉切换</p>
+      <div class="win popup">
+        <div class="win-head">
+          <span class="title">🔋 额度电量</span>
+          <span class="spacer"></span>
+          <button class="icon-btn" title="立即采样">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            刷新
+          </button>
+        </div>
+        <div class="popup-body">
+          <div class="key-switch">
+            <label for="keySel">密钥</label>
+            <select id="keySel"></select>
+          </div>
+          <div class="quota-card">
+            <div class="quota-top">
+              <span class="quota-used" id="qRemain">¥315.6</span>
+              <span class="quota-of" id="qOf">剩余 / 501 元</span>
+              <span class="quota-pct" id="qPct" style="color:var(--green)">63%</span>
+            </div>
+            <div class="bar"><i id="qBar" style="width:63%;background:var(--green)"></i></div>
+            <div class="quota-bottom">
+              <span>已用 <b id="qUsed">185.4</b> 元</span>
+              <span>今日 <b id="qToday">+12.3</b> 元</span>
+            </div>
+          </div>
+          <div class="chart-box">
+            <div class="chart-meta"><span>今日累计消耗</span><span id="qRange">00:00 – 11:30</span></div>
+            <svg id="qChart" viewBox="0 0 300 110" preserveAspectRatio="none"></svg>
+          </div>
+          <div class="err-strip" id="qErr" style="display:none">该密钥采样失败：HTTP 401 令牌额度已用尽</div>
+        </div>
+        <div class="popup-foot">
+          <span class="link">⚙ 设置</span>
+          <span class="time" id="qTime">更新于 11:30 · 每 10 分钟</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= Options ================= -->
+    <div class="col wide">
+      <p class="cap"><b>③ 设置页</b> · 分组（同 baseUrl）+ 每 key 一个「图标展示」勾选（单选）+ 全局采样周期</p>
+      <div class="win opt">
+        <div class="win-head">
+          <span class="title">🔋 额度电量 · 设置</span>
+        </div>
+        <div class="opt-body">
+          <div class="field-row">
+            <span class="lbl">采样周期</span>
+            <select>
+              <option>每 5 分钟</option>
+              <option selected>每 10 分钟（默认）</option>
+              <option>每 20 分钟</option>
+              <option>每 30 分钟</option>
+              <option>每 1 小时</option>
+              <option>每 2 小时</option>
+            </select>
+            <span class="hint">浏览器打开时生效；启动后若已超过周期会立刻补采一次</span>
+          </div>
+
+          <div class="group">
+            <div class="group-head">
+              <span class="name">Packy 主账号</span>
+              <span class="hint">packy · https://www.packyapi.net</span>
+              <span class="del">删除分组</span>
+            </div>
+            <div class="field-row">
+              <span class="lbl">Base URL</span>
+              <input type="text" value="https://www.packyapi.net">
+              <select title="适配器"><option selected>packy</option><option>custom</option></select>
+            </div>
+            <div class="key-list">
+              <div class="key-row primary">
+                <span class="kname">令牌 A</span>
+                <span class="ksecret">sk-65kN••••••••••V8ve</span>
+                <label class="chk"><input type="radio" name="iconKey" checked> 图标展示</label>
+                <span class="kdel">删除</span>
+              </div>
+              <div class="key-row">
+                <span class="kname">令牌 B</span>
+                <span class="ksecret">sk-12ab••••••••••9xYz</span>
+                <label class="chk"><input type="radio" name="iconKey"> 图标展示</label>
+                <span class="kdel">删除</span>
+              </div>
+            </div>
+            <button class="add-btn">+ 添加密钥</button>
+          </div>
+
+          <div class="group">
+            <div class="group-head">
+              <span class="name">其他站点</span>
+              <span class="hint">packy · https://api.example.com</span>
+              <span class="del">删除分组</span>
+            </div>
+            <div class="field-row">
+              <span class="lbl">Base URL</span>
+              <input type="text" value="https://api.example.com">
+              <select title="适配器"><option selected>packy</option><option>custom</option></select>
+            </div>
+            <div class="key-list">
+              <div class="key-row">
+                <span class="kname">备用</span>
+                <span class="ksecret">sk-9f3d••••••••••Q2pL</span>
+                <label class="chk"><input type="radio" name="iconKey"> 图标展示</label>
+                <span class="kdel">删除</span>
+              </div>
+            </div>
+            <button class="add-btn">+ 添加密钥</button>
+          </div>
+
+          <button class="add-btn" style="align-self:flex-start">+ 添加分组</button>
+          <span class="hint">密钥只保存在本机 chrome.storage，只用于请求所属分组的 Base URL；页面仅显示掩码。「图标展示」全局限选一个密钥（单选）。</span>
+        </div>
+        <div class="opt-foot">
+          <button class="ghost">取消</button>
+          <button class="primary-btn">保存</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  // ---------- 原型数据 ----------
+  const KEYS = [
+    { id: 'k1', label: '令牌 A', group: 'Packy 主账号', used: 185.4, total: 501, today: 12.3,
+      series: [[0,0],[1,1.2],[2,2.1],[3,2.6],[4,3.0],[5,3.4],[6,3.9],[7,4.8],[8,6.0],[9,8.2],[10,10.1],[11,11.5],[11.5,12.3]],
+      at: '11:30', err: null },
+    { id: 'k2', label: '令牌 B', group: 'Packy 主账号', used: 0.567, total: 501, today: 0.567,
+      series: [[0,0],[1,0.01],[2,0.02],[3,0.03],[4,0.05],[5,0.07],[6,0.09],[7,0.12],[8,0.18],[9,0.27],[10,0.4],[11,0.52],[11.5,0.567]],
+      at: '11:30', err: null },
+    { id: 'k3', label: '备用', group: '其他站点', used: 80, total: 100, today: 4.2,
+      series: [[0,0],[2,0.6],[4,1.4],[6,2.2],[8,2.9],[10,3.6],[11.5,4.2]],
+      at: '11:30', err: null },
+    { id: 'k4', label: '旧令牌', group: 'Packy 主账号', used: 501, total: 501, today: 0,
+      series: [[0,0],[11.5,0]], at: '11:30', err: 'HTTP 401 该令牌额度已用尽' }
+  ];
+  const DEFAULT_KEY = 'k1';
+
+  const $ = (s) => document.querySelector(s);
+  const sel = $('#keySel');
+
+  function colorFor(pct) { return pct >= 50 ? 'var(--green)' : pct >= 20 ? 'var(--orange)' : 'var(--red)'; }
+  function fmt(n) { return n >= 100 ? n.toFixed(1) : (n >= 1 ? n.toFixed(2) : n.toFixed(3)); }
+
+  function fillSelect() {
+    sel.innerHTML = '';
+    KEYS.forEach(k => {
+      const o = document.createElement('option');
+      o.value = k.id;
+      o.textContent = `${k.group} / ${k.label}`;
+      sel.appendChild(o);
+    });
+    sel.value = DEFAULT_KEY;
+  }
+
+  function drawChart(series, color) {
+    const svg = $('#qChart');
+    const W = 300, H = 110, L = 8, R = 8, T = 10, B = 20;
+    const maxY = Math.max(1, ...series.map(p => p[1])) * 1.25;
+    const x = h => L + (h / 24) * (W - L - R);
+    const y = v => T + (1 - v / maxY) * (H - T - B);
+    const pts = series.map(([h, v]) => [x(h), y(v)]);
+    const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+    const area = line + ` L${x(series[series.length-1][0]).toFixed(1)} ${H-B} L${x(series[0][0]).toFixed(1)} ${H-B} Z`;
+    const ticks = [0,6,12,18,24].map(h => `<text x="${x(h)}" y="${H-6}" fill="#7d8490" font-size="9" text-anchor="middle">${h}点</text>`).join('');
+    const grid = `<line x1="${L}" y1="${H-B}" x2="${W-R}" y2="${H-B}" stroke="#3a3d46" stroke-width="1"/>`;
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${color}" stop-opacity=".35"/>
+          <stop offset="100%" stop-color="${color}" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      ${grid}
+      <path d="${area}" fill="url(#g)"/>
+      <path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${pts[pts.length-1][0]}" cy="${pts[pts.length-1][1]}" r="3" fill="${color}"/>
+      ${ticks}`;
+  }
+
+  function render() {
+    const k = KEYS.find(x => x.id === sel.value) || KEYS[0];
+    const remain = Math.max(0, k.total - k.used);
+    const pct = k.total ? Math.round(remain / k.total * 100) : 0;
+    const color = colorFor(pct);
+    $('#qRemain').textContent = '¥' + fmt(remain);
+    $('#qRemain').style.color = color;
+    $('#qOf').textContent = `剩余 / ${k.total} 元`;
+    $('#qPct').textContent = pct + '%';
+    $('#qPct').style.color = color;
+    $('#qBar').style.width = pct + '%';
+    $('#qBar').style.background = color;
+    $('#qUsed').textContent = fmt(k.used);
+    $('#qToday').textContent = '+' + fmt(k.today);
+    $('#qRange').textContent = '00:00 – ' + k.at;
+    $('#qTime').textContent = `更新于 ${k.at} · 每 10 分钟`;
+    $('#qErr').style.display = k.err ? 'block' : 'none';
+    $('#qErr').textContent = k.err ? `该密钥采样失败：${k.err}` : '';
+    drawChart(k.series, k.err ? '#7d8490' : color);
+  }
+
+  fillSelect();
+  sel.addEventListener('change', render);
+  render();
+</script>
+</body>
+</html>

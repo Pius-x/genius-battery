@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>天才电量</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<div class="app">
+  <div class="win-head">
+    <span class="title">🔋 天才电量</span>
+    <span class="spacer"></span>
+    <button class="icon-btn" id="btnRefresh" title="立即采样">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      刷新
+    </button>
+  </div>
+  <div class="sel-row">
+    <label for="keySel">密钥</label>
+    <select id="keySel"></select>
+  </div>
+  <div class="body">
+    <div class="hero">
+      <div class="ring">
+        <svg viewBox="0 0 68 68">
+          <circle cx="34" cy="34" r="28" fill="none" stroke="#3a3e47" stroke-width="7"/>
+          <circle id="ringArc" cx="34" cy="34" r="28" fill="none" stroke="#34d399" stroke-width="7"
+                  stroke-linecap="round" stroke-dasharray="175.9" stroke-dashoffset="175.9"/>
+        </svg>
+        <div class="center"><span class="pct" id="ringPct">—</span><span class="lab">剩余</span></div>
+      </div>
+      <div class="stats">
+        <div class="stat main"><span class="k">剩余</span><span class="v" id="stRemain">—</span></div>
+        <div class="stat"><span class="k">已用</span><span class="v" id="stUsed">—</span></div>
+        <div class="stat"><span class="k">今日消耗</span><span class="v" id="stToday">—</span></div>
+      </div>
+    </div>
+
+    <div class="err-strip" id="errStrip" style="display:none"></div>
+
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-tab="curve">当日曲线</button>
+      <button class="tab" data-tab="stats">每日统计</button>
+    </div>
+
+    <!-- 当日曲线（可回看近 30 天） -->
+    <div id="paneCurve">
+      <div class="date-nav">
+        <button class="arrow" id="dayPrev" title="前一天">‹</button>
+        <div class="day-cur" id="dayCur"></div>
+        <button class="arrow" id="dayNext" title="后一天">›</button>
+        <button class="today-btn" id="btnToday">回到今天</button>
+      </div>
+      <div class="chart" id="chartBox">
+        <svg id="chartSvg" viewBox="0 0 300 140"></svg>
+        <div class="tip" id="chartTip"></div>
+      </div>
+    </div>
+
+    <!-- 每日统计 -->
+    <div id="paneStats" style="display:none">
+      <div class="range-row" id="rangeRow">
+        <button class="range-btn active" data-r="7">近 7 天</button>
+        <button class="range-btn" data-r="14">近 14 天</button>
+        <button class="range-btn" data-r="30">近 30 天</button>
+      </div>
+      <div class="bar-wrap" id="barBox">
+        <svg id="barSvg" viewBox="0 0 300 140"></svg>
+        <div class="tip" id="barTip"></div>
+      </div>
+      <div class="stats-empty" id="statsEmpty" style="display:none"></div>
+    </div>
+  </div>
+  <div class="win-foot">
+    <span class="link" id="btnOptions">⚙ 设置</span>
+    <span id="footTime">尚未采样</span>
+  </div>
+</div>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>天才电量 · 设置</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<div class="page">
+  <h1>天才电量 · 设置</h1>
+  <div class="sub">采样周期 / 分组（Base URL + 适配器）/ 多密钥 / 图标展示单选</div>
+
+  <div class="win">
+    <div class="win-head"><span class="title">🔋 天才电量 · 设置</span></div>
+    <div class="win-body">
+      <div class="notice" id="notice" style="display:none"></div>
+
+      <div class="field-row">
+        <span class="lbl">采样周期</span>
+        <select id="intervalSel">
+          <option value="5">每 5 分钟</option>
+          <option value="10">每 10 分钟（默认）</option>
+          <option value="20">每 20 分钟</option>
+          <option value="30">每 30 分钟</option>
+          <option value="60">每 1 小时</option>
+          <option value="120">每 2 小时</option>
+        </select>
+        <span class="hint">浏览器运行期间生效；启动时若已超过周期会立刻补采一次</span>
+      </div>
+
+      <div id="groups"></div>
+
+      <div class="field-row add-group-row">
+        <button class="add-btn" id="addGroup" type="button">+ 添加分组</button>
+        <span class="hint">密钥只保存在本机 chrome.storage，只用于请求所属分组的 Base URL；列表仅显示掩码。「图标展示」全局仅可选一个密钥，决定工具栏电池图标与 badge。</span>
+      </div>
+    </div>
+    <div class="win-foot">
+      <button class="ghost" id="btnCancel" type="button">取消</button>
+      <button class="primary-btn" id="btnSave" type="button">保存</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="options.js"></script>
+</body>
+</html>

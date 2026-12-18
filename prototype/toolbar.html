@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>天才电量 · 工具栏图标定稿原型</title>
+<style>
+  :root {
+    --bg: #15161a; --canvas: #1b1c21; --panel: #24262c; --panel-2: #2c2f36;
+    --line: #3a3d46; --text: #e8eaee; --muted: #9aa0ab;
+    --green: #34d399; --orange: #f5a524; --red: #f04d4d; --blue: #5aa9ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .board { max-width: 780px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+
+  .bar { display: flex; gap: 26px; align-items: flex-start; flex-wrap: wrap;
+    background: var(--canvas); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+  .item { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 132px; }
+  .tb-icon { position: relative; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; }
+  .tb-icon:hover { background: #2a2c33; }
+  .badge { position: absolute; right: -4px; bottom: -1px; font-size: 9px; line-height: 1; font-weight: 700;
+    color: #fff; background: #5b5e66; border-radius: 4px; padding: 2px 3px; letter-spacing: -.02em; }
+  .badge.g { background: #2c7a5b; } .badge.o { background: #9a6718; } .badge.r { background: #9a2f2f; }
+  .item .cap { font-size: 11px; color: var(--muted); text-align: center; }
+  .tooltip { margin-top: 16px; background: #111; border: 1px solid #444; color: #eee; font-size: 11px;
+    padding: 6px 9px; border-radius: 6px; display: inline-block; }
+  .note { margin-top: 16px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .note b { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>天才电量 · 工具栏图标</h1>
+  <div class="sub">定稿原型 · 图标跟随「图标展示」勾选的密钥；电池填充 = 剩余 / 总额；badge = 剩余百分比</div>
+
+  <div class="bar">
+    <div class="item">
+      <div class="tb-icon" title="天才电量 · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）">
+        <svg width="24" height="15" viewBox="0 0 24 15">
+          <rect x="0.75" y="0.75" width="19" height="13.5" rx="3" fill="none" stroke="#8b909a" stroke-width="1.5"/>
+          <rect x="20.6" y="4.5" width="2.4" height="6" rx="1.2" fill="#8b909a"/>
+          <rect x="2.5" y="2.5" width="11.8" height="10" rx="1.7" fill="#34d399"/>
+        </svg>
+        <span class="badge g">63%</span>
+      </div>
+      <span class="cap">≥50% · 绿</span>
+    </div>
+    <div class="item">
+      <div class="tb-icon" title="天才电量 · Packy 主账号/令牌 B · 剩余 ¥165.6 / ¥501.0（33%）">
+        <svg width="24" height="15" viewBox="0 0 24 15">
+          <rect x="0.75" y="0.75" width="19" height="13.5" rx="3" fill="none" stroke="#8b909a" stroke-width="1.5"/>
+          <rect x="20.6" y="4.5" width="2.4" height="6" rx="1.2" fill="#8b909a"/>
+          <rect x="2.5" y="2.5" width="6.2" height="10" rx="1.7" fill="#f5a524"/>
+        </svg>
+        <span class="badge o">33%</span>
+      </div>
+      <span class="cap">20–50% · 橙</span>
+    </div>
+    <div class="item">
+      <div class="tb-icon" title="天才电量 · Packy 主账号/令牌 C · 剩余 ¥50.1 / ¥501.0（10%）">
+        <svg width="24" height="15" viewBox="0 0 24 15">
+          <rect x="0.75" y="0.75" width="19" height="13.5" rx="3" fill="none" stroke="#8b909a" stroke-width="1.5"/>
+          <rect x="20.6" y="4.5" width="2.4" height="6" rx="1.2" fill="#8b909a"/>
+          <rect x="2.5" y="2.5" width="2" height="10" rx="1" fill="#f04d4d"/>
+        </svg>
+        <span class="badge r">10%</span>
+      </div>
+      <span class="cap">&lt;20% · 红</span>
+    </div>
+    <div class="item">
+      <div class="tb-icon" title="天才电量 · 1 个密钥采样失败">
+        <svg width="24" height="15" viewBox="0 0 24 15">
+          <rect x="0.75" y="0.75" width="19" height="13.5" rx="3" fill="none" stroke="#8b909a" stroke-width="1.5"/>
+          <rect x="20.6" y="4.5" width="2.4" height="6" rx="1.2" fill="#8b909a"/>
+          <rect x="2.5" y="2.5" width="11.8" height="10" rx="1.7" fill="#8b909a"/>
+        </svg>
+        <span class="badge r">!</span>
+      </div>
+      <span class="cap">有密钥采样失败</span>
+    </div>
+    <div class="item">
+      <div class="tb-icon" title="天才电量">
+        <svg width="24" height="15" viewBox="0 0 24 15">
+          <rect x="0.75" y="0.75" width="19" height="13.5" rx="3" fill="none" stroke="#8b909a" stroke-width="1.5"/>
+          <rect x="20.6" y="4.5" width="2.4" height="6" rx="1.2" fill="#8b909a"/>
+        </svg>
+      </div>
+      <span class="cap">未配置 / 无数据</span>
+    </div>
+  </div>
+
+  <div class="tooltip">hover 文本示例：天才电量 · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）</div>
+
+  <div class="note">
+    <b>规则</b><br>
+    · 填充比例 = (总额度 − 已用) / 总额度，限制在 0–100%；<br>
+    · 颜色阈值：≥50% 绿 (#34d399)、20–50% 橙 (#f5a524)、&lt;20% 红 (#f04d4d)；<br>
+    · badge 文本 = 四舍五入后的剩余百分比（如 63%）；badge 背景色跟随档位（#2c7a5b / #9a6718 / #9a2f2f），文字白色；<br>
+    · 任一分组任一密钥最近一次采样失败：badge 文本改为「!」+ 红底，图标保留上次成功状态；title 追加「⚠ N 个密钥采样失败」；<br>
+    · 「图标展示」密钥由设置页单选决定（全局唯一）；未选择或无数据时显示灰色空电池、无 badge。
+  </div>
+</div>
+</body>
+</html>

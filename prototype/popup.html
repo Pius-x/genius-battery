@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>天才电量 · Popup 定稿原型</title>
+<style>
+  :root {
+    --bg: #15161a; --canvas: #1b1c21; --panel: #24262c; --panel-2: #2c2f36;
+    --line: #3a3d46; --text: #e8eaee; --muted: #9aa0ab;
+    --green: #34d399; --orange: #f5a524; --red: #f04d4d; --blue: #5aa9ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .stage { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 16px 44px; }
+  .cap { color: var(--muted); font-size: 12px; }
+
+  /* ===== popup 本体（宽度 340px，对应 chrome.action.default_popup） ===== */
+  .win { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.35); width: 340px; }
+  .win-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+    border-bottom: 1px solid var(--line); background: #262931; }
+  .win-head .title { font-weight: 600; font-size: 13px; }
+  .win-head .spacer { flex: 1; }
+  .icon-btn { display: inline-flex; align-items: center; gap: 4px; background: transparent;
+    border: 1px solid var(--line); color: var(--muted); border-radius: 7px;
+    padding: 3px 7px; font-size: 11px; cursor: pointer; }
+  .icon-btn:hover { color: var(--text); border-color: #555a66; }
+  .icon-btn svg { width: 12px; height: 12px; display: block; }
+  .icon-btn.busy svg { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .sel-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
+  .sel-row label { font-size: 11px; color: var(--muted); flex: none; }
+  .sel-row select { flex: 1; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 12px; outline: none; }
+
+  .body { padding: 10px 12px 12px; }
+  .hero { display: flex; align-items: center; gap: 12px; }
+  .ring { position: relative; width: 68px; height: 68px; flex: none; }
+  .ring svg { display: block; width: 68px; height: 68px; transform: rotate(-90deg); }
+  .ring .center { position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; }
+  .ring .pct { font-size: 16px; font-weight: 700; line-height: 1.1; }
+  .ring .lab { font-size: 9px; color: var(--muted); }
+  .stats { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+  .stat { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; }
+  .stat .k { color: var(--muted); }
+  .stat .v { font-weight: 600; }
+  .stat.main .v { font-size: 16px; }
+  .stat .v small { font-weight: 400; color: var(--muted); font-size: 11px; }
+
+  .chart { position: relative; margin-top: 10px; background: #1c1e24; border: 1px solid var(--line);
+    border-radius: 10px; padding: 7px 7px 3px; }
+  .chart svg { display: block; width: 100%; }
+  .chart-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px;
+    padding: 2px 3px 0; }
+  .chart-empty { height: 96px; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 11px; }
+  .tip { position: absolute; display: none; pointer-events: none; z-index: 5;
+    background: #101114; border: 1px solid #4a4e58; color: #e8eaee; font-size: 10px;
+    line-height: 1.4; padding: 3px 6px; border-radius: 5px; white-space: nowrap;
+    box-shadow: 0 4px 10px rgba(0,0,0,.4); }
+  .tip b { color: var(--green); font-weight: 600; }
+
+  .err-strip { margin-top: 9px; background: rgba(240,77,77,.12); border: 1px solid rgba(240,77,77,.4);
+    color: #ffb4b4; font-size: 11px; border-radius: 7px; padding: 5px 8px; word-break: break-all; }
+
+  .win-foot { display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; border-top: 1px solid var(--line); background: #262931;
+    font-size: 11px; color: var(--muted); }
+  .win-foot .link { cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+  .win-foot .link:hover { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="win">
+    <div class="win-head">
+      <span class="title">🔋 天才电量</span>
+      <span class="spacer"></span>
+      <button class="icon-btn" id="btnRefresh" title="立即采样">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        刷新
+      </button>
+    </div>
+    <div class="sel-row">
+      <label for="keySel">密钥</label>
+      <select id="keySel"></select>
+    </div>
+    <div class="body">
+      <div class="hero">
+        <div class="ring">
+          <svg viewBox="0 0 68 68">
+            <circle cx="34" cy="34" r="28" fill="none" stroke="#3a3e47" stroke-width="7"/>
+            <circle id="ringArc" cx="34" cy="34" r="28" fill="none" stroke="#34d399" stroke-width="7"
+                    stroke-linecap="round" stroke-dasharray="175.9" stroke-dashoffset="65.1"/>
+          </svg>
+          <div class="center"><span class="pct" id="ringPct">63%</span><span class="lab">剩余</span></div>
+        </div>
+        <div class="stats">
+          <div class="stat main"><span class="k">剩余</span><span class="v" id="stRemain">¥315.6 <small>/ 501 元</small></span></div>
+          <div class="stat"><span class="k">已用</span><span class="v" id="stUsed">¥185.4</span></div>
+          <div class="stat"><span class="k">今日消耗</span><span class="v" id="stToday">+¥12.30</span></div>
+        </div>
+      </div>
+      <div class="chart-meta"><span>今日累计消耗</span><span id="chRange">00:00 – 11:30</span></div>
+      <div class="chart" id="chartBox">
+        <svg id="chartSvg" viewBox="0 0 300 110"></svg>
+        <div class="tip" id="chartTip"></div>
+      </div>
+      <div class="err-strip" id="errStrip" style="display:none"></div>
+    </div>
+    <div class="win-foot">
+      <span class="link" id="btnOptions">⚙ 设置</span>
+      <span id="footTime">更新于 11:30 · 每 10 分钟</span>
+    </div>
+  </div>
+  <div class="cap">定稿原型 · 环形仪表（68px）+ 今日累计折线（Y 轴刻度 + 鼠标悬停）· 下拉可切换 3 个示例密钥</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // 示例数据：模拟 chrome.storage 里的 latest / history
+  var KEYS = [
+    { id: 'k1', name: '令牌 A', group: 'Packy 主账号',
+      ok: true, used: 185.4, total: 501, today: 12.3, at: '11:30',
+      series: [[0,0],[1,1.2],[2,2.1],[3,2.6],[4,3.0],[5,3.4],[6,3.9],[7,4.8],[8,6.0],[9,8.2],[10,10.1],[11,11.5],[11.5,12.3]],
+      err: null },
+    { id: 'k2', name: '令牌 B', group: 'Packy 主账号',
+      ok: true, used: 450.9, total: 501, today: 3.2, at: '11:30',
+      series: [[0,0],[1,0.3],[2,0.6],[3,0.9],[4,1.2],[5,1.5],[6,1.8],[7,2.0],[8,2.2],[9,2.5],[10,2.8],[11,3.0],[11.5,3.2]],
+      err: null },
+    { id: 'k3', name: '旧令牌', group: 'Packy 主账号',
+      ok: false, used: null, total: null, today: null, at: '10:20',
+      series: [], err: 'HTTP 401 [sk-65kN**********V8ve] 该令牌额度已用尽' }
+  ];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var sel = $('keySel');
+
+  function pctOf(k) { return k.ok && k.total > 0 ? Math.max(0, Math.min(100, Math.round((k.total - k.used) / k.total * 100))) : 0; }
+  function colorOf(pct) { return pct >= 50 ? 'var(--green)' : pct >= 20 ? 'var(--orange)' : 'var(--red)'; }
+  function fmtMoney(n) { return n >= 100 ? n.toFixed(1) : n >= 1 ? n.toFixed(2) : n.toFixed(3); }
+  function hm(h) {
+    var hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+    if (mm === 60) { hh += 1; mm = 0; }
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+  function niceStep(maxV) {
+    var raw = (maxV || 1) / 4, p = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+    var n = raw / p;
+    var step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return step * p;
+  }
+  function fmtTick(v) { return (Math.round(v * 100) / 100).toString(); }
+
+  // ---------- 填充下拉 ----------
+  KEYS.forEach(function (k) {
+    var o = document.createElement('option');
+    o.value = k.id;
+    o.textContent = k.group + ' / ' + k.name;
+    sel.appendChild(o);
+  });
+
+  // ---------- 曲线渲染（含 Y 轴刻度、hover 十字线 + 浮层） ----------
+  function drawChart(k) {
+    var svg = $('chartSvg'), tip = $('chartTip'), box = $('chartBox');
+    var W = 300, H = 110, L = 32, R = 8, T = 10, B = 22;
+    var plotW = W - L - R, plotH = H - T - B;
+
+    if (!k.ok || !k.series || !k.series.length) {
+      svg.style.display = 'none';
+      tip.style.display = 'none';
+      var empty = box.querySelector('.chart-empty');
+      if (!empty) { empty = document.createElement('div'); empty.className = 'chart-empty'; box.appendChild(empty); }
+      empty.textContent = k.ok ? '今日暂无采样' : '采样失败，暂无曲线';
+      return;
+    }
+    svg.style.display = 'block';
+    var emptyEl = box.querySelector('.chart-empty');
+    if (emptyEl) emptyEl.remove();
+
+    var DATA = k.series;
+    var maxV = Math.max.apply(null, DATA.map(function (d) { return d[1]; }));
+    var step = niceStep(maxV);
+    var ymax = Math.ceil(maxV / step) * step;
+    if (ymax <= 0) ymax = step;
+    var x = function (h) { return L + h / 24 * plotW; };
+    var y = function (v) { return T + (1 - v / ymax) * plotH; };
+
+    var s = '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="' + varColor(k) + '" stop-opacity=".35"/>' +
+            '<stop offset="100%" stop-color="' + varColor(k) + '" stop-opacity="0"/></linearGradient></defs>';
+
+    // Y 轴网格 + 刻度数字
+    for (var v = 0; v <= ymax + 1e-9; v += step) {
+      var yy = y(v).toFixed(1);
+      s += '<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy +
+           '" stroke="#3a3d46" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
+           (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
+      s += '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) + '" fill="#7d8490" font-size="8.5" text-anchor="end">' +
+           fmtTick(v) + '</text>';
+    }
+    s += '<text x="' + (L - 5) + '" y="' + (T - 1) + '" fill="#6c737f" font-size="7.5" text-anchor="end">元</text>';
+
+    // X 轴刻度
+    [0, 6, 12, 18, 24].forEach(function (h) {
+      s += '<text x="' + x(h).toFixed(1) + '" y="' + (H - 6) + '" fill="#7d8490" font-size="8.5" text-anchor="middle">' + h + '点</text>';
+    });
+
+    var pts = DATA.map(function (d) { return [x(d[0]), y(d[1])]; });
+    var line = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+    var area = line + ' L' + x(DATA[DATA.length - 1][0]).toFixed(1) + ' ' + y(0) +
+               ' L' + x(DATA[0][0]).toFixed(1) + ' ' + y(0) + ' Z';
+    s += '<path d="' + area + '" fill="url(#g)"/>';
+    s += '<path d="' + line + '" fill="none" stroke="' + varColor(k) + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+    s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="' + varColor(k) + '"/>';
+    s += '<line id="cx" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="#9aa0ab" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>';
+    s += '<circle id="dot" cx="0" cy="0" r="3.2" fill="#fff" stroke="' + varColor(k) + '" stroke-width="2" visibility="hidden"/>';
+    svg.innerHTML = s;
+
+    var cx = $('cx'), dot = $('dot');
+
+    function showAt(idx) {
+      var d = DATA[idx], px = x(d[0]), py = y(d[1]);
+      cx.setAttribute('x1', px); cx.setAttribute('x2', px); cx.setAttribute('visibility', 'visible');
+      dot.setAttribute('cx', px); dot.setAttribute('cy', py); dot.setAttribute('visibility', 'visible');
+      tip.innerHTML = hm(d[0]) + ' · 累计消耗 <b>¥' + d[1].toFixed(2) + '</b>';
+      tip.style.display = 'block';
+      var rect = svg.getBoundingClientRect();
+      var boxRect = box.getBoundingClientRect();
+      var left = rect.left - boxRect.left + (px / W) * rect.width;
+      var top = rect.top - boxRect.top + (py / H) * rect.height;
+      tip.style.left = Math.max(38, Math.min(boxRect.width - 38, left)) + 'px';
+      tip.style.top = Math.max(8, top - 6) + 'px';
+    }
+    function hide() {
+      cx.setAttribute('visibility', 'hidden');
+      dot.setAttribute('visibility', 'hidden');
+      tip.style.display = 'none';
+    }
+    svg.addEventListener('mousemove', function (ev) {
+      var rect = svg.getBoundingClientRect();
+      var sx = (ev.clientX - rect.left) / rect.width * W;
+      var best = 0, bestD = Infinity;
+      DATA.forEach(function (d, i) {
+        var dd = Math.abs(x(d[0]) - sx);
+        if (dd < bestD) { bestD = dd; best = i; }
+      });
+      showAt(best);
+    });
+    svg.addEventListener('mouseleave', hide);
+    if (location.hash === '#tip') showAt(DATA.length - 2);
+  }
+
+  function varColor(k) {
+    var p = pctOf(k);
+    return p >= 50 ? '#34d399' : p >= 20 ? '#f5a524' : '#f04d4d';
+  }
+
+  // ---------- 渲染整个 popup ----------
+  function render() {
+    var k = KEYS.find(function (x) { return x.id === sel.value; }) || KEYS[0];
+    var pct = pctOf(k);
+    var color = colorOf(pct);
+    var remain = k.ok ? Math.max(0, k.total - k.used) : null;
+
+    // 环形
+    $('ringArc').style.stroke = color;
+    $('ringArc').setAttribute('stroke-dashoffset', (175.9 * (1 - (k.ok ? pct : 0) / 100)).toFixed(1));
+    $('ringPct').textContent = k.ok ? pct + '%' : '—';
+    $('ringPct').style.color = color;
+    $('ringPct').style.fontSize = k.ok ? '' : '14px';
+
+    // 统计行
+    if (k.ok) {
+      $('stRemain').innerHTML = '¥' + fmtMoney(remain) + ' <small>/ ' + k.total + ' 元</small>';
+      $('stRemain').style.color = color;
+      $('stUsed').textContent = '¥' + fmtMoney(k.used);
+      $('stToday').textContent = '+¥' + fmtMoney(k.today);
+    } else {
+      $('stRemain').textContent = '—';
+      $('stRemain').style.color = '';
+      $('stUsed').textContent = '—';
+      $('stToday').textContent = '—';
+    }
+
+    // 区间说明
+    var last = k.series.length ? k.series[k.series.length - 1][0] : null;
+    $('chRange').textContent = last == null ? '无数据' : '00:00 – ' + hm(last);
+
+    // 错误条
+    $('errStrip').style.display = k.err ? 'block' : 'none';
+    $('errStrip').textContent = k.err ? '该密钥采样失败：' + k.err : '';
+
+    // 底部
+    $('footTime').textContent = '更新于 ' + k.at + ' · 每 10 分钟';
+
+    drawChart(k);
+  }
+
+  sel.addEventListener('change', render);
+  $('btnRefresh').addEventListener('click', function () {
+    var b = this;
+    b.classList.add('busy');
+    setTimeout(function () { b.classList.remove('busy'); render(); }, 600);
+  });
+  $('btnOptions').addEventListener('click', function () { /* 真实扩展里 chrome.runtime.openOptionsPage() */ });
+
+  render();
+})();
+</script>
+</body>
+</html>

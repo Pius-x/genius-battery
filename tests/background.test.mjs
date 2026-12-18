@@ -1,0 +1,273 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+// ---- chrome / OffscreenCanvas / fetch 最小 mock ----
+const listeners = { installed: [], startup: [], alarm: [], message: [] };
+const storage = {};
+const alarms = new Map();
+const actionCalls = [];
+let fetchCalls = 0;
+let fetchImpl = async () => {
+  throw new Error('fetchImpl not set');
+};
+
+globalThis.chrome = {
+  storage: {
+    local: {
+      async get(keys) {
+        const out = {};
+        for (const k of keys) {
+          if (k in storage) out[k] = structuredClone(storage[k]);
+        }
+        return out;
+      },
+      async set(obj) {
+        for (const [k, v] of Object.entries(obj)) storage[k] = structuredClone(v);
+      },
+    },
+  },
+  alarms: {
+    async get(name) {
+      return alarms.get(name) || null;
+    },
+    async create(name, info) {
+      alarms.set(name, { name, ...info });
+    },
+    onAlarm: { addListener: (fn) => listeners.alarm.push(fn) },
+  },
+  runtime: {
+    onInstalled: { addListener: (fn) => listeners.installed.push(fn) },
+    onStartup: { addListener: (fn) => listeners.startup.push(fn) },
+    onMessage: { addListener: (fn) => listeners.message.push(fn) },
+  },
+  action: {
+    async setIcon(p) {
+      actionCalls.push(['setIcon', p]);
+    },
+    async setTitle(p) {
+      actionCalls.push(['setTitle', p]);
+    },
+    async setBadgeText(p) {
+      actionCalls.push(['setBadgeText', p]);
+    },
+    async setBadgeBackgroundColor(p) {
+      actionCalls.push(['setBadgeBackgroundColor', p]);
+    },
+    async setBadgeTextColor(p) {
+      actionCalls.push(['setBadgeTextColor', p]);
+    },
+  },
+};
+
+globalThis.OffscreenCanvas = class {
+  constructor(w, h) {
+    this.width = w;
+    this.height = h;
+  }
+  getContext() {
+    return {
+      clearRect() {},
+      save() {},
+      translate() {},
+      scale() {},
+      beginPath() {},
+      roundRect() {},
+      stroke() {},
+      fill() {},
+      restore() {},
+      getImageData(x, y, w, h) {
+        return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+      },
+    };
+  }
+};
+
+globalThis.fetch = (...args) => {
+  fetchCalls++;
+  return fetchImpl(...args);
+};
+
+await import('../background.js');
+
+const TOKEN = 500000;
+function okJson(granted, usedYuan) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      code: true,
+      data: {
+        total_granted: granted * TOKEN,
+        total_available: granted * TOKEN - Math.round(usedYuan * TOKEN),
+      },
+    }),
+  };
+}
+
+function lastAction(kind) {
+  const hits = actionCalls.filter((c) => c[0] === kind);
+  return hits.length ? hits[hits.length - 1][1] : null;
+}
+
+function sendMessage(msg) {
+  return new Promise((resolve) => {
+    let responded = false;
+    const ret = listeners.message[0](msg, {}, (resp) => {
+      responded = true;
+      resolve(resp);
+    });
+    assert.equal(ret, true, 'message listener 应返回 true 表示异步响应');
+    assert.equal(responded, false);
+  });
+}
+
+test.beforeEach(() => {
+  actionCalls.length = 0;
+  fetchCalls = 0;
+});
+
+test('onInstalled: 初始化默认 settings、alarm、立即采样并更新图标', async () => {
+  storage.settings = { intervalMin: 10, iconKeyId: 'k1' };
+  storage.groups = [
+    {
+      id: 'g1',
+      name: 'Packy 主账号',
+      baseUrl: 'https://www.packyapi.net',
+      adapter: 'packy',
+      keys: [
+        { id: 'k1', name: '令牌 A', secret: 'sk-aaa' },
+        { id: 'k2', name: '令牌 B', secret: 'sk-bbb' },
+      ],
+    },
+  ];
+  fetchImpl = async (url, opts) => {
+    if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 185.4);
+    return okJson(501, 330.9);
+  };
+
+  await listeners.installed[0]();
+
+  assert.equal(alarms.get('sample').periodInMinutes, 10);
+  assert.equal(storage.latest.k1.ok, true);
+  assert.equal(storage.latest.k1.used, 185.4);
+  assert.equal(storage.latest.k1.total, 501);
+  assert.equal(storage.latest.k1.remain, 315.6);
+  assert.equal(storage.latest.k1.pct, 63);
+  assert.equal(storage.latest.k1.today, 185.4);
+  assert.equal(storage.history.k1[storage.latest.k1.day].length, 1);
+  assert.ok(storage.lastSampleAt > 0);
+
+  assert.deepEqual(lastAction('setBadgeText'), { text: '63%' });
+  assert.deepEqual(lastAction('setBadgeBackgroundColor'), { color: '#2c7a5b' });
+  assert.ok(lastAction('setTitle').title.includes('Packy 主账号/令牌 A'));
+  assert.ok(lastAction('setTitle').title.includes('剩余 ¥315.6 / ¥501.0（63%）'));
+  assert.ok(lastAction('setIcon').imageData[16]);
+  assert.ok(lastAction('setIcon').imageData[32]);
+  assert.ok(lastAction('setIcon').imageData[48]);
+});
+
+test('refresh: 同一密钥增量累加；另一个密钥 401 失败保留旧值并 badge !', async () => {
+  fetchImpl = async (url, opts) => {
+    if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 190);
+    return {
+      ok: false,
+      status: 401,
+      json: async () => ({ error: { message: '[sk-bbb] 该令牌额度已用尽' } }),
+    };
+  };
+
+  const resp = await sendMessage({ type: 'refresh' });
+  assert.equal(resp.ok, true);
+
+  assert.equal(storage.latest.k1.used, 190);
+  assert.equal(storage.latest.k1.today, 190);
+  assert.equal(storage.history.k1[storage.latest.k1.day].length, 2);
+
+  assert.equal(storage.latest.k2.ok, false);
+  assert.equal(storage.latest.k2.err, 'HTTP 401 [sk-bbb] 该令牌额度已用尽');
+  assert.equal(storage.latest.k2.used, 330.9, '失败时保留上次成功字段');
+  assert.equal(storage.latest.k2.today, 330.9);
+
+  assert.deepEqual(lastAction('setBadgeText'), { text: '!' });
+  assert.deepEqual(lastAction('setBadgeBackgroundColor'), { color: '#9a2f2f' });
+  assert.ok(lastAction('setTitle').title.includes('⚠ 1 个密钥采样失败'));
+});
+
+test('refresh: 同一天内额度重置 → today 累加并打 reset 标记', async () => {
+  await new Promise((r) => setTimeout(r, 5)); // 跨过毫秒，避免同一 t 覆盖
+  fetchImpl = async (url, opts) => {
+    if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 2.77);
+    return okJson(501, 330.9);
+  };
+
+  const resp = await sendMessage({ type: 'refresh' });
+  assert.equal(resp.ok, true);
+
+  assert.equal(storage.latest.k1.used, 2.77);
+  assert.equal(storage.latest.k1.today, 192.77);
+  const pts = storage.history.k1[storage.latest.k1.day];
+  assert.equal(pts.length, 3);
+  assert.equal(pts[2].reset, true);
+  assert.equal(pts[2].today, 192.77);
+  assert.deepEqual(lastAction('setBadgeText'), { text: '99%' });
+});
+
+test('settingsUpdated: 采样周期变化时重建 alarm', async () => {
+  storage.settings.intervalMin = 5;
+  fetchImpl = async (url, opts) => {
+    if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 3);
+    return okJson(501, 331);
+  };
+  const resp = await sendMessage({ type: 'settingsUpdated' });
+  assert.equal(resp.ok, true);
+  assert.equal(alarms.get('sample').periodInMinutes, 5);
+});
+
+test('onStartup: 距上次采样未超周期不补采；超周期立即补采', async () => {
+  storage.settings.intervalMin = 10;
+  fetchImpl = async (url, opts) => {
+    if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 4);
+    return okJson(501, 332);
+  };
+
+  storage.lastSampleAt = Date.now();
+  await listeners.startup[0]();
+  assert.equal(fetchCalls, 0, '刚采过不应补采');
+
+  storage.lastSampleAt = Date.now() - 11 * 60000;
+  await listeners.startup[0]();
+  assert.equal(fetchCalls, 2, '超过周期应采 2 个密钥');
+  assert.ok(storage.lastSampleAt > Date.now() - 5000);
+});
+
+test('alarm 触发采样；并发 refresh 共用同一次采样（防重）', async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  fetchImpl = async (url, opts) => {
+    await gate;
+    if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 5);
+    return okJson(501, 333);
+  };
+
+  const p1 = sendMessage({ type: 'refresh' });
+  const p2 = sendMessage({ type: 'refresh' });
+  await new Promise((r) => setTimeout(r, 10));
+  release();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(fetchCalls, 2, '两个并发 refresh 只应触发一轮采样（2 个密钥）');
+
+  fetchCalls = 0;
+  fetchImpl = async (url, opts) => {
+    if (opts.headers.Authorization === 'Bearer sk-aaa') return okJson(501, 6);
+    return okJson(501, 334);
+  };
+  await new Promise((resolve) => {
+    listeners.alarm[0]({ name: 'sample' });
+    setTimeout(resolve, 100);
+  });
+  assert.equal(fetchCalls, 2, 'alarm 应触发采样');
+});

@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>quota-battery · Popup 小窗变体</title>
+<style>
+  :root {
+    --bg: #15161a; --canvas: #1b1c21; --panel: #24262c; --panel-2: #2c2f36;
+    --line: #3a3d46; --text: #e8eaee; --muted: #9aa0ab;
+    --green: #34d399; --orange: #f5a524; --red: #f04d4d; --blue: #5aa9ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .board { padding: 26px 24px 50px; }
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 22px; }
+  .grid { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+  .variant { }
+  .vcap { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .vcap b { color: var(--text); font-weight: 600; }
+
+  .win { background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.35); width: 340px; }
+  .win-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+    border-bottom: 1px solid var(--line); background: #262931; }
+  .win-head .title { font-weight: 600; font-size: 13px; }
+  .win-head .spacer { flex: 1; }
+  .icon-btn { display: inline-flex; align-items: center; gap: 4px; background: transparent;
+    border: 1px solid var(--line); color: var(--muted); border-radius: 7px;
+    padding: 3px 7px; font-size: 11px; cursor: pointer; }
+  .icon-btn svg { width: 12px; height: 12px; display: block; }
+  .icon-btn:hover { color: var(--text); border-color: #555a66; }
+  .win-foot { display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; border-top: 1px solid var(--line); background: #262931;
+    font-size: 11px; color: var(--muted); }
+  .win-foot .link { cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+  .win-foot .link:hover { color: var(--text); }
+  .sel-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
+  .sel-row label { font-size: 11px; color: var(--muted); flex: none; }
+  .sel-row select { flex: 1; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 12px; outline: none; }
+
+  /* ============ V1 电量卡片（当前版微调） ============ */
+  .v1-body { padding: 10px 12px 12px; }
+  .v1-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 13px; }
+  .v1-top { display: flex; align-items: baseline; gap: 8px; }
+  .v1-remain { font-size: 26px; font-weight: 700; letter-spacing: -.02em; color: var(--green); }
+  .v1-of { color: var(--muted); font-size: 12px; }
+  .v1-pct { margin-left: auto; font-weight: 700; font-size: 15px; color: var(--green); }
+  .v1-bar { height: 8px; border-radius: 99px; background: #3a3e47; margin: 10px 0 7px; overflow: hidden; }
+  .v1-bar > i { display: block; height: 100%; width: 63%; background: var(--green); border-radius: 99px; }
+  .v1-bottom { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+  .v1-bottom b { color: var(--text); font-weight: 600; }
+  .v1-chart { margin-top: 10px; background: #1c1e24; border: 1px solid var(--line); border-radius: 10px; padding: 7px 7px 3px; }
+  .v1-chart svg { display: block; width: 100%; }
+
+  /* ============ V2 环形电量 ============ */
+  .v2-body { padding: 10px 12px 12px; }
+  .v2-hero { display: flex; align-items: center; gap: 12px; }
+  .v2-ring { position: relative; width: 68px; height: 68px; flex: none; }
+  .v2-ring svg { display: block; width: 68px; height: 68px; transform: rotate(-90deg); }
+  .v2-ring .center { position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 0; }
+  .v2-ring .pct { font-size: 16px; font-weight: 700; line-height: 1.1; color: var(--green); }
+  .v2-ring .lab { font-size: 9px; color: var(--muted); }
+  .v2-stats { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+  .v2-stat { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; }
+  .v2-stat .k { color: var(--muted); }
+  .v2-stat .v { font-weight: 600; }
+  .v2-stat.main .v { font-size: 16px; color: var(--green); }
+  .v2-stat .v small { font-weight: 400; color: var(--muted); font-size: 11px; }
+  .v2-chart { position: relative; margin-top: 10px; background: #1c1e24; border: 1px solid var(--line); border-radius: 10px; padding: 7px 7px 3px; }
+  .v2-chart svg { display: block; width: 100%; }
+  .v2-tip { position: absolute; display: none; pointer-events: none; z-index: 5;
+    background: #101114; border: 1px solid #4a4e58; color: #e8eaee; font-size: 10px;
+    line-height: 1.4; padding: 3px 6px; border-radius: 5px; white-space: nowrap;
+    box-shadow: 0 4px 10px rgba(0,0,0,.4); }
+  .v2-tip b { color: var(--green); font-weight: 600; }
+
+  /* ============ V3 紧凑极简 ============ */
+  .v3-body { padding: 8px 12px 10px; }
+  .v3-line { display: flex; align-items: baseline; gap: 6px; }
+  .v3-big { font-size: 22px; font-weight: 700; color: var(--green); letter-spacing: -.02em; }
+  .v3-rest { color: var(--muted); font-size: 11px; }
+  .v3-pct { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--green); }
+  .v3-bar { height: 5px; border-radius: 99px; background: #3a3e47; margin: 8px 0 6px; overflow: hidden; }
+  .v3-bar > i { display: block; height: 100%; width: 63%; background: var(--green); border-radius: 99px; }
+  .v3-sub { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+  .v3-spark { margin-top: 8px; background: #1c1e24; border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px 2px; }
+  .v3-spark svg { display: block; width: 100%; }
+
+  /* ============ V4 电池拟物 ============ */
+  .v4-body { padding: 12px; }
+  .v4-batt-wrap { display: flex; justify-content: center; padding: 4px 0 2px; }
+  .v4-batt { position: relative; width: 250px; height: 84px; border: 2.5px solid #8b909a;
+    border-radius: 14px; padding: 5px; }
+  .v4-batt::after { content: ""; position: absolute; right: -9px; top: 50%; transform: translateY(-50%);
+    width: 7px; height: 26px; background: #8b909a; border-radius: 0 4px 4px 0; }
+  .v4-fill { height: 100%; width: 63%; background: linear-gradient(90deg, #2bb98a, #34d399);
+    border-radius: 8px; }
+  .v4-inner { position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; flex-direction: column; }
+  .v4-inner .pct { font-size: 24px; font-weight: 700; color: #fff; line-height: 1.05;
+    text-shadow: 0 1px 3px rgba(0,0,0,.45); }
+  .v4-inner .yuan { font-size: 11px; color: #fff; font-weight: 600;
+    text-shadow: 0 1px 3px rgba(0,0,0,.45); }
+  .v4-rows { display: flex; justify-content: space-between; margin-top: 10px; padding: 0 6px; }
+  .v4-rows div { text-align: center; }
+  .v4-rows .k { font-size: 10px; color: var(--muted); }
+  .v4-rows .v { font-size: 13px; font-weight: 600; }
+  .v4-chart { margin-top: 10px; background: #1c1e24; border: 1px solid var(--line); border-radius: 10px; padding: 7px 7px 3px; }
+  .v4-chart svg { display: block; width: 100%; }
+  .err-strip { margin-top: 9px; background: rgba(240,77,77,.12); border: 1px solid rgba(240,77,77,.4);
+    color: #ffb4b4; font-size: 11px; border-radius: 7px; padding: 5px 8px; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>Popup 小窗 · 4 个变体</h1>
+  <div class="sub">同一份数据：Packy 主账号 / 令牌 A · 剩余 ¥315.6 / ¥501（63%）· 今日 +12.30 元；四版都保留密钥下拉、刷新、设置、更新时间</div>
+  <div class="grid">
+
+    <!-- ============ V1 ============ -->
+    <div class="variant">
+      <div class="vcap"><b>V1 · 电量卡片</b>（当前版微调：数字大、信息平铺）</div>
+      <div class="win">
+        <div class="win-head">
+          <span class="title">🔋 额度电量</span><span class="spacer"></span>
+          <button class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>刷新</button>
+        </div>
+        <div class="sel-row"><label>密钥</label><select><option>Packy 主账号 / 令牌 A</option><option>Packy 主账号 / 令牌 B</option></select></div>
+        <div class="v1-body">
+          <div class="v1-card">
+            <div class="v1-top"><span class="v1-remain">¥315.6</span><span class="v1-of">剩余 / 501 元</span><span class="v1-pct">63%</span></div>
+            <div class="v1-bar"><i></i></div>
+            <div class="v1-bottom"><span>已用 <b>185.4</b> 元</span><span>今日 <b>+12.30</b> 元</span></div>
+          </div>
+          <div class="v1-chart">
+            <svg viewBox="0 0 300 110" preserveAspectRatio="none">
+              <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#34d399" stop-opacity=".35"/><stop offset="100%" stop-color="#34d399" stop-opacity="0"/></linearGradient></defs>
+              <line x1="8" y1="90" x2="292" y2="90" stroke="#3a3d46" stroke-width="1"/>
+              <path d="M8 90 L20.9 85.8 L33.8 82.4 L46.6 80.2 L59.5 78.4 L72.4 76.7 L85.3 74.6 L98.2 70.7 L111 65.5 L123.9 55.2 L136.8 46.5 L149.7 40.3 L156.1 36.5 L156.1 90 L8 90 Z" fill="url(#g1)"/>
+              <path d="M8 90 L20.9 85.8 L33.8 82.4 L46.6 80.2 L59.5 78.4 L72.4 76.7 L85.3 74.6 L98.2 70.7 L111 65.5 L123.9 55.2 L136.8 46.5 L149.7 40.3 L156.1 36.5" fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="156.1" cy="36.5" r="3" fill="#34d399"/>
+              <text x="8" y="105" fill="#7d8490" font-size="9" text-anchor="middle">0点</text><text x="79" y="105" fill="#7d8490" font-size="9" text-anchor="middle">6点</text><text x="150" y="105" fill="#7d8490" font-size="9" text-anchor="middle">12点</text><text x="221" y="105" fill="#7d8490" font-size="9" text-anchor="middle">18点</text><text x="292" y="105" fill="#7d8490" font-size="9" text-anchor="middle">24点</text>
+            </svg>
+          </div>
+        </div>
+        <div class="win-foot"><span class="link">⚙ 设置</span><span>更新于 11:30 · 每 10 分钟</span></div>
+      </div>
+    </div>
+
+    <!-- ============ V2 ============ -->
+    <div class="variant">
+      <div class="vcap"><b>V2 · 环形仪表</b>（电量用圆环表达，右侧列数据）</div>
+      <div class="win">
+        <div class="win-head">
+          <span class="title">🔋 额度电量</span><span class="spacer"></span>
+          <button class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>刷新</button>
+        </div>
+        <div class="sel-row"><label>密钥</label><select><option>Packy 主账号 / 令牌 A</option><option>Packy 主账号 / 令牌 B</option></select></div>
+        <div class="v2-body">
+          <div class="v2-hero">
+            <div class="v2-ring">
+              <svg viewBox="0 0 68 68">
+                <circle cx="34" cy="34" r="28" fill="none" stroke="#3a3e47" stroke-width="7"/>
+                <circle cx="34" cy="34" r="28" fill="none" stroke="#34d399" stroke-width="7"
+                        stroke-linecap="round" stroke-dasharray="175.9" stroke-dashoffset="65.1"/>
+              </svg>
+              <div class="center"><span class="pct">63%</span><span class="lab">剩余</span></div>
+            </div>
+            <div class="v2-stats">
+              <div class="v2-stat main"><span class="k">剩余</span><span class="v">¥315.6 <small>/ 501 元</small></span></div>
+              <div class="v2-stat"><span class="k">已用</span><span class="v">¥185.4</span></div>
+              <div class="v2-stat"><span class="k">今日消耗</span><span class="v">+¥12.30</span></div>
+            </div>
+          </div>
+          <div class="v2-chart" id="v2chart">
+            <svg id="v2svg" viewBox="0 0 300 110"></svg>
+            <div class="v2-tip" id="v2tip"></div>
+          </div>
+        </div>
+        <div class="win-foot"><span class="link">⚙ 设置</span><span>更新于 11:30 · 每 10 分钟</span></div>
+      </div>
+    </div>
+
+    <!-- ============ V3 ============ -->
+    <div class="variant">
+      <div class="vcap"><b>V3 · 紧凑极简</b>（信息压到 3 行 + 迷你曲线，窗口最矮）</div>
+      <div class="win">
+        <div class="win-head">
+          <span class="title">🔋 额度电量</span><span class="spacer"></span>
+          <button class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>刷新</button>
+        </div>
+        <div class="sel-row"><label>密钥</label><select><option>Packy 主账号 / 令牌 A</option><option>Packy 主账号 / 令牌 B</option></select></div>
+        <div class="v3-body">
+          <div class="v3-line"><span class="v3-big">¥315.6</span><span class="v3-rest">剩余 / 501</span><span class="v3-pct">63%</span></div>
+          <div class="v3-bar"><i></i></div>
+          <div class="v3-sub"><span>已用 185.4</span><span>今日 +12.30</span></div>
+          <div class="v3-spark">
+            <svg viewBox="0 0 310 56" preserveAspectRatio="none">
+              <defs><linearGradient id="g3" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#34d399" stop-opacity=".32"/><stop offset="100%" stop-color="#34d399" stop-opacity="0"/></linearGradient></defs>
+              <path d="M4 48 L17 44.8 L30 42.2 L43 40.6 L56 39.2 L69 37.9 L82 36.2 L95 33.1 L108 28.9 L121 20.1 L134 13.2 L147 8.3 L153.5 5.5 L153.5 48 L4 48 Z" fill="url(#g3)"/>
+              <path d="M4 48 L17 44.8 L30 42.2 L43 40.6 L56 39.2 L69 37.9 L82 36.2 L95 33.1 L108 28.9 L121 20.1 L134 13.2 L147 8.3 L153.5 5.5" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linejoin="round"/>
+              <circle cx="153.5" cy="5.5" r="2.6" fill="#34d399"/>
+              <line x1="153.5" y1="5.5" x2="153.5" y2="48" stroke="#34d399" stroke-opacity=".25" stroke-width="1" stroke-dasharray="2 2"/>
+              <text x="4" y="55" fill="#6c737f" font-size="8">00:00</text>
+              <text x="153.5" y="55" fill="#6c737f" font-size="8" text-anchor="middle">11:30</text>
+              <text x="306" y="55" fill="#6c737f" font-size="8" text-anchor="end">24:00</text>
+            </svg>
+          </div>
+        </div>
+        <div class="win-foot"><span class="link">⚙ 设置</span><span>更新于 11:30 · 每 10 分钟</span></div>
+      </div>
+    </div>
+
+    <!-- ============ V4 ============ -->
+    <div class="variant">
+      <div class="vcap"><b>V4 · 拟物电池</b>（把工具栏那个电池放大，电量感最强）</div>
+      <div class="win">
+        <div class="win-head">
+          <span class="title">🔋 额度电量</span><span class="spacer"></span>
+          <button class="icon-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>刷新</button>
+        </div>
+        <div class="sel-row"><label>密钥</label><select><option>Packy 主账号 / 令牌 A</option><option>Packy 主账号 / 令牌 B</option></select></div>
+        <div class="v4-body">
+          <div class="v4-batt-wrap">
+            <div class="v4-batt">
+              <div class="v4-fill"></div>
+              <div class="v4-inner"><span class="pct">63%</span><span class="yuan">¥315.6 / 501</span></div>
+            </div>
+          </div>
+          <div class="v4-rows">
+            <div><div class="k">已用</div><div class="v">185.4 元</div></div>
+            <div><div class="k">今日消耗</div><div class="v">+12.30 元</div></div>
+            <div><div class="k">剩余</div><div class="v">315.6 元</div></div>
+          </div>
+          <div class="v4-chart">
+            <svg viewBox="0 0 300 96" preserveAspectRatio="none">
+              <defs><linearGradient id="g4" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#34d399" stop-opacity=".35"/><stop offset="100%" stop-color="#34d399" stop-opacity="0"/></linearGradient></defs>
+              <line x1="8" y1="78" x2="292" y2="78" stroke="#3a3d46" stroke-width="1"/>
+              <path d="M8 78 L20.9 74.2 L33.8 71.1 L46.6 69.2 L59.5 67.5 L72.4 66.0 L85.3 64.1 L98.2 60.5 L111 55.8 L123.9 46.4 L136.8 38.5 L149.7 32.8 L156.1 29.4 L156.1 78 L8 78 Z" fill="url(#g4)"/>
+              <path d="M8 78 L20.9 74.2 L33.8 71.1 L46.6 69.2 L59.5 67.5 L72.4 66.0 L85.3 64.1 L98.2 60.5 L111 55.8 L123.9 46.4 L136.8 38.5 L149.7 32.8 L156.1 29.4" fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+              <circle cx="156.1" cy="29.4" r="3" fill="#34d399"/>
+              <text x="8" y="92" fill="#7d8490" font-size="9" text-anchor="middle">0点</text><text x="79" y="92" fill="#7d8490" font-size="9" text-anchor="middle">6点</text><text x="150" y="92" fill="#7d8490" font-size="9" text-anchor="middle">12点</text><text x="221" y="92" fill="#7d8490" font-size="9" text-anchor="middle">18点</text><text x="292" y="92" fill="#7d8490" font-size="9" text-anchor="middle">24点</text>
+            </svg>
+          </div>
+        </div>
+        <div class="win-foot"><span class="link">⚙ 设置</span><span>更新于 11:30 · 每 10 分钟</span></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+<script>
+(function () {
+  // V2 今日累计曲线：Y 轴刻度 + 鼠标悬停十字线与浮层
+  var DATA = [[0, 0], [1, 1.2], [2, 2.1], [3, 2.6], [4, 3.0], [5, 3.4], [6, 3.9],
+              [7, 4.8], [8, 6.0], [9, 8.2], [10, 10.1], [11, 11.5], [11.5, 12.3]];
+  var svg = document.getElementById('v2svg');
+  var tip = document.getElementById('v2tip');
+  var box = document.getElementById('v2chart');
+  if (!svg) return;
+
+  var W = 300, H = 110, L = 32, R = 8, T = 10, B = 22;
+  var plotW = W - L - R, plotH = H - T - B;
+
+  function niceStep(maxV) {
+    var raw = maxV / 4, p = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+    var n = raw / p;
+    var step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return step * p;
+  }
+  function fmtTick(v) { return (Math.round(v * 100) / 100).toString(); }
+  function hm(h) {
+    var hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+    if (mm === 60) { hh += 1; mm = 0; }
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+
+  var maxV = Math.max.apply(null, DATA.map(function (d) { return d[1]; }));
+  var step = niceStep(maxV);
+  var ymax = Math.ceil(maxV / step) * step;
+  if (ymax <= 0) ymax = step;
+  var x = function (h) { return L + h / 24 * plotW; };
+  var y = function (v) { return T + (1 - v / ymax) * plotH; };
+
+  var s = '<defs><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="#34d399" stop-opacity=".35"/>' +
+          '<stop offset="100%" stop-color="#34d399" stop-opacity="0"/></linearGradient></defs>';
+
+  // Y 轴网格 + 刻度数字
+  for (var v = 0; v <= ymax + 1e-9; v += step) {
+    var yy = y(v).toFixed(1);
+    s += '<line x1="' + L + '" y1="' + yy + '" x2="' + (W - R) + '" y2="' + yy +
+         '" stroke="#3a3d46" stroke-width="' + (v === 0 ? 1 : 0.6) + '"' +
+         (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
+    s += '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) + '" fill="#7d8490" font-size="8.5" text-anchor="end">' +
+         fmtTick(v) + '</text>';
+  }
+  s += '<text x="' + (L - 5) + '" y="' + (T - 1) + '" fill="#6c737f" font-size="7.5" text-anchor="end">元</text>';
+
+  // X 轴刻度
+  [0, 6, 12, 18, 24].forEach(function (h) {
+    s += '<text x="' + x(h).toFixed(1) + '" y="' + (H - 6) + '" fill="#7d8490" font-size="8.5" text-anchor="middle">' +
+         h + '点</text>';
+  });
+
+  var pts = DATA.map(function (d) { return [x(d[0]), y(d[1])]; });
+  var line = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
+  var area = line + ' L' + x(DATA[DATA.length - 1][0]).toFixed(1) + ' ' + y(0) +
+             ' L' + x(DATA[0][0]).toFixed(1) + ' ' + y(0) + ' Z';
+  s += '<path d="' + area + '" fill="url(#g2)"/>';
+  s += '<path d="' + line + '" fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+  s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="#34d399"/>';
+  // 悬停图层（默认隐藏）
+  s += '<line id="v2cx" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="#9aa0ab" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>';
+  s += '<circle id="v2dot" cx="0" cy="0" r="3.2" fill="#fff" stroke="#34d399" stroke-width="2" visibility="hidden"/>';
+  svg.innerHTML = s;
+
+  var cx = document.getElementById('v2cx');
+  var dot = document.getElementById('v2dot');
+
+  function showAt(idx) {
+    var d = DATA[idx], px = x(d[0]), py = y(d[1]);
+    cx.setAttribute('x1', px); cx.setAttribute('x2', px); cx.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', px); dot.setAttribute('cy', py); dot.setAttribute('visibility', 'visible');
+    tip.innerHTML = hm(d[0]) + ' · 累计消耗 <b>¥' + d[1].toFixed(2) + '</b>';
+    tip.style.display = 'block';
+    var rect = svg.getBoundingClientRect();
+    var boxRect = box.getBoundingClientRect();
+    var left = rect.left - boxRect.left + (px / W) * rect.width;
+    var top = rect.top - boxRect.top + (py / H) * rect.height;
+    tip.style.left = Math.max(38, Math.min(boxRect.width - 38, left)) + 'px';
+    tip.style.top = Math.max(8, top - 6) + 'px';
+  }
+  function hide() {
+    cx.setAttribute('visibility', 'hidden');
+    dot.setAttribute('visibility', 'hidden');
+    tip.style.display = 'none';
+  }
+  function onMove(ev) {
+    var rect = svg.getBoundingClientRect();
+    var sx = (ev.clientX - rect.left) / rect.width * W;
+    var best = 0, bestD = Infinity;
+    DATA.forEach(function (d, i) {
+      var dd = Math.abs(x(d[0]) - sx);
+      if (dd < bestD) { bestD = dd; best = i; }
+    });
+    showAt(best);
+  }
+  svg.addEventListener('mousemove', onMove);
+  svg.addEventListener('mouseleave', hide);
+  // 原型演示：加 #tip 打开时默认显示一个悬停点，方便静态截图
+  if (location.hash === '#tip') showAt(DATA.length - 2);
+})();
+</script>
+</body>
+</html>
