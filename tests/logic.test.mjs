@@ -5,7 +5,7 @@ import { computeToday, recordSample } from '../src/sample.js';
 import { maskSecret, pruneHistory, pruneOrphans, localDayKey } from '../src/storage.js';
 import { adapters } from '../src/adapters.js';
 import { fmtMoney, niceStep, hm, round } from '../src/format.js';
-import { workdaysInMonth, expectedDaily, visibleExpectedDaily } from '../src/stats.js';
+import { workdaysFromToday, expectedDaily, visibleExpectedDaily } from '../src/stats.js';
 import { computeActionState } from '../src/action-icon.js';
 
 test('computeToday: 首次成功', () => {
@@ -286,34 +286,44 @@ test('format: fmtMoney / niceStep / hm', () => {
   assert.equal(hm(24), '24:00');
 });
 
-test('stats: 2026-12-18 工作日与预期日耗', () => {
-  const wd = workdaysInMonth(new Date(2026, 11, 18));
-  assert.equal(wd.total, 23);
-  assert.equal(wd.elapsed, 14);
-  assert.equal(wd.left, 9);
+test('stats: 含今天剩余工作日与今日上限（滚动版）', () => {
+  // 2026-12-18 周五：从今天（含）到 12-31 的工作日 = 12-18、21–25、28–31 共 10 天
+  assert.equal(workdaysFromToday(new Date(2026, 11, 18)), 10);
+  // 周六：不含今天，从下周一 12-21 起到 12-31 共 9 天
+  assert.equal(workdaysFromToday(new Date(2026, 11, 19)), 9);
+  // 12-31 周四：含今天剩 1 天
+  assert.equal(workdaysFromToday(new Date(2026, 11, 31)), 1);
+  // 2027-01-02 周六：1 月剩 20 个工作日
+  assert.equal(workdaysFromToday(new Date(2027, 0, 2)), 20);
 
-  const exp = expectedDaily(
-    { ok: true, total: 501, used: 185.4, remain: 315.6 },
-    new Date(2026, 11, 18)
-  );
+  // 今日上限 =（当前剩余 + 今日已用）÷ 含今天剩余工作日数
+  const rec = { ok: true, total: 501, used: 185.4, remain: 315.6, today: 12.3 };
+  const exp = expectedDaily(rec, new Date(2026, 11, 18));
   assert.ok(exp);
-  assert.equal(exp.workdaysLeft, 9);
-  assert.equal(round(exp.daily, 2), 35.07);
+  assert.equal(exp.workdaysLeft, 10);
+  assert.equal(round(exp.daily, 2), 32.79); // (315.6 + 12.3) / 10
+
+  // 同一天内继续消费：remain 变小、today 同比变大 → 今日上限不变
+  const later = { ok: true, total: 501, used: 199.8, remain: 301.2, today: 26.7 };
+  assert.equal(round(expectedDaily(later, new Date(2026, 11, 18)).daily, 2), 32.79);
+
+  // 跨天：按新一天余额与剩余工作日重算（周六剩 9 天）
+  const nextDay = { ok: true, total: 501, used: 200, remain: 301, today: 0 };
+  assert.equal(round(expectedDaily(nextDay, new Date(2026, 11, 19)).daily, 2), 33.44);
 
   assert.equal(expectedDaily({ ok: false }, new Date(2026, 11, 18)), null);
   assert.equal(expectedDaily({ ok: true, exhausted: true, total: 501, remain: 0, pct: 0 }, new Date(2026, 11, 18)), null);
-  // 12-31 周四：当月剩余工作日为 0
-  assert.equal(expectedDaily({ ok: true, total: 501, used: 185.4, remain: 315.6 }, new Date(2026, 11, 31)), null);
+  // 2026-05-31 周日：从今天起到月底已无工作日 → 不计算
+  assert.equal(expectedDaily({ ok: true, total: 501, used: 185.4, remain: 315.6 }, new Date(2026, 4, 31)), null);
 
-  // 当日曲线预期线可见性：ymax 未覆盖预期日耗时返回 null（不拉大 Y 轴）；覆盖时才展示
-  const okRec = { ok: true, total: 501, used: 185.4, remain: 315.6 };
-  assert.equal(visibleExpectedDaily(okRec, 15, new Date(2026, 11, 18)), null);
-  assert.equal(visibleExpectedDaily(okRec, 30, new Date(2026, 11, 18)), null);
-  const vis = visibleExpectedDaily(okRec, 40, new Date(2026, 11, 18));
+  // 当日曲线参考线可见性：ymax 未覆盖今日上限时返回 null（不拉大 Y 轴）；覆盖时才展示
+  assert.equal(visibleExpectedDaily(rec, 15, new Date(2026, 11, 18)), null);
+  assert.equal(visibleExpectedDaily(rec, 30, new Date(2026, 11, 18)), null);
+  const vis = visibleExpectedDaily(rec, 40, new Date(2026, 11, 18));
   assert.ok(vis);
-  assert.equal(round(vis.daily, 2), 35.07);
-  assert.equal(vis.workdaysLeft, 9);
-  assert.equal(visibleExpectedDaily(okRec, NaN, new Date(2026, 11, 18)), null);
+  assert.equal(round(vis.daily, 2), 32.79);
+  assert.equal(vis.workdaysLeft, 10);
+  assert.equal(visibleExpectedDaily(rec, NaN, new Date(2026, 11, 18)), null);
   assert.equal(visibleExpectedDaily({ ok: true, exhausted: true, total: 501, remain: 0, pct: 0 }, 40, new Date(2026, 11, 18)), null);
 });
 

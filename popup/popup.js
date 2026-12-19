@@ -190,7 +190,7 @@ function drawCurve(series, rec, showExpected) {
   const y = (v) => T + (1 - v / ymax) * plotH;
 
   const C = chartPalette();
-  // 预期线只在「当天用量尺度已到该层级」（ymax 已覆盖预期日耗）时展示；不因预期线改变 ymax
+  // 今日上限线只在「当天用量尺度已到该层级」（ymax 已覆盖今日上限）时展示；不因参考线改变 ymax
   const exp = showExpected ? visibleExpectedDaily(rec, ymax, new Date()) : null;
   const pct = rec && rec.ok === true ? rec.pct : 50;
   const color = tierColor(pct, C);
@@ -244,13 +244,13 @@ function drawCurve(series, rec, showExpected) {
     s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="' + color + '"/>';
   }
 
-  // 预期日耗参考线（仅当天、且 ymax 已覆盖预期值时绘制）：画在最上层，带底色描边标签
+  // 今日上限参考线（仅当天、且 ymax 已覆盖上限值时绘制）：画在最上层，带底色描边标签
   if (exp) {
     const eyN = y(exp.daily);
     const ey = eyN.toFixed(1);
     s += '<line x1="' + L + '" y1="' + ey + '" x2="' + (W - R) + '" y2="' + ey +
          '" stroke="' + C.blue + '" stroke-width="1.2" stroke-dasharray="3 2" pointer-events="none"/>';
-    const lbl = '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日';
+    const lbl = '今日上限 ¥' + fmtMoney(exp.daily) + ' · 剩 ' + exp.workdaysLeft + ' 工作日';
     const ly = eyN < T + 12 ? eyN + 10 : eyN - 3;
     s += '<text x="' + (L + 3) + '" y="' + ly.toFixed(1) + '" fill="' + C.blue +
          '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start" pointer-events="none">' +
@@ -453,7 +453,7 @@ function renderCurve(rec) {
     showChartEmpty('当日暂无采样');
     return;
   }
-  // 预期线只在今天（off === 0）显示；历史回看日期不显示
+  // 今日上限线只在今天（off === 0）显示；历史回看日期不显示
   drawCurve(series, rec, off === 0);
 }
 

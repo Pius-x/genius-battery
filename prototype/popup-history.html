@@ -228,7 +228,7 @@
       <span id="footTime">更新于 11:30 · 每 10 分钟</span>
     </div>
   </div>
-  <div class="cap">新功能原型 · 弹窗加宽至 360px；密钥切换移到顶栏（点击「分组 / 密钥」展开菜单，点一项直接切换）<br>当日曲线蓝色虚线 = 预期日耗（当前剩余 ÷ 剩余工作日数），仅当天累计消耗的 Y 轴尺度已覆盖预期日耗才显示（令牌 A 今日消耗 36.4 → 显示；令牌 B 今日仅 3.2 → 不显示，Y 轴不被拉大）；「令牌 A 绿 / 令牌 B 橙 / 令牌 D 红」看环形三档颜色；「令牌 C · 含重置」看额度重置</div>
+  <div class="cap">新功能原型 · 弹窗加宽至 360px；密钥切换移到顶栏（点击「分组 / 密钥」展开菜单，点一项直接切换）<br>当日曲线蓝色虚线 = 今日上限（(当前剩余 + 今日已用) ÷ 含今天剩余工作日数，12-18 周五剩 10 个工作日），仅当天累计消耗的 Y 轴尺度已覆盖上限时才显示（令牌 A 今日消耗 36.4 → 上限 ¥35.2 显示；令牌 B 今日仅 3.2 → 上限 ¥17.3 超过 Y 轴不显示，Y 轴不被拉大）；「令牌 A 绿 / 令牌 B 橙 / 令牌 D 红」看环形三档颜色；「令牌 C · 含重置」看额度重置</div>
 </div>
 
 <script>
@@ -391,26 +391,26 @@
   }
   function fmtTick(v) { return (Math.round(v * 100) / 100).toString(); }
 
-  // 当月工作日（仅按周一至周五计，不考虑法定节假日/调休）；elapsed 含今天，与「第 14/23 个工作日」口径一致
-  function workdaysInMonth(t) {
+  // 含今天（今天为工作日则包含今天）到月底的剩余工作日数；仅按周一至周五计，不考虑法定节假日/调休
+  // 例：2026-12-18（周五）→ 10（12-18 及之后到 12-31 的周一至周五）
+  function workdaysFromToday(t) {
     var lastDay = new Date(t.y, t.m, 0).getDate();
-    var total = 0, elapsed = 0;
-    for (var d = 1; d <= lastDay; d++) {
+    var left = 0;
+    for (var d = t.d; d <= lastDay; d++) {
       var wd = new Date(t.y, t.m - 1, d).getDay();
-      if (wd >= 1 && wd <= 5) {
-        total++;
-        if (d <= t.d) elapsed++;
-      }
+      if (wd >= 1 && wd <= 5) left++;
     }
-    return { total: total, elapsed: elapsed, left: Math.max(0, total - elapsed) };
+    return left;
   }
 
-  // 预期日耗 = 当前剩余额度 ÷ 当月剩余工作日数
+  // 今日上限（滚动版）=（当前剩余额度 + 今日已用）÷ 含今天剩余工作日数
   function expectedDaily(k) {
     if (!k.ok || !(k.total > 0)) return null;
-    var wd = workdaysInMonth(TODAY);
-    if (wd.left <= 0) return null;
-    return { daily: Math.max(0, k.total - k.used) / wd.left, workdaysLeft: wd.left };
+    var left = workdaysFromToday(TODAY);
+    if (left <= 0) return null;
+    var remain = Math.max(0, k.total - k.used);
+    var today = k.today || 0;
+    return { daily: (remain + today) / left, workdaysLeft: left };
   }
 
   // ---------- 顶栏密钥切换 ----------
@@ -457,7 +457,7 @@
     var y = function (v) { return T + (1 - v / ymax) * plotH; };
     var C = palette();
     var color = varColor(currentKey());
-    // 预期线：仅当天 + 当天累计消耗的 Y 轴上限已覆盖预期日耗时才展示；不因预期线改变 ymax
+    // 今日上限线：仅当天 + 当天累计消耗的 Y 轴上限已覆盖今日上限时才展示；不因参考线改变 ymax
     var exp = showExpected ? expectedDaily(k) : null;
     if (exp && !(exp.daily > 0 && exp.daily <= ymax)) exp = null;
 
@@ -499,13 +499,13 @@
 
     s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="' + color + '"/>';
 
-    // 预期日耗参考线（画在最上层，带底色描边标签）
+    // 今日上限参考线（画在最上层，带底色描边标签）
     if (exp) {
       var eyN = y(exp.daily);
       var ey = eyN.toFixed(1);
       s += '<line x1="' + L + '" y1="' + ey + '" x2="' + (W - R) + '" y2="' + ey +
            '" stroke="' + C.blue + '" stroke-width="1.2" stroke-dasharray="3 2" pointer-events="none"/>';
-      var lbl = '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日';
+      var lbl = '今日上限 ¥' + fmtMoney(exp.daily) + ' · 剩 ' + exp.workdaysLeft + ' 工作日';
       var ly = eyN < T + 12 ? eyN + 10 : eyN - 3;
       s += '<text x="' + (L + 3) + '" y="' + ly.toFixed(1) + '" fill="' + C.blue +
            '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start" pointer-events="none">' +
