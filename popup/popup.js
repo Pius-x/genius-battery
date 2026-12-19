@@ -1,6 +1,6 @@
 import { loadState } from '../src/storage.js';
 import { fmtMoney, fmtTick, hm, hmFromTs, niceStep, pad2 } from '../src/format.js';
-import { expectedDaily } from '../src/stats.js';
+import { visibleExpectedDaily } from '../src/stats.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_OFF = 29; // 近 30 天（含今天）
@@ -14,7 +14,6 @@ const app = {
   dayOffset: 0,
   range: 7,
   barItems: [],
-  barExp: null,
 };
 
 // ---------- 日期工具 ----------
@@ -172,7 +171,7 @@ function showChartEmpty(msg) {
   empty.textContent = msg;
 }
 
-function drawCurve(series, rec) {
+function drawCurve(series, rec, showExpected) {
   const svg = $('chartSvg');
   const tip = $('chartTip');
   const box = $('chartBox');
@@ -191,6 +190,8 @@ function drawCurve(series, rec) {
   const y = (v) => T + (1 - v / ymax) * plotH;
 
   const C = chartPalette();
+  // 预期线只在「当天用量尺度已到该层级」（ymax 已覆盖预期日耗）时展示；不因预期线改变 ymax
+  const exp = showExpected ? visibleExpectedDaily(rec, ymax, new Date()) : null;
   const pct = rec && rec.ok === true ? rec.pct : 50;
   const color = tierColor(pct, C);
 
@@ -242,6 +243,20 @@ function drawCurve(series, rec) {
     // 末点是重置点时保留空心圆标记，不再叠加实心终点圆
     s += '<circle cx="' + pts[pts.length - 1][0].toFixed(1) + '" cy="' + pts[pts.length - 1][1].toFixed(1) + '" r="3" fill="' + color + '"/>';
   }
+
+  // 预期日耗参考线（仅当天、且 ymax 已覆盖预期值时绘制）：画在最上层，带底色描边标签
+  if (exp) {
+    const eyN = y(exp.daily);
+    const ey = eyN.toFixed(1);
+    s += '<line x1="' + L + '" y1="' + ey + '" x2="' + (W - R) + '" y2="' + ey +
+         '" stroke="' + C.blue + '" stroke-width="1.2" stroke-dasharray="3 2" pointer-events="none"/>';
+    const lbl = '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日';
+    const ly = eyN < T + 12 ? eyN + 10 : eyN - 3;
+    s += '<text x="' + (L + 3) + '" y="' + ly.toFixed(1) + '" fill="' + C.blue +
+         '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start" pointer-events="none">' +
+         lbl + '</text>';
+  }
+
   s += '<line id="cx" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="' + C.axis + '" stroke-width="1" stroke-dasharray="2 2" visibility="hidden"/>';
   s += '<circle id="dot" cx="0" cy="0" r="3.2" fill="#fff" stroke="' + color + '" stroke-width="2" visibility="hidden"/>';
   svg.innerHTML = s;
@@ -290,17 +305,15 @@ function drawCurve(series, rec) {
 }
 
 // ---------- 每日统计柱状图 ----------
-function drawBars(items, exp) {
+function drawBars(items) {
   app.barItems = items;
-  app.barExp = exp || null;
   const svg = $('barSvg');
   const tip = $('barTip');
   tip.style.display = 'none';
 
   const W = 300, H = 140, L = 32, R = 8, T = 10, B = 20;
   const plotW = W - L - R, plotH = H - T - B;
-  let maxV = Math.max(...items.map((d) => d.total));
-  if (exp) maxV = Math.max(maxV, exp.daily);
+  const maxV = Math.max(...items.map((d) => d.total));
   const step = niceStep(maxV || 1);
   let ymax = Math.ceil((maxV || 0.0001) / step) * step;
   if (ymax <= 0) ymax = step;
@@ -322,19 +335,6 @@ function drawBars(items, exp) {
       '" fill="' + C.tick + '" font-size="8.5" text-anchor="end">' + fmtTick(v) + '</text>';
   }
   s += '<text x="2" y="' + (T + 3) + '" fill="' + C.unit + '" font-size="7.5" text-anchor="start">元</text>';
-
-  // 预期参考线：剩余额度 ÷ 当月剩余工作日数；线条与标签在柱子之后画（最上层），
-  // 这样柱子再高也不会挡住线和标签；pointer-events="none" 避免干扰柱子悬停/点击
-  let expLine = null;
-  let expLabel = null;
-  if (exp) {
-    const ey = y(exp.daily).toFixed(1);
-    const eyN = parseFloat(ey);
-    expLine = ey;
-    const lbl = '预期 ¥' + fmtMoney(exp.daily) + '/天 · 剩 ' + exp.workdaysLeft + ' 工作日';
-    const ly = eyN < T + 12 ? eyN + 10 : eyN - 3;
-    expLabel = { lbl, ly };
-  }
 
   const labelStep = n <= 8 ? 1 : Math.ceil(n / 6);
   const labelIdx = [];
@@ -365,15 +365,6 @@ function drawBars(items, exp) {
            d.short + '</text>';
     }
   });
-  if (expLine != null) {
-    s += '<line x1="' + L + '" y1="' + expLine + '" x2="' + (W - R) + '" y2="' + expLine +
-         '" stroke="' + C.blue + '" stroke-width="1.2" stroke-dasharray="3 2" pointer-events="none"/>';
-  }
-  if (expLabel) {
-    s += '<text x="' + (L + 3) + '" y="' + expLabel.ly.toFixed(1) + '" fill="' + C.blue +
-         '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start" pointer-events="none">' +
-         expLabel.lbl + '</text>';
-  }
   svg.innerHTML = s;
 }
 
@@ -388,8 +379,7 @@ function showBarTip(i) {
   const n = app.barItems.length;
   const slot = plotW / n;
   const cx = L + slot * (i + 0.5);
-  let maxV = Math.max(...app.barItems.map((x) => x.total));
-  if (app.barExp) maxV = Math.max(maxV, app.barExp.daily);
+  const maxV = Math.max(...app.barItems.map((x) => x.total));
   const step = niceStep(maxV || 1);
   let ymax = Math.ceil((maxV || 0.0001) / step) * step;
   if (ymax <= 0) ymax = step;
@@ -397,8 +387,7 @@ function showBarTip(i) {
   const py = T + plotH - h;
   tip.innerHTML =
     (d.off === 0 ? '今天' : d.short) + ' · 消耗 <b>¥' + fmtMoney(d.total) + '</b>' +
-    (d.reset ? ' · <span class="orange">含额度重置</span>' : '') +
-    (app.barExp ? '<br><span class="blue">预期 ¥' + fmtMoney(app.barExp.daily) + '/天</span>' : '');
+    (d.reset ? ' · <span class="orange">含额度重置</span>' : '');
   tip.style.display = 'block';
   positionTip(tip, box, svg, cx, py, W, H);
 }
@@ -464,7 +453,8 @@ function renderCurve(rec) {
     showChartEmpty('当日暂无采样');
     return;
   }
-  drawCurve(series, rec);
+  // 预期线只在今天（off === 0）显示；历史回看日期不显示
+  drawCurve(series, rec, off === 0);
 }
 
 function renderStats(rec) {
@@ -517,7 +507,7 @@ function renderStats(rec) {
     showEmptyState('暂无历史数据');
     return;
   }
-  drawBars(items, expectedDaily(rec, new Date()));
+  drawBars(items);
 }
 
 function render() {

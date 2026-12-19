@@ -5,7 +5,7 @@ import { computeToday, recordSample } from '../src/sample.js';
 import { maskSecret, pruneHistory, pruneOrphans, localDayKey } from '../src/storage.js';
 import { adapters } from '../src/adapters.js';
 import { fmtMoney, niceStep, hm, round } from '../src/format.js';
-import { workdaysInMonth, expectedDaily } from '../src/stats.js';
+import { workdaysInMonth, expectedDaily, visibleExpectedDaily } from '../src/stats.js';
 import { computeActionState } from '../src/action-icon.js';
 
 test('computeToday: 首次成功', () => {
@@ -304,6 +304,17 @@ test('stats: 2026-12-18 工作日与预期日耗', () => {
   assert.equal(expectedDaily({ ok: true, exhausted: true, total: 501, remain: 0, pct: 0 }, new Date(2026, 11, 18)), null);
   // 12-31 周四：当月剩余工作日为 0
   assert.equal(expectedDaily({ ok: true, total: 501, used: 185.4, remain: 315.6 }, new Date(2026, 11, 31)), null);
+
+  // 当日曲线预期线可见性：ymax 未覆盖预期日耗时返回 null（不拉大 Y 轴）；覆盖时才展示
+  const okRec = { ok: true, total: 501, used: 185.4, remain: 315.6 };
+  assert.equal(visibleExpectedDaily(okRec, 15, new Date(2026, 11, 18)), null);
+  assert.equal(visibleExpectedDaily(okRec, 30, new Date(2026, 11, 18)), null);
+  const vis = visibleExpectedDaily(okRec, 40, new Date(2026, 11, 18));
+  assert.ok(vis);
+  assert.equal(round(vis.daily, 2), 35.07);
+  assert.equal(vis.workdaysLeft, 9);
+  assert.equal(visibleExpectedDaily(okRec, NaN, new Date(2026, 11, 18)), null);
+  assert.equal(visibleExpectedDaily({ ok: true, exhausted: true, total: 501, remain: 0, pct: 0 }, 40, new Date(2026, 11, 18)), null);
 });
 
 test('computeActionState: 圆环三档颜色 / 自绘数字 / title（方案 C，不使用 badge）', () => {

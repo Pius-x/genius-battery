@@ -1,4 +1,4 @@
-// 每日统计相关的纯函数（工作日、预期日耗）
+// 工作日与预期日耗相关的纯函数（当日曲线参考线）
 
 // 当月工作日（仅按周一至周五计，不考虑节假日/调休）
 // elapsed 含当天，口径同「第 14/23 个工作日」→ 12/18 为 elapsed=14, left=9
@@ -26,4 +26,14 @@ export function expectedDaily(rec, date = new Date()) {
   if (wd.left <= 0) return null;
   const remain = typeof rec.remain === 'number' ? rec.remain : Math.max(0, rec.total - rec.used);
   return { daily: Math.max(0, remain) / wd.left, workdaysLeft: wd.left };
+}
+
+// 当日曲线预期线可见性：只在「当天用量的尺度已到该层级」时展示，
+// 即按当天累计消耗算出的 Y 轴上限 ymax 已覆盖预期日耗时返回预期信息，否则返回 null。
+// 这样低消耗时不会为了画预期线而拉大 Y 轴、压扁曲线变化。
+export function visibleExpectedDaily(rec, ymax, date = new Date()) {
+  const exp = expectedDaily(rec, date);
+  if (!exp || !(exp.daily > 0)) return null;
+  if (!(typeof ymax === 'number' && Number.isFinite(ymax)) || exp.daily > ymax) return null;
+  return exp;
 }
