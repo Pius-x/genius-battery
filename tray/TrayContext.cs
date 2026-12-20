@@ -11,7 +11,8 @@ public sealed class TrayContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _timer;
     private PopupForm? _popup;
     private SettingsForm? _settings;
-    private Task<AppState>? _sampling;
+    private Task? _sampling;
+    private bool _resampleRequested;
     private long _lastPopupHiddenAt;
     private Icon? _icon;
 
@@ -125,22 +126,37 @@ public sealed class TrayContext : ApplicationContext
     }
 
     // ---------- 操作 ----------
-    public async Task SampleNowAsync()
+    public Task SampleNowAsync()
     {
         if (_sampling != null)
         {
-            await _sampling;
-            return;
+            // 采样在途期间再次触发（如保存设置 / 立即刷新）：本轮结束后按最新状态补采一次
+            _resampleRequested = true;
+            return _sampling;
         }
-        _sampling = SamplingEngine.SampleAllAsync();
+        _sampling = RunSampleLoopAsync();
+        return _sampling;
+    }
+
+    private async Task RunSampleLoopAsync()
+    {
         try
         {
-            var fresh = await _sampling;
-            Apply(fresh);
-        }
-        catch
-        {
-            // 采样异常不影响托盘存活
+            while (true)
+            {
+                _resampleRequested = false;
+                AppState? fresh = null;
+                try
+                {
+                    fresh = await SamplingEngine.SampleAllAsync();
+                }
+                catch
+                {
+                    // 采样异常不影响托盘存活
+                }
+                if (fresh != null) Apply(fresh);
+                if (!_resampleRequested) break;
+            }
         }
         finally
         {
