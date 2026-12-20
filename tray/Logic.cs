@@ -1,0 +1,451 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace BloodBarTray;
+
+public sealed record FetchResult(bool Ok, bool Exhausted, double Used, double Total, string? Err);
+
+/// <summary>packy 用量接口适配器（与扩展 src/adapters.js 同口径）</summary>
+public static class PackyAdapter
+{
+    private const double TokenPerYuan = 500000;
+    private static readonly Regex ExhaustedRe = new("额度已用尽|RemainQuota\\s*=\\s*-", RegexOptions.Compiled);
+
+    public static async Task<FetchResult> FetchUsageAsync(HttpClient http, string baseUrl, string secret)
+    {
+        var url = (baseUrl ?? "").TrimEnd('/') + "/api/usage/token/";
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        HttpResponseMessage res;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + secret);
+            req.Headers.TryAddWithoutValidation("Accept", "application/json");
+            res = await http.SendAsync(req, cts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return new FetchResult(false, false, 0, 0, "请求超时（15 秒）");
+        }
+        catch (Exception ex)
+        {
+            return new FetchResult(false, false, 0, 0, ex.Message);
+        }
+
+        using (res)
+        {
+            string body;
+            try
+            {
+                body = await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                body = "";
+            }
+
+            JsonDocument? doc = null;
+            try
+            {
+                if (body.Length > 0) doc = JsonDocument.Parse(body);
+            }
+            catch
+            {
+                doc = null;
+            }
+
+            using (doc)
+            {
+                var root = doc?.RootElement;
+                var status = (int)res.StatusCode;
+
+                bool codeTrue = root is { ValueKind: JsonValueKind.Object } r &&
+                                r.TryGetProperty("code", out var code) &&
+                                code.ValueKind == JsonValueKind.True;
+
+                if (!res.IsSuccessStatusCode || root is null || !codeTrue)
+                {
+                    string? message = null;
+                    if (root is { ValueKind: JsonValueKind.Object } r2)
+                    {
+                        if (r2.TryGetProperty("error", out var errEl) &&
+                            errEl.ValueKind == JsonValueKind.Object &&
+                            errEl.TryGetProperty("message", out var msgEl) &&
+                            msgEl.ValueKind == JsonValueKind.String)
+                        {
+                            message = msgEl.GetString();
+                        }
+                        if (string.IsNullOrEmpty(message) &&
+                            r2.TryGetProperty("message", out var m2) &&
+                            m2.ValueKind == JsonValueKind.String)
+                        {
+                            message = m2.GetString();
+                        }
+                    }
+                    var fallback = "HTTP " + status;
+                    if (string.IsNullOrEmpty(message)) message = fallback;
+                    var errStr = message == fallback ? message : "HTTP " + status + " " + message;
+                    var exhausted = ExhaustedRe.IsMatch(message);
+                    return new FetchResult(false, exhausted, 0, 0, errStr);
+                }
+
+                var data = root.Value.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object
+                    ? d
+                    : default;
+                double granted = 0, available = 0;
+                if (data.ValueKind == JsonValueKind.Object)
+                {
+                    if (data.TryGetProperty("total_granted", out var tg) && tg.TryGetDouble(out var tgv)) granted = tgv;
+                    if (data.TryGetProperty("total_available", out var ta) && ta.TryGetDouble(out var tav)) available = tav;
+                }
+
+                return new FetchResult(
+                    true,
+                    false,
+                    (granted - available) / TokenPerYuan,
+                    granted / TokenPerYuan,
+                    null);
+            }
+        }
+    }
+}
+
+public enum IconKind
+{
+    Unconfigured,
+    Ok,
+    Exhausted,
+    Failed,
+}
+
+public sealed record ActionState(IconKind Kind, string IconText, int ArcPct, int? Pct, double Remain, string Title);
+
+public static class Algorithms
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public static double Round6(double v) => Math.Round(v, 6, MidpointRounding.AwayFromZero);
+
+    public static string LocalDayKey(DateTime d) =>
+        d.Year.ToString("0000", Inv) + "-" + d.Month.ToString("00", Inv) + "-" + d.Day.ToString("00", Inv);
+
+    public static string LocalDayKey(long ms) =>
+        LocalDayKey(DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime);
+
+    public static string FmtMoney(double n)
+    {
+        if (double.IsNaN(n) || double.IsInfinity(n)) return "—";
+        if (n >= 100) return n.ToString("F1", Inv);
+        if (n >= 1) return n.ToString("F2", Inv);
+        return n.ToString("F3", Inv);
+    }
+
+    public static string FmtTick(double v) =>
+        (Math.Round(v * 100, MidpointRounding.AwayFromZero) / 100).ToString("0.##", Inv);
+
+    public static string Hm(double h)
+    {
+        var hh = (int)Math.Floor(h);
+        var mm = (int)Math.Round((h - hh) * 60, MidpointRounding.AwayFromZero);
+        if (mm == 60) { hh += 1; mm = 0; }
+        return hh.ToString("00", Inv) + ":" + mm.ToString("00", Inv);
+    }
+
+    public static string HmFromTs(long ms)
+    {
+        var d = DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime;
+        return d.Hour.ToString("00", Inv) + ":" + d.Minute.ToString("00", Inv);
+    }
+
+    public static double NiceStep(double maxV)
+    {
+        var raw = (maxV > 0 ? maxV : 1) / 4.0;
+        var p = Math.Pow(10, Math.Floor(Math.Log10(raw > 0 ? raw : 1)));
+        var n = raw / p;
+        var step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+        return step * p;
+    }
+
+    /// <summary>计算本次成功采样的今日累计消耗（同天重置不回落，标记 reset）</summary>
+    public static (double Today, bool Reset) ComputeToday(LatestRecord? prev, double used, string day)
+    {
+        var hasPrev = prev != null && prev.Used is double && !string.IsNullOrEmpty(prev.Day);
+        if (!hasPrev) return (Round6(used), false);
+
+        var prevUsed = prev!.Used!.Value;
+        var prevToday = prev.Today is double pt && !double.IsNaN(pt) ? pt : 0;
+
+        if (used < prevUsed - 1e-9)
+        {
+            if (prev.Day == day)
+            {
+                // 同一天内重置：保留重置前今天已用的部分
+                return (Round6(Math.Max(0, prevToday) + used), true);
+            }
+            // 跨天后回落：新的一天从本次读数起算
+            return (Round6(used), false);
+        }
+
+        if (prev.Day == day) return (Round6(prevToday + (used - prevUsed)), false);
+        return (Round6(Math.Max(0, used - prevUsed)), false);
+    }
+
+    public static LatestRecord RecordSample(AppState state, string keyId, FetchResult res, long now)
+    {
+        var day = LocalDayKey(now);
+        state.Latest.TryGetValue(keyId, out var prev);
+
+        if (!res.Ok)
+        {
+            if (res.Exhausted)
+            {
+                // 额度用尽：正常业务状态，记为 ok:true + exhausted:true，剩余归零，保留上次成功字段
+                var r = new LatestRecord
+                {
+                    Ok = true,
+                    Exhausted = true,
+                    Used = prev?.Used,
+                    Total = prev?.Total,
+                    Remain = 0,
+                    Pct = 0,
+                    Today = prev?.Today,
+                    Day = !string.IsNullOrEmpty(prev?.Day) ? prev!.Day : day,
+                    At = now,
+                    Err = null,
+                };
+                state.Latest[keyId] = r;
+                return r;
+            }
+
+            var err = string.IsNullOrEmpty(res.Err) ? "采样失败" : res.Err;
+            if (prev != null)
+            {
+                var r = new LatestRecord
+                {
+                    Ok = false,
+                    Exhausted = false,
+                    Used = prev.Used,
+                    Total = prev.Total,
+                    Remain = prev.Remain,
+                    Pct = prev.Pct,
+                    Today = prev.Today,
+                    Day = prev.Day,
+                    At = now,
+                    Err = err,
+                };
+                state.Latest[keyId] = r;
+                return r;
+            }
+            var empty = new LatestRecord
+            {
+                Ok = false,
+                Exhausted = false,
+                Used = null,
+                Total = null,
+                Remain = null,
+                Pct = null,
+                Today = null,
+                Day = day,
+                At = now,
+                Err = err,
+            };
+            state.Latest[keyId] = empty;
+            return empty;
+        }
+
+        var used = Round6(res.Used);
+        var total = Round6(res.Total);
+        var (today, reset) = ComputeToday(prev, used, day);
+        var remain = Round6(Math.Max(0, total - used));
+        var pct = total > 0 ? Math.Max(0, Math.Min(100, (int)Math.Round(remain / total * 100, MidpointRounding.AwayFromZero))) : 0;
+
+        var rec = new LatestRecord
+        {
+            Ok = true,
+            Exhausted = false,
+            Used = used,
+            Total = total,
+            Remain = remain,
+            Pct = pct,
+            Today = Round6(Math.Max(0, today)),
+            Day = day,
+            At = now,
+            Err = null,
+        };
+        state.Latest[keyId] = rec;
+
+        AppendHistoryPoint(state, keyId, day, new HistoryPoint
+        {
+            T = now,
+            Today = rec.Today ?? 0,
+            Reset = reset ? true : null,
+        });
+        return rec;
+    }
+
+    public static void AppendHistoryPoint(AppState state, string keyId, string day, HistoryPoint point)
+    {
+        if (!state.History.TryGetValue(keyId, out var byDay))
+        {
+            byDay = new Dictionary<string, List<HistoryPoint>>();
+            state.History[keyId] = byDay;
+        }
+        if (!byDay.TryGetValue(day, out var arr))
+        {
+            arr = new List<HistoryPoint>();
+            byDay[day] = arr;
+        }
+        var idx = arr.FindIndex(p => p.T == point.T);
+        if (idx >= 0) arr[idx] = point;
+        else arr.Add(point);
+        arr.Sort((a, b) => a.T.CompareTo(b.T));
+    }
+
+    /// <summary>含今天（今天为工作日则包含今天）到月底的剩余工作日数；仅按周一至周五计</summary>
+    public static int WorkdaysFromToday(DateTime date)
+    {
+        var y = date.Year;
+        var m = date.Month;
+        var lastDay = DateTime.DaysInMonth(y, m);
+        var left = 0;
+        for (var d = date.Day; d <= lastDay; d++)
+        {
+            var dow = new DateTime(y, m, d).DayOfWeek;
+            if (dow != DayOfWeek.Saturday && dow != DayOfWeek.Sunday) left++;
+        }
+        return left;
+    }
+
+    /// <summary>今日上限 =（当前剩余 + 今日已用）÷ 含今天剩余工作日数</summary>
+    public static (double Daily, int WorkdaysLeft)? ExpectedDaily(LatestRecord? rec, DateTime date)
+    {
+        if (rec == null || rec.Ok != true || rec.Exhausted) return null;
+        if (rec.Total is not double total || total <= 0) return null;
+        var left = WorkdaysFromToday(date);
+        if (left <= 0) return null;
+        var remain = rec.Remain is double r ? Math.Max(0, r) : Math.Max(0, total - (rec.Used ?? 0));
+        var today = rec.Today is double t ? Math.Max(0, t) : 0;
+        return ((remain + today) / left, left);
+    }
+
+    /// <summary>当日曲线参考线可见性：仅当 ymax 已覆盖今日上限时返回，否则 null（不拉大 Y 轴）</summary>
+    public static (double Daily, int WorkdaysLeft)? VisibleExpectedDaily(LatestRecord? rec, double ymax, DateTime date)
+    {
+        var exp = ExpectedDaily(rec, date);
+        if (exp is not { } e || !(e.Daily > 0)) return null;
+        if (double.IsNaN(ymax) || double.IsInfinity(ymax) || e.Daily > ymax) return null;
+        return e;
+    }
+
+    public static ActionState ComputeActionState(AppState state)
+    {
+        GroupConfig? iconGroup = null;
+        KeyConfig? iconKey = null;
+        var iconKeyId = state.Settings.IconKeyId;
+        if (!string.IsNullOrEmpty(iconKeyId))
+        {
+            foreach (var g in state.Groups)
+            {
+                foreach (var k in g.Keys)
+                {
+                    if (k.Id == iconKeyId) { iconKey = k; iconGroup = g; break; }
+                }
+                if (iconKey != null) break;
+            }
+        }
+
+        state.Latest.TryGetValue(iconKey?.Id ?? "", out var rec);
+        var hasData = rec != null &&
+                      rec.Used is double &&
+                      rec.Total is double tot && tot > 0 &&
+                      rec.Pct is double;
+        int? pct = hasData ? Math.Max(0, Math.Min(100, (int)Math.Round(rec!.Pct!.Value, MidpointRounding.AwayFromZero))) : null;
+        var remain = hasData
+            ? (rec!.Remain is double rm ? Math.Max(0, rm) : Math.Max(0, rec.Total!.Value - rec.Used!.Value))
+            : 0;
+
+        var iconFailed = rec != null && rec.Ok == false;
+        var iconExhausted = rec != null && rec.Ok == true && rec.Exhausted;
+
+        var kind = IconKind.Unconfigured;
+        if (iconKey == null) kind = IconKind.Unconfigured;
+        else if (iconFailed) kind = IconKind.Failed;
+        else if (iconExhausted) kind = IconKind.Exhausted;
+        else if (hasData) kind = IconKind.Ok;
+
+        var iconText = "";
+        if (kind == IconKind.Failed) iconText = "!";
+        else if (kind == IconKind.Exhausted) iconText = "0";
+        else if (kind == IconKind.Ok) iconText = pct!.Value.ToString(Inv);
+
+        var arcPct = kind == IconKind.Ok ? pct!.Value : kind == IconKind.Failed && hasData ? pct!.Value : 0;
+
+        var title = "血条余额";
+        if (iconKey != null && iconGroup != null && (hasData || iconFailed || iconExhausted))
+        {
+            title = "血条余额 · " + iconGroup.Name + "/" + iconKey.Name;
+            if (iconExhausted)
+            {
+                title += " · 已用尽";
+                if (rec!.Total is double t2 && t2 > 0)
+                    title += "（剩余 ¥0 / ¥" + FmtMoney(t2) + "）";
+            }
+            else if (hasData)
+            {
+                title += " · 剩余 ¥" + FmtMoney(remain) + " / ¥" + FmtMoney(rec!.Total!.Value) +
+                         "（" + pct!.Value.ToString(Inv) + "%）";
+            }
+        }
+        if (iconFailed) title += " · ⚠ 采样失败";
+
+        return new ActionState(kind, iconText, arcPct, pct, remain, title);
+    }
+}
+
+/// <summary>采样编排：与扩展 background.js 同口径（采样完成后重读最新状态，只合并在存的密钥）</summary>
+public static class SamplingEngine
+{
+    private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
+
+    public static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    public static async Task<AppState> SampleAllAsync()
+    {
+        var startedAt = NowMs();
+        var config = Storage.Load();
+        var results = new List<(string KeyId, FetchResult Res, long At)>();
+
+        var jobs = new List<Task>();
+        foreach (var g in config.Groups)
+        {
+            foreach (var k in g.Keys)
+            {
+                var keyId = k.Id;
+                var baseUrl = g.BaseUrl;
+                var secret = k.Secret;
+                jobs.Add(Task.Run(async () =>
+                {
+                    var res = await PackyAdapter.FetchUsageAsync(Http, baseUrl, secret).ConfigureAwait(false);
+                    lock (results) results.Add((keyId, res, NowMs()));
+                }));
+            }
+        }
+        await Task.WhenAll(jobs).ConfigureAwait(false);
+
+        // 采样期间配置可能已变化：重读最新状态，只合并仍存在的密钥
+        var fresh = Storage.Load();
+        var live = new HashSet<string>();
+        foreach (var g in fresh.Groups)
+            foreach (var k in g.Keys) live.Add(k.Id);
+        foreach (var r in results)
+        {
+            if (live.Contains(r.KeyId)) Algorithms.RecordSample(fresh, r.KeyId, r.Res, r.At);
+        }
+        fresh.LastSampleAt = startedAt;
+        Storage.PruneHistory(fresh, startedAt);
+        Storage.PruneOrphans(fresh);
+        Storage.Save(fresh);
+        return fresh;
+    }
+}

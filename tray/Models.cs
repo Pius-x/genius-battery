@@ -1,0 +1,53 @@
+namespace BloodBarTray;
+
+public sealed class Settings
+{
+    public int IntervalMin { get; set; } = 10;
+    public string? IconKeyId { get; set; }
+}
+
+public sealed class KeyConfig
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Secret { get; set; } = "";
+}
+
+public sealed class GroupConfig
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string BaseUrl { get; set; } = "";
+    public string Adapter { get; set; } = "packy";
+    public List<KeyConfig> Keys { get; set; } = new();
+}
+
+public sealed class LatestRecord
+{
+    public bool Ok { get; set; }
+    public bool Exhausted { get; set; }
+    public double? Used { get; set; }
+    public double? Total { get; set; }
+    public double? Remain { get; set; }
+    public double? Pct { get; set; }
+    public double? Today { get; set; }
+    public string Day { get; set; } = "";
+    public long At { get; set; }
+    public string? Err { get; set; }
+}
+
+public sealed class HistoryPoint
+{
+    public long T { get; set; }
+    public double Today { get; set; }
+    public bool? Reset { get; set; }
+}
+
+public sealed class AppState
+{
+    public Settings Settings { get; set; } = new();
+    public List<GroupConfig> Groups { get; set; } = new();
+    public Dictionary<string, LatestRecord> Latest { get; set; } = new();
+    public Dictionary<string, Dictionary<string, List<HistoryPoint>>> History { get; set; } = new();
+    public long LastSampleAt { get; set; }
+}

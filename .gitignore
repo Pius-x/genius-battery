@@ -1,0 +1,7 @@
+# 托盘应用构建产物
+tray/bin/
+tray/obj/
+
+# 本地临时预览 / 截图
+_tmp_preview/
+*.user

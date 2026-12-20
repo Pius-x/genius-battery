@@ -2,6 +2,8 @@
 
 Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图标显示 API 额度余量，点击弹出小窗查看当前密钥详情、当日消耗曲线（可回看近 30 天，含按尺度条件显示的今日上限参考线）与每日统计。支持多个 baseUrl 分组、每组多个密钥、可选采样周期。
 
+另附带一个独立的 **Windows 托盘应用**（`tray/`，C# / .NET 10 WinForms）：任务栏托盘图标 + 同款弹窗，自己保存配置、独立采样，**关闭 Chrome 也能持续更新**。
+
 > 状态：**设计定稿，已实现**。唯一事实源是 [`docs/SPEC.md`](docs/SPEC.md)，视觉原型在 `prototype/`。
 
 ## 定稿信息
@@ -10,7 +12,7 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 |---|---|
 | 显示名（扩展 name / 界面标题） | **血条余额** |
 | 项目名 / 仓库名 | `genius-battery` |
-| 类型 | Chrome MV3 扩展，纯原生 HTML/CSS/JS，无构建、无依赖、无远程脚本 |
+| 类型 | Chrome MV3 扩展，纯原生 HTML/CSS/JS，无构建、无依赖、无远程脚本；外加 `tray/` Windows 托盘应用（C# WinForms，独立运行） |
 | 采样周期选项 | 5 / **10（默认）** / 20 / 30 / 60 / 120 分钟（全局一个设置） |
 | 首个适配器 | `packy`（Packy 用量接口）；架构预留其它 baseUrl / 适配器 |
 | 展示入口 | 工具栏图标（圆环进度 + 中心百分比 + hover 文本）→ 点击弹出 popup 小窗；**不打开网页、不起本地服务** |
@@ -54,6 +56,19 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 ├── icons/                    icon16/32/48/128.png
 ├── scripts/gen-icons.mjs     生成图标 PNG（node scripts/gen-icons.mjs）
 ├── tests/                    Node 单测（node --test tests/）
+├── tray/                     Windows 托盘应用（C# / .NET 10 WinForms，方案 A 独立采样）
+│   ├── BloodBarTray.csproj
+│   ├── Program.cs            入口（--selftest 自检 / --preview 原型截图）
+│   ├── Models.cs  Storage.cs 数据模型与 %APPDATA%\BloodBarTray\state.json 读写
+│   ├── Logic.cs              适配器、采样、今日消耗/重置/今日上限算法（镜像扩展口径）
+│   ├── IconPainter.cs        托盘圆环图标（GDI+ 自绘）
+│   ├── Theme.cs  Startup.cs  深浅配色（跟随系统）/ 开机自启（HKCU Run）
+│   ├── UiControls.cs         自绘图表、按钮、菜单渲染
+│   ├── PopupForm.cs          托盘弹出的 360px 面板
+│   ├── SettingsForm.cs       设置窗（采样周期 / 分组 / 多密钥）
+│   ├── TrayContext.cs        托盘图标、菜单、定时采样
+│   ├── SelfTest.cs           无 UI 自检（84 项）
+│   └── Preview.cs            开发用原型截图（--preview）
 └── prototype/
     ├── popup-history.html    新功能定稿原型（当日曲线回看含条件性今日上限线 + 每日统计 + 额度重置）
     ├── popup.html            初版 Popup 原型
@@ -70,8 +85,38 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 3. 打开设置页，添加分组（如 Base URL `https://www.packyapi.net`、适配器 `packy`）与密钥并保存，按提示授权域名；在 popup 顶栏选择要展示的密钥即可。
 4. 在仓库根目录运行 `node --test` 执行全部单元测试（覆盖 today/重置算法、适配器解析、裁剪、今日上限、background 流程等）。
 
+## Windows 托盘应用（`tray/`）
+
+方案 A：托盘独立运行——自己存配置、独立采样，**不依赖 Chrome，浏览器关着也能更新**。算法与展示口径与扩展一致（今日消耗/额度重置/今日上限滚动算法、圆环图标配色、余额进度条、已用尽/失败处理）。
+
+- **托盘图标**：同款圆环 + 中心数字（≥50% 绿 / 20–50% 橙 / <20% 红；已用尽暗红环 + `0`；失败红环 + `!`；未配置灰空环），鼠标悬停显示「血条余额 · 分组/密钥 · 剩余 ¥x / ¥y（z%）」。
+- **左键点击托盘**：弹出 360px 无边框面板（密钥切换、环形仪表、三行数据、错误/已用尽提示条、当日曲线含今日上限线、每日统计柱状图、刷新、设置入口）。
+- **右键菜单**：打开面板 / 设置… / 立即刷新 / 开机自启（写 `HKCU\...\Run`）/ 退出。
+- **设置窗**：采样周期、分组（名称、Base URL、适配器）、多密钥（名称、secret 掩码 / 显示明文）。
+- **主题**：跟随 Windows 应用主题（`AppsUseLightTheme`）切换深/浅两套配色。
+- **数据位置**：`%APPDATA%\BloodBarTray\state.json`（结构与扩展 state 一致；文件损坏时备份为 `.bad` 后从空白开始）。
+- **单实例**：重复启动只保留第一个进程。
+
+### 构建与运行（需要 .NET 10 SDK，Windows）
+
+```bash
+dotnet build tray/BloodBarTray.csproj -c Release
+dotnet run --project tray -c Release                              # 启动托盘（首次运行会打开设置窗）
+./tray/bin/Release/net10.0-windows/BloodBarTray.exe --selftest    # 无 UI 自检（84 项）
+./tray/bin/Release/net10.0-windows/BloodBarTray.exe --preview out.png curve dark   # 开发用：导出弹窗预览图（curve|stats|settings|icons）
+```
+
+发布单文件（可选）：
+
+```bash
+dotnet publish tray/BloodBarTray.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
+```
+
+> 托盘与 Chrome 扩展的数据相互独立：托盘不读取 `chrome.storage.local`，首次运行需在设置窗重新填写分组与密钥。
+
 ## 关键限制
 
 - **浏览器完全退出后扩展无法采样**（MV3 生命周期）；Chrome 启动时若已超过采样周期会立即补采一次。
 - 今日上限按自然月工作日（周一至周五，不含法定节假日/调休）滚动计算；只在当日曲线且 Y 轴尺度已覆盖上限时显示。
-- 独立运行，不读写其它工具的本地数据文件；密钥仅保存在用户本机 `chrome.storage.local`，仅用于请求所属分组配置的 Base URL。
+- 独立运行，不读写其它工具的本地数据文件；扩展的密钥仅保存在用户本机 `chrome.storage.local`，托盘的密钥仅保存在 `%APPDATA%\BloodBarTray\state.json`，均只用于请求所属分组配置的 Base URL。
+- 托盘应用不随 Chrome 扩展安装，需要单独构建 / 运行；不是 Windows 服务，需保持当前用户登录并运行该托盘进程（可勾选「开机自启」）。

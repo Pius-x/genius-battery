@@ -341,6 +341,12 @@ genius-battery/
 ├── icons/  icon16.png icon32.png icon48.png icon128.png
 ├── scripts/gen-icons.mjs       # 生成 icons/*.png（无依赖，手写 PNG）
 ├── tests/                      # Node 单测（仓库根目录 node --test）
+├── tray/                       # Windows 托盘应用（C# / .NET 10 WinForms，独立运行；见第 14 节）
+│   ├── BloodBarTray.csproj
+│   ├── Program.cs  Models.cs  Storage.cs  Logic.cs
+│   ├── IconPainter.cs  Theme.cs  Startup.cs  UiControls.cs
+│   ├── PopupForm.cs  SettingsForm.cs  TrayContext.cs
+│   ├── SelfTest.cs  Preview.cs
 ├── docs/SPEC.md
 ├── README.md
 └── prototype/...（不改；新功能原型见 prototype/popup-history.html）
@@ -390,7 +396,7 @@ genius-battery/
 
 ## 12. 边界、限制与不做的事
 
-- **浏览器完全退出后不能定期采样**（Chrome MV3 扩展生命周期限制）：没有后台进程；Chrome 启动时若超周期补采一次；关闭期间的曲线点缺失（直接按已有采样点连线，不插值）。不要用「关闭后继续运行后台应用」之类的假设。
+- **浏览器完全退出后不能定期采样**（Chrome MV3 扩展生命周期限制）：没有后台进程；Chrome 启动时若超周期补采一次；关闭期间的曲线点缺失（直接按已有采样点连线，不插值）。需要关浏览器也继续更新时使用 `tray/` 托盘应用（第 14 节，独立配置、独立采样）。
 - 不引入任何远程脚本/CDN（MV3 CSP 禁止远程代码）；图表用手写 SVG。
 - 不做网页内嵌卡片 / 不打开网页 / 不起本地服务；展示入口只有工具栏图标 + popup + options。
 - 不做自定义字段映射 UI（`custom` 适配器 v1 只留接口）；历史曲线只回看近 30 天（与 history 保留一致），不做跨月/全年视图；每日统计只展示柱状图，不做汇总卡与明细列表；今日上限线仅在当日曲线中按尺度条件显示。
@@ -411,3 +417,41 @@ genius-battery/
 - `prototype/archive/` — 过程稿（popup 4 变体、旧总览），仅供对照，不要求实现。
 - 颜色变量：bg `#15161a`、panel `#24262c`、panel-2 `#2c2f36`、line `#3a3d46`、text `#e8eaee`、muted `#9aa0ab`、green `#34d399`、orange `#f5a524`、red `#f04d4d`、blue `#5aa9ff`。
 - 字体：`"Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif`。
+
+---
+
+## 14. Windows 托盘应用（方案 A，`tray/`）
+
+目标：任务栏托盘常驻，**关闭 Chrome 也能更新**；不依赖扩展的 service worker 与 `chrome.storage`，自己保存配置、独立采样；展示与算法口径与扩展保持一致。
+
+### 14.1 工程与运行
+- `tray/BloodBarTray.csproj`：C# / .NET 10 WinForms（`net10.0-windows`，`UseWindowsForms`），无第三方依赖。
+- 入口 `Program.cs`：单实例 Mutex `BloodBarTray_SingleInstance`；`--selftest` 无 UI 自检（84 项）；`--preview out.png <curve|stats|settings|icons> [light|dark]` 开发用原型截图。
+- 数据文件：`%APPDATA%\BloodBarTray\state.json`（结构与第 3 节 state 一致：`settings / groups / latest / history / lastSampleAt`；camelCase、缩进、省略 null）；损坏时备份 `.bad` 后从空白开始；写入用 tmp 后移动覆盖。
+- 开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 值 `BloodBarTray`，右键菜单可切换。
+- 首次运行（没有分组 / 没有密钥）自动打开设置窗。
+
+### 14.2 采样与算法（与扩展同口径）
+- 适配器 `packy`：GET `<baseUrl>/api/usage/token/`，`Authorization: Bearer <secret>`，`Accept: application/json`，15s 超时；`code === true` 时 `used = (total_granted - total_available) / 500000`、`total = total_granted / 500000`；失败 `HTTP <status> <message>`，`exhausted = /额度已用尽|RemainQuota\s*=\s*-/`（其它 401 不算 exhausted）。
+- `today` / 重置规则同 5.2；`exhausted` 记为 `ok:true, exhausted:true, remain:0, pct:0`，保留旧 used/total/today 且不追加 history；真正失败 `ok:false` 保留旧字段、不追加 history；history 保留 30 天、按 t 升序去重；裁剪 / 孤儿清理同扩展。
+- 定时采样：按 `settings.intervalMin`（5/10/20/30/60/120，默认 10）的 WinForms Timer；启动时若距上次采样超过周期立即补采；「立即刷新」与面板刷新按钮共用串行采样（在途时复用同一个 Task）。
+- 采样完成后重读 state.json，只合并在存密钥（防止采样期间配置变更后复活已删密钥）。
+
+### 14.3 托盘图标 / 菜单
+- 图标：方案 C 同款自绘圆环（32px GDI+ 绘制后转 Icon，Windows 托盘按需缩放）：深色内盘 `#24262c`、环宽 `0.115×size`、数字字号 0.66 / 0.43（3 位）/ 0.72（`!`）；正常三档 + exhausted 暗红轨道 + `0` + failed 红环 + `!` + unconfigured 灰空环；仅判断当前图标展示密钥（`settings.iconKeyId`）。
+- Tooltip：`NotifyIcon.Text`（≤63 字符），文案同扩展 `computeActionState.title`。
+- 左键：在光标上方弹出面板（受屏幕工作区夹紧；350ms 防抖避免面板失焦隐藏后立刻重开）；右键菜单：打开面板 / 设置… / 立即刷新 / 开机自启 / 退出；菜单配色跟随深浅主题。
+- 图标密钥切换（面板顶栏）、采样周期改变即时生效：写 state.json 并刷新图标 / 重排定时器。
+
+### 14.4 面板（PopupForm）与设置窗（SettingsForm）
+- 面板：360px 无边框、深 / 浅两套配色（跟随 `AppsUseLightTheme`），布局与扩展 popup 一致：顶栏（标题 + 密钥下拉按钮 + 刷新按钮最小旋转 800ms / 成功后 ✓ 禁用 3s）、环形仪表 + 三行数据、红色失败条 / 橙色已用尽条、tab（当日曲线 / 每日统计，固定 196px 高）、当日曲线（日期回看 30 天、重置点、今日上限条件线）、每日统计（7/14/30 天、点击柱跳转曲线）、底栏（设置 + 更新于时间 / 周期）。
+- 点击面板外（失焦）或 Esc 隐藏；密钥下拉菜单展开时不隐藏。
+- 设置窗：采样周期下拉、分组选择 + 新增 / 删除、分组名 / Base URL / 只读适配器 `packy`、密钥列表 + 新增 / 删除（二次确认）、密钥名称 / secret（掩码显示、显示明文开关）、取消 / 保存；保存前校验（分组名、URL、密钥名、secret 非空），清理孤儿、修正失效 `iconKeyId`，保存后立即采样一次。
+
+### 14.5 验收（托盘）
+- [ ] `dotnet build tray/BloodBarTray.csproj -c Release` 0 警告 0 错误；`BloodBarTray.exe --selftest` 全部通过
+- [ ] 首次运行打开设置窗；保存分组 + 密钥后托盘出现圆环图标，采样成功显示数字与 tooltip
+- [ ] 左键打开面板（与扩展同款内容），右键菜单各项可用（立即刷新 / 打开面板 / 设置 / 开机自启 / 退出）
+- [ ] 关闭 Chrome 后托盘仍按采样周期更新
+- [ ] 采样失败 / 已用尽 / 未配置 / 额度重置 / 跨天回落 / 今日上限线 行为与扩展一致
+- [ ] 深浅主题跟随 Windows 应用主题

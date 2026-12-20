@@ -1,0 +1,105 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace BloodBarTray;
+
+public static class Storage
+{
+    public static readonly int[] Intervals = { 5, 10, 20, 30, 60, 120 };
+    public const int HistoryDays = 30;
+
+    public static string DataDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BloodBarTray");
+
+    public static string StatePath => Path.Combine(DataDir, "state.json");
+
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public static AppState Load()
+    {
+        try
+        {
+            if (!File.Exists(StatePath)) return new AppState();
+            var json = File.ReadAllText(StatePath);
+            var state = JsonSerializer.Deserialize<AppState>(json, JsonOpts) ?? new AppState();
+            return Normalize(state);
+        }
+        catch
+        {
+            // 文件损坏时保留现场，从空白状态开始
+            try { File.Move(StatePath, StatePath + ".bad", true); } catch { }
+            return new AppState();
+        }
+    }
+
+    public static void Save(AppState state)
+    {
+        Directory.CreateDirectory(DataDir);
+        var json = JsonSerializer.Serialize(state, JsonOpts);
+        var tmp = StatePath + ".tmp";
+        File.WriteAllText(tmp, json);
+        File.Move(tmp, StatePath, true);
+    }
+
+    public static AppState Clone(AppState state) =>
+        JsonSerializer.Deserialize<AppState>(JsonSerializer.Serialize(state, JsonOpts), JsonOpts) ?? new AppState();
+
+    public static AppState Normalize(AppState state)
+    {
+        state.Settings ??= new Settings();
+        state.Groups ??= new List<GroupConfig>();
+        state.Latest ??= new Dictionary<string, LatestRecord>();
+        state.History ??= new Dictionary<string, Dictionary<string, List<HistoryPoint>>>();
+        if (!Intervals.Contains(state.Settings.IntervalMin)) state.Settings.IntervalMin = 10;
+        foreach (var g in state.Groups)
+        {
+            g.Keys ??= new List<KeyConfig>();
+            if (string.IsNullOrEmpty(g.Adapter)) g.Adapter = "packy";
+        }
+        return state;
+    }
+
+    /// <summary>保留前 6 位 + 10 个圆点 + 后 4 位；长度不足 10 时全部圆点</summary>
+    public static string MaskSecret(string? secret)
+    {
+        var s = secret ?? "";
+        if (s.Length == 0) return "";
+        if (s.Length < 10) return new string('•', s.Length);
+        return s.Substring(0, 6) + "••••••••••" + s.Substring(s.Length - 4);
+    }
+
+    public static string NewId() => Guid.NewGuid().ToString();
+
+    /// <summary>裁剪 history 中早于「今天 - (keepDays - 1)」的日期；删空的 key</summary>
+    public static void PruneHistory(AppState state, long nowMs, int keepDays = HistoryDays)
+    {
+        var today = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime.Date;
+        var cutoffKey = Algorithms.LocalDayKey(today.AddDays(-(keepDays - 1)));
+        foreach (var keyId in state.History.Keys.ToList())
+        {
+            var days = state.History[keyId];
+            foreach (var day in days.Keys.ToList())
+            {
+                if (string.CompareOrdinal(day, cutoffKey) < 0) days.Remove(day);
+            }
+            if (days.Count == 0) state.History.Remove(keyId);
+        }
+    }
+
+    /// <summary>清理已删除密钥对应的 latest / history</summary>
+    public static void PruneOrphans(AppState state)
+    {
+        var live = new HashSet<string>();
+        foreach (var g in state.Groups)
+            foreach (var k in g.Keys) live.Add(k.Id);
+        foreach (var id in state.Latest.Keys.ToList())
+            if (!live.Contains(id)) state.Latest.Remove(id);
+        foreach (var id in state.History.Keys.ToList())
+            if (!live.Contains(id)) state.History.Remove(id);
+    }
+}
