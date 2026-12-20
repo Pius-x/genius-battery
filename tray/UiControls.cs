@@ -309,18 +309,18 @@ public sealed class ChartPanel : Control
         using (var orangeRing = new Pen(_pal.Orange, 1.4f))
         using (var bgBrush = new SolidBrush(_pal.ChartBg))
         using (var resetFont = DrawUtil.Font(7.5f))
-        foreach (var p in series.Where(p => p.Reset))
-        {
-            var px = X(p.H);
-            var py = Y(p.Today);
-            g.DrawLine(orangePen, px, T, px, T + plotH);
-            g.FillEllipse(bgBrush, px - 2.4f, py - 2.4f, 4.8f, 4.8f);
-            g.DrawEllipse(orangeRing, px - 2.4f, py - 2.4f, 4.8f, 4.8f);
-            var anchorRight = px > L + plotW * 0.75;
-            using var sf = new StringFormat { Alignment = anchorRight ? StringAlignment.Far : StringAlignment.Near };
-            var tx = anchorRight ? px - 3 : px + 3;
-            g.DrawString("额度重置", resetFont, orange, new RectangleF(anchorRight ? tx - 60 : tx, T - 3, 60, 12), sf);
-        }
+            foreach (var p in series.Where(p => p.Reset))
+            {
+                var px = X(p.H);
+                var py = Y(p.Today);
+                g.DrawLine(orangePen, px, T, px, T + plotH);
+                g.FillEllipse(bgBrush, px - 2.4f, py - 2.4f, 4.8f, 4.8f);
+                g.DrawEllipse(orangeRing, px - 2.4f, py - 2.4f, 4.8f, 4.8f);
+                var anchorRight = px > L + plotW * 0.75;
+                using var sf = new StringFormat { Alignment = anchorRight ? StringAlignment.Far : StringAlignment.Near };
+                var tx = anchorRight ? px - 3 : px + 3;
+                g.DrawString("额度重置", resetFont, orange, new RectangleF(anchorRight ? tx - 60 : tx, T - 3, 60, 12), sf);
+            }
 
         // 末点实心圆
         if (!series[^1].Reset)

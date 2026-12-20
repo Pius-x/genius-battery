@@ -62,6 +62,7 @@ public sealed class PopupForm : Form
     private readonly ChipLabel _keyBtn = new();
     private readonly FlatButton _refresh = new();
     private ContextMenuStrip? _keyMenu;
+    private bool _keyMenuOpen;
 
     // 主区
     private readonly RingPanel _ring = new();
@@ -270,10 +271,12 @@ public sealed class PopupForm : Form
             };
             menu.Items.Add(item);
         }
+        _keyMenuOpen = true;
         _keyMenu?.Dispose();
         _keyMenu = menu;
         menu.Closed += (_, __) =>
         {
+            _keyMenuOpen = false;
             menu.Dispose();
             if (ReferenceEquals(_keyMenu, menu)) _keyMenu = null;
         };
@@ -340,7 +343,7 @@ public sealed class PopupForm : Form
     {
         base.OnDeactivate(e);
         // 密钥下拉菜单展开时面板失焦不隐藏
-        if (_keyMenu != null && _keyMenu.Visible) return;
+        if (_keyMenuOpen) return;
         if (Visible) Hide();
     }
 

@@ -160,8 +160,13 @@ public sealed class TrayContext : ApplicationContext
     {
         if (_popup == null)
         {
-            _popup = new PopupForm(this);
-            _popup.Hidden += () => _lastPopupHiddenAt = NowMs();
+            var popup = new PopupForm(this);
+            popup.Hidden += () => _lastPopupHiddenAt = NowMs();
+            popup.FormClosed += (_, __) =>
+            {
+                if (ReferenceEquals(_popup, popup)) _popup = null;
+            };
+            _popup = popup;
         }
         return _popup;
     }
