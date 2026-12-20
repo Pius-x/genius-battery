@@ -11,7 +11,7 @@
 |---|---|
 | 显示名（扩展 `name`、界面标题） | **血条余额** |
 | 项目名 / 仓库名 | `genius-battery` |
-| 工作目录 | 本文件所在仓库根目录 |
+| 代码位置 | 扩展在仓库 `extension/` 目录（加载已解压扩展时选这一层）；Windows 托盘应用在 `tray/`（第 14 节）；原型在 `prototype/` |
 | 形态 | Chrome 扩展，**Manifest V3**，纯原生 HTML/CSS/JS，**无构建、无依赖、无远程脚本**（MV3 CSP 禁止远程代码，图表用原生 SVG 手绘） |
 | 目标浏览器 | Chrome（MV3 兼容，建议 110+）；只做 Chrome，不做 Firefox |
 | 入口 | 工具栏图标（圆环 + 自绘百分比）+ 点击弹出 popup 小窗 + 设置页（options）；**不打开网页、不起本地服务** |
@@ -325,22 +325,23 @@ export const adapters = {
 
 ```
 genius-battery/
-├── manifest.json
-├── background.js               # service worker (type: module)
-├── src/
-│   ├── storage.js              # 默认值、读取/写入、裁剪 history、掩码工具
-│   ├── format.js               # fmtMoney / niceStep / hm 等纯格式化函数
-│   ├── stats.js                # 含今天剩余工作日 + 今日上限 + 参考线可见性（纯函数）
-│   ├── adapters.js             # packy 适配器 + registry（预留 custom）
-│   ├── sample.js               # today/重置算法、recordSample（可单测纯函数）
-│   └── action-icon.js          # 画圆环图标、设 title（含纯状态计算 computeActionState）
-├── popup/
-│   └── popup.html  popup.css  popup.js
-├── options/
-│   └── options.html  options.css  options.js
-├── icons/  icon16.png icon32.png icon48.png icon128.png
-├── scripts/gen-icons.mjs       # 生成 icons/*.png（无依赖，手写 PNG）
-├── tests/                      # Node 单测（仓库根目录 node --test）
+├── extension/                  # Chrome MV3 扩展（加载已解压扩展选这一层）
+│   ├── manifest.json
+│   ├── background.js           # service worker (type: module)
+│   ├── src/
+│   │   ├── storage.js          # 默认值、读取/写入、裁剪 history、掩码工具
+│   │   ├── format.js           # fmtMoney / niceStep / hm 等纯格式化函数
+│   │   ├── stats.js            # 含今天剩余工作日 + 今日上限 + 参考线可见性（纯函数）
+│   │   ├── adapters.js         # packy 适配器 + registry（预留 custom）
+│   │   ├── sample.js           # today/重置算法、recordSample（可单测纯函数）
+│   │   └── action-icon.js      # 画圆环图标、设 title（含纯状态计算 computeActionState）
+│   ├── popup/
+│   │   └── popup.html  popup.css  popup.js
+│   ├── options/
+│   │   └── options.html  options.css  options.js
+│   ├── icons/  icon16.png icon32.png icon48.png icon128.png
+│   ├── scripts/gen-icons.mjs   # 生成 icons/*.png（无依赖，手写 PNG）
+│   └── tests/                  # Node 单测（仓库根目录 node --test，或 cd extension && node --test）
 ├── tray/                       # Windows 托盘应用（C# / .NET 10 WinForms，独立运行；见第 14 节）
 │   ├── BloodBarTray.csproj
 │   ├── Program.cs  Models.cs  Storage.cs  Logic.cs
@@ -356,7 +357,7 @@ genius-battery/
 
 ## 10. 实施步骤（逐阶段验收，可先后给用户看）
 
-1. **脚手架**：`manifest.json` + `icons/`（`scripts/gen-icons.mjs` 生成）+ `background.js` → `chrome://extensions` 开启开发者模式 →「加载已解压的扩展程序」→ 选仓库根 → 加载成功、无错误、工具栏出现图标。
+1. **脚手架**：`extension/manifest.json` + `extension/icons/`（`node extension/scripts/gen-icons.mjs` 生成）+ `extension/background.js` → `chrome://extensions` 开启开发者模式 →「加载已解压的扩展程序」→ 选 `extension/` 目录 → 加载成功、无错误、工具栏出现图标。
 2. **存储 + 适配器 + 纯算法**：`storage.js`、`format.js`、`stats.js`、`adapters.js`（packy）、`sample.js` 的纯函数 `computeToday(prev, used, day)`；用 Node 单测覆盖（首次 / 同天递增 / 跨天 / 同天重置累加 / 跨天回落 / history 裁剪 / 掩码 / 适配器解析 / 今日上限 / 参考线可见性）。
 3. **background**：alarm 创建/重建、`onInstalled/onStartup`、`sampleAll()`、`refresh` 消息、`settingsUpdated` 消息、`lastSampleAt` 补采。
 4. **工具栏图标**：`action-icon.js` 动态绘制圆环 + 自绘数字 + title（状态：正常三档/失败!/未配置）。

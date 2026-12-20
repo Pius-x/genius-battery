@@ -42,20 +42,21 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 ├── README.md                 本文件
 ├── docs/
 │   └── SPEC.md               完整实现规格（数据模型、适配器、采样规则、UI 规格、验收清单）
-├── manifest.json             扩展清单（MV3）
-├── background.js             service worker（alarm、采样、消息）
-├── src/
-│   ├── storage.js            默认值 / 读写 / history 裁剪 / 掩码
-│   ├── format.js             金额、刻度、时间格式化
-│   ├── stats.js              含今天剩余工作日与今日上限计算
-│   ├── adapters.js           packy 适配器 + registry
-│   ├── sample.js             今日消耗与重置算法、采样记录
-│   └── action-icon.js        工具栏圆环图标 / title
-├── popup/                    popup.html / popup.css / popup.js
-├── options/                  options.html / options.css / options.js
-├── icons/                    icon16/32/48/128.png
-├── scripts/gen-icons.mjs     生成图标 PNG（node scripts/gen-icons.mjs）
-├── tests/                    Node 单测（node --test tests/）
+├── extension/                Chrome MV3 扩展（chrome://extensions 加载这一层目录）
+│   ├── manifest.json         扩展清单（MV3）
+│   ├── background.js         service worker（alarm、采样、消息）
+│   ├── src/
+│   │   ├── storage.js        默认值 / 读写 / history 裁剪 / 掩码
+│   │   ├── format.js         金额、刻度、时间格式化
+│   │   ├── stats.js          含今天剩余工作日与今日上限计算
+│   │   ├── adapters.js       packy 适配器 + registry
+│   │   ├── sample.js         今日消耗与重置算法、采样记录
+│   │   └── action-icon.js    工具栏圆环图标 / title
+│   ├── popup/                popup.html / popup.css / popup.js
+│   ├── options/              options.html / options.css / options.js
+│   ├── icons/                icon16/32/48/128.png
+│   ├── scripts/gen-icons.mjs 生成图标 PNG（node extension/scripts/gen-icons.mjs）
+│   └── tests/                Node 单测（仓库根目录 node --test）
 ├── tray/                     Windows 托盘应用（C# / .NET 10 WinForms，方案 A 独立采样）
 │   ├── BloodBarTray.csproj
 │   ├── Program.cs            入口（--selftest 自检 / --preview 原型截图）
@@ -69,7 +70,7 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 │   ├── TrayContext.cs        托盘图标、菜单、定时采样
 │   ├── SelfTest.cs           无 UI 自检（84 项）
 │   └── Preview.cs            开发用原型截图（--preview）
-└── prototype/
+└── prototype/                视觉定稿原型（扩展与托盘共用）
     ├── popup-history.html    新功能定稿原型（当日曲线回看含条件性今日上限线 + 每日统计 + 额度重置）
     ├── popup.html            初版 Popup 原型
     ├── options.html          定稿设置页原型
@@ -81,9 +82,20 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 ## 安装与自测
 
 1. 打开 `chrome://extensions`，开启「开发者模式」。
-2. 点「加载已解压的扩展程序」，选择仓库根目录（包含 `manifest.json` 的那一层目录）。
+2. 点「加载已解压的扩展程序」，选择 `extension/` 目录（包含 `manifest.json` 的那一层目录）。
 3. 打开设置页，添加分组（如 Base URL `https://www.packyapi.net`、适配器 `packy`）与密钥并保存，按提示授权域名；在 popup 顶栏选择要展示的密钥即可。
-4. 在仓库根目录运行 `node --test` 执行全部单元测试（覆盖 today/重置算法、适配器解析、裁剪、今日上限、background 流程等）。
+4. 在仓库根目录运行 `node --test` 执行全部单元测试（覆盖 today/重置算法、适配器解析、裁剪、今日上限、background 流程等；也可 `cd extension && node --test`）。
+
+> 目录调整说明：早期版本把扩展文件直接放在仓库根目录。若浏览器里已按旧路径加载过扩展，移除旧条目后重新加载 `extension/` 即可；未打包扩展的 ID 由加载目录决定，换了目录后 `chrome.storage.local` 里的旧配置不会自动带过去，需要在设置页重新填一次分组与密钥（历史曲线从新目录重新积累）。
+
+### 打包分发（zip）
+
+将 `extension/` 下的运行时文件（`manifest.json`、`background.js`、`src/`、`popup/`、`options/`、`icons/`，不含开发用的 `tests/`、`scripts/`）压缩为 zip，**`manifest.json` 位于 zip 根目录**。用途：
+
+- 上传 Chrome Web Store；
+- 发给别人：解压后「加载已解压的扩展程序」选择解压目录。
+
+产物放在 `dist/genius-battery-extension-v<version>.zip`（已 gitignore，不提交）。
 
 ## Windows 托盘应用（`tray/`）
 
@@ -106,11 +118,16 @@ dotnet run --project tray -c Release                              # 启动托盘
 ./tray/bin/Release/net10.0-windows/BloodBarTray.exe --preview out.png curve dark   # 开发用：导出弹窗预览图（curve|stats|settings|icons）
 ```
 
-发布单文件（可选）：
+发布分发产物（单文件 exe，直接输出到 `dist/`，已 gitignore）：
 
 ```bash
-dotnet publish tray/BloodBarTray.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
+dotnet publish tray/BloodBarTray.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o dist
+# 产物：dist/BloodBarTray.exe（单文件，双击即可运行）
 ```
+
+> 开机自启：托盘右键菜单勾选「开机自启」即可（写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值为当前 exe 路径；移动 exe 位置后需重新勾选）。
+
+- 默认发布为**框架依赖**单文件（约 270 KB）：目标机器需要安装 .NET 10 Desktop Runtime（WinForms）；若需要免运行时，把 `--self-contained false` 改为 `true`（体积约 150 MB）。
 
 > 托盘与 Chrome 扩展的数据相互独立：托盘不读取 `chrome.storage.local`，首次运行需在设置窗重新填写分组与密钥。
 

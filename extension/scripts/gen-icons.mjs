@@ -1,5 +1,5 @@
-// 生成 icons/icon{16,32,48,128}.png（无依赖，手写 PNG 编码）
-// 用法：node scripts/gen-icons.mjs
+// 生成 extension/icons/icon{16,32,48,128}.png（无依赖，手写 PNG 编码）
+// 用法：node extension/scripts/gen-icons.mjs
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
