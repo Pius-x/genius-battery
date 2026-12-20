@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "血条余额",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "在工具栏用圆环图标显示 API 额度余量，点击查看当日消耗曲线与每日统计",
   "permissions": ["storage", "alarms", "clipboardWrite"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],

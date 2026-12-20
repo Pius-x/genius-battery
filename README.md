@@ -102,15 +102,15 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 `.github/workflows/build-release.yml` 会在以下时机运行：
 
 - push 到 `main` / Pull Request：跑扩展单测（`node --test`），构建扩展 zip 与托盘 exe 并作为 Actions artifact 上传（不创建 Release）。
-- push `v*` tag（如 `v0.1.0`）：额外创建 GitHub Release，附件为：
+- push `v*` tag（如 `v0.2.0`）：额外创建 GitHub Release，附件为：
   - `genius-battery-extension-v<version>.zip`（Chrome 扩展）
   - `BloodBarTray-<tag>-win-x64.exe`（Windows 托盘单文件 exe）
 
 发布新版本时：
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 ## Windows 托盘应用（`tray/`）
