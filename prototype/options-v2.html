@@ -77,6 +77,26 @@
   .notice.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
   .notice.error { background: var(--err-bg); border-color: var(--err-border); color: var(--err-text); }
 
+  /* ===== 新增：总剩余额度进度条（设置页最上面，仅 key 多于一条时显示） ===== */
+  .summary { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .summary-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .summary-title { font-size: 12px; font-weight: 600; color: var(--text); }
+  .summary-right { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .summary-right b { font-size: 16px; font-weight: 700; color: var(--orange); }
+  .summary-bar { height: 8px; border-radius: 5px; background: var(--track); overflow: hidden; }
+  .summary-fill { height: 100%; border-radius: 5px; background: var(--green); }
+  .summary-fill.orange { background: var(--orange); }
+  .summary-fill.red { background: var(--red); }
+  .summary-meta { font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; }
+  /* 单分组时：分组内总剩余额度 */
+  .group-summary { border: 1px solid var(--line); border-radius: 8px; background: var(--input-bg);
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .group-summary-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    font-size: 11px; color: var(--muted); }
+  .group-summary-head b { font-size: 13px; font-weight: 700; color: var(--orange); }
+  .group-summary-meta { font-size: 10px; color: var(--muted); }
+
   .field-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .field-row .lbl { font-size: 12px; color: var(--muted); min-width: 68px; }
   label.lbl { cursor: default; }
@@ -192,7 +212,16 @@
       <button data-theme="dark" class="active">深色</button>
       <button data-theme="light">浅色</button>
     </div>
-    <span>· 演示了正常 / 已用尽 / 失败 / 未授权 / 编辑态 5 种情况</span>
+    <span>· 分组数：</span>
+    <div class="switch" id="groupSwitch">
+      <button data-groups="2" class="active">2 个分组（顶部总进度）</button>
+      <button data-groups="1">1 个分组（分组内总进度）</button>
+    </div>
+    <span>· 密钥条数：</span>
+    <div class="switch" id="summarySwitch">
+      <button data-multi="1" class="active">多条</button>
+      <button data-multi="0">单条（不显示总剩余）</button>
+    </div>
   </div>
 
   <h1>血条余额 · 设置</h1>
@@ -200,7 +229,15 @@
 
   <div class="win">
     <div class="win-body">
-      <div class="notice warn" id="noticeDemo">未授权 https://api.example.com，该分组无法采样</div>
+      <!-- ===== 总剩余额度：多个分组时显示全部合计（仅总 key 数 > 1 > 显示；含沿用上次成功数据的 key） ===== -->
+      <div class="summary" id="summary">
+        <div class="summary-head">
+          <span class="summary-title">总剩余额度</span>
+          <span class="summary-right"><b>¥785.3</b> / ¥2,104</span>
+        </div>
+        <div class="summary-bar"><div class="summary-fill orange" style="width:37.3%"></div></div>
+        <div class="summary-meta"><span>全部分组合计（5 个有数据，含 1 个沿用上次成功）</span></div>
+      </div>
 
       <div class="field-row">
         <label class="lbl" for="intervalSel">采样周期</label>
@@ -216,7 +253,7 @@
       </div>
 
       <!-- 分组 1 -->
-      <div class="group">
+      <div class="group" id="group1">
         <div class="group-head">
           <label class="lbl" for="gname1">分组名</label>
           <input class="gname" id="gname1" type="text" value="Packy 主账号" placeholder="分组名">
@@ -226,6 +263,12 @@
           <label class="lbl" for="gurl1">Base URL</label>
           <input id="gurl1" type="text" value="https://www.packyapi.net">
           <select title="适配器"><option selected>packy</option></select>
+        </div>
+        <!-- 单分组时：在本分组内显示分组总剩余额度 -->
+        <div class="group-summary" id="groupSummary1" style="display:none">
+          <div class="group-summary-head"><span>分组总剩余额度</span><span><b>¥686.3</b> / ¥2,004</span></div>
+          <div class="summary-bar"><div class="summary-fill orange" style="width:34.3%"></div></div>
+          <div class="group-summary-meta">本分组 4 个有数据密钥合计（含 1 个沿用上次成功）</div>
         </div>
         <div class="key-list">
           <!-- 正常 63% 剩余 -->
@@ -304,7 +347,7 @@
             </div>
             <div class="key-usage">
               <div class="usage-bar"><div class="usage-fill grey" style="width:0%"></div></div>
-              <span class="usage-meta" style="color:var(--red)">最近一次采样失败（HTTP 401 无效的令牌）</span>
+              <span class="usage-meta" style="color:var(--red)">采样失败（HTTP 401 无效的令牌）<span style="color:var(--muted)"> · 沿用上次成功 剩余 ¥200.6 / ¥501</span></span>
             </div>
           </div>
 
@@ -335,12 +378,11 @@
         <button class="add-btn" type="button">+ 添加密钥</button>
       </div>
 
-      <!-- 分组 2：未授权示例 -->
-      <div class="group">
+      <!-- 分组 2 -->
+      <div class="group" id="group2">
         <div class="group-head">
           <label class="lbl" for="gname2">分组名</label>
           <input class="gname" id="gname2" type="text" value="备用分组" placeholder="分组名">
-          <span class="status-chip">⚠ 未授权</span>
           <button class="del" type="button">删除分组</button>
         </div>
         <div class="field-row">
@@ -363,8 +405,8 @@
               <button class="kdel" type="button">删除</button>
             </div>
             <div class="key-usage">
-              <div class="usage-bar"><div class="usage-fill grey" style="width:0%"></div></div>
-              <span class="usage-meta">暂无采样数据</span>
+              <div class="usage-bar"><div class="usage-fill" style="width:99%"></div></div>
+              <span class="usage-meta">剩余 <b>¥99</b> / ¥100</span>
             </div>
           </div>
         </div>
@@ -381,7 +423,8 @@
 
   <div class="footnote">
     <b>说明</b>：密钥只保存在本机 chrome.storage，只用于请求所属分组的 Base URL；列表仅显示掩码，点复制按钮可复制明文。工具栏图标展示哪个密钥由 popup 顶栏最后选择的密钥决定。<br>
-    <b>进度条</b>：长度 = 剩余余额 / 总额（余额越少条越短）；颜色按剩余档位（剩余 ≥50% 绿 / 20–50% 橙 / &lt;20% 红）；已用尽为余额 0（空条），采样失败为灰条 + 红色说明，从未采样为空心轨道。删除操作（分组 / 密钥）按钮标红并需要二次确认；复制按钮绿色、编辑按钮蓝色、完成按钮蓝色；复制成功有底部轻提示「已复制密钥」。
+    <b>进度条</b>：长度 = 剩余余额 / 总额（余额越少条越短）；颜色按剩余档位（剩余 ≥50% 绿 / 20–50% 橙 / &lt;20% 红）；已用尽为余额 0（空条），采样失败为灰条 + 红色说明，从未采样为空心轨道。删除操作（分组 / 密钥）按钮标红并需要二次确认；复制按钮绿色、编辑按钮蓝色、完成按钮蓝色；复制成功有底部轻提示「已复制密钥」。<br>
+    <b>总剩余额度</b>：全部密钥多于一条时才显示；<b>多个分组</b> → 最高处显示全部分组的合计进度（演示 ¥785.3 / ¥2,104 = 37.3%）；<b>只有一个分组</b> → 在该分组卡片内显示本分组总剩余额度（演示 ¥686.3 / ¥2,004 = 34.3%）。数值 = 有采样数据的密钥之和：采样失败但保留上次成功数据的计入（旧令牌 2 沿用 ¥200.6 / ¥501），已用尽计 0（总剩余 ¥0，总额度照算），从未采样的不计入；颜色按总剩余比例档位（≥50% 绿 / 20–50% 橙 / &lt;20% 红）。
   </div>
 </div>
 
@@ -414,6 +457,40 @@
       document.querySelectorAll('#themeSwitch button').forEach(function (x) {
         x.classList.toggle('active', x === b);
       });
+    });
+  });
+
+  // 原型演示：总剩余额度显示规则
+  // - 总密钥数 > 1 才显示（单条密钥时全部隐藏）
+  // - 多个分组 → 页面顶部显示全部分组合计进度
+  // - 单个分组 → 该分组卡片内显示本分组总剩余额度
+  var summary = document.getElementById('summary');
+  var groupSummary1 = document.getElementById('groupSummary1');
+  var group2 = document.getElementById('group2');
+  var demoState = { groups: 2, multi: true };
+  function applySummaryDemo() {
+    var showTop = demoState.multi && demoState.groups > 1;
+    var showInGroup = demoState.multi && demoState.groups === 1;
+    summary.style.display = showTop ? '' : 'none';
+    groupSummary1.style.display = showInGroup ? '' : 'none';
+    group2.style.display = demoState.groups > 1 ? '' : 'none';
+  }
+  document.querySelectorAll('#groupSwitch button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      demoState.groups = Number(b.dataset.groups);
+      document.querySelectorAll('#groupSwitch button').forEach(function (x) {
+        x.classList.toggle('active', x === b);
+      });
+      applySummaryDemo();
+    });
+  });
+  document.querySelectorAll('#summarySwitch button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      demoState.multi = b.dataset.multi === '1';
+      document.querySelectorAll('#summarySwitch button').forEach(function (x) {
+        x.classList.toggle('active', x === b);
+      });
+      applySummaryDemo();
     });
   });
 

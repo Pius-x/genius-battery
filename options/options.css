@@ -109,6 +109,27 @@ select:focus, input[type=text]:focus, input[type=password]:focus {
 .usage-meta { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .usage-meta b { color: var(--text); font-weight: 600; }
 .usage-meta.err { color: var(--red); }
+.usage-meta .stale-note { color: var(--muted); }
+
+/* 总剩余额度：多分组 → 页面最上方合计；单分组 → 分组卡片内（仅全部密钥 > 1 条时显示） */
+.summary { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.summary-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.summary-title { font-size: 12px; font-weight: 600; color: var(--text); }
+.summary-right { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.summary-right b { font-size: 16px; font-weight: 700; }
+.summary-bar { height: 8px; border-radius: 5px; background: var(--track); overflow: hidden; }
+.summary-fill { height: 100%; border-radius: 5px; background: var(--green); }
+.summary-fill.orange { background: var(--orange); }
+.summary-fill.red { background: var(--red); }
+.summary-meta { font-size: 10.5px; color: var(--muted); }
+
+.group-summary { border: 1px solid var(--line); border-radius: 8px; background: var(--input-bg);
+  padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.group-summary-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  font-size: 11px; color: var(--muted); }
+.group-summary-head b { font-size: 13px; font-weight: 700; }
+.group-summary-meta { font-size: 10px; color: var(--muted); }
 
 .add-btn { align-self: flex-start; background: transparent; border: 1px dashed var(--line-strong); color: var(--muted);
   border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }

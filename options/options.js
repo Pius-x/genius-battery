@@ -109,6 +109,7 @@ async function refreshPermissions() {
 }
 
 function renderGroups() {
+  renderTopSummary();
   const wrap = $('groups');
   wrap.innerHTML = '';
   if (!draft.groups.length) {
@@ -120,6 +121,81 @@ function renderGroups() {
   for (const group of draft.groups) {
     wrap.appendChild(buildGroupCard(group));
   }
+}
+
+// ---------- 总剩余额度（多分组 → 顶部合计；单分组 → 分组卡片内） ----------
+// 有上次成功数据的密钥都计入：成功按 remain，已用尽计 0，采样失败但保留上次成功字段的沿用旧值；
+// 从未采样（无 latest 或无有效 total）的不计入。
+function summarizeUsage(keys) {
+  let remain = 0;
+  let total = 0;
+  let counted = 0;
+  let stale = 0;
+  for (const key of keys || []) {
+    const rec = draft.latest ? draft.latest[key.id] : null;
+    if (!rec || typeof rec.total !== 'number' || !(rec.total > 0)) continue;
+    let r;
+    if (rec.exhausted === true) r = 0;
+    else if (typeof rec.remain === 'number') r = Math.max(0, rec.remain);
+    else if (typeof rec.used === 'number') r = Math.max(0, rec.total - rec.used);
+    else continue;
+    remain += r;
+    total += rec.total;
+    counted++;
+    if (rec.ok === false) stale++;
+  }
+  if (!counted || !(total > 0)) return null;
+  remain = Math.round(remain * 1e6) / 1e6;
+  total = Math.round(total * 1e6) / 1e6;
+  const pct = Math.max(0, Math.min(100, Math.round((remain / total) * 100)));
+  return { remain, total, pct, counted, stale };
+}
+
+function summaryColorVar(pct) {
+  return pct < 20 ? 'var(--red)' : pct < 50 ? 'var(--orange)' : 'var(--green)';
+}
+
+function summaryFillClass(pct) {
+  return pct < 20 ? 'red' : pct < 50 ? 'orange' : '';
+}
+
+function summaryMetaText(prefix, stat) {
+  return prefix + '（' + stat.counted + ' 个有数据' + (stat.stale > 0 ? '，含 ' + stat.stale + ' 个沿用上次成功' : '') + '）';
+}
+
+// 多分组时在页面最上方显示全部分组的合计总剩余额度
+function renderTopSummary() {
+  const box = $('summary');
+  const allKeys = draft.groups.flatMap((g) => g.keys || []);
+  const stat = draft.groups.length > 1 && allKeys.length > 1 ? summarizeUsage(allKeys) : null;
+  if (!stat) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  const color = summaryColorVar(stat.pct);
+  box.innerHTML =
+    '<div class="summary-head"><span class="summary-title">总剩余额度</span>' +
+    '<span class="summary-right"><b style="color:' + color + '">¥' + fmtMoney(stat.remain) + '</b> / ¥' + fmtTotal(stat.total) + '</span></div>' +
+    '<div class="summary-bar"><div class="summary-fill ' + summaryFillClass(stat.pct) + '" style="width:' + stat.pct + '%"></div></div>' +
+    '<div class="summary-meta"><span>' + summaryMetaText('全部分组合计', stat) + '</span></div>';
+  box.style.display = 'flex';
+}
+
+// 只有一个分组且密钥多于一条时，在该分组卡片内显示本分组总剩余额度
+function buildGroupSummary(group) {
+  if (draft.groups.length !== 1 || (group.keys || []).length <= 1) return null;
+  const stat = summarizeUsage(group.keys);
+  if (!stat) return null;
+  const color = summaryColorVar(stat.pct);
+  const wrap = el('div', 'group-summary');
+  wrap.innerHTML =
+    '<div class="group-summary-head"><span>分组总剩余额度</span>' +
+    '<span><b style="color:' + color + '">¥' + fmtMoney(stat.remain) + '</b> / ¥' + fmtTotal(stat.total) + '</span></div>' +
+    '<div class="summary-bar"><div class="summary-fill ' + summaryFillClass(stat.pct) + '" style="width:' + stat.pct + '%"></div></div>' +
+    '<div class="group-summary-meta">本分组 ' + stat.counted + ' 个有数据密钥合计' +
+    (stat.stale > 0 ? '（含 ' + stat.stale + ' 个沿用上次成功）' : '') + '</div>';
+  return wrap;
 }
 
 function buildGroupCard(group) {
@@ -192,7 +268,10 @@ function buildGroupCard(group) {
   addKeyBtn.addEventListener('click', () => addKey(group));
 
   updateChip();
-  card.append(head, urlRow, keyList, addKeyBtn);
+  const groupSummary = buildGroupSummary(group);
+  card.append(head, urlRow);
+  if (groupSummary) card.append(groupSummary);
+  card.append(keyList, addKeyBtn);
   return card;
 }
 
@@ -285,7 +364,17 @@ function buildKeyUsage(key) {
     fill.classList.add('grey');
     fill.style.width = '0%';
     meta.classList.add('err');
-    meta.textContent = '最近一次采样失败（' + (rec.err || '未知错误') + '）';
+    const err = rec.err || '未知错误';
+    if (typeof rec.total === 'number' && rec.total > 0) {
+      // 采样失败但保留上次成功数据：沿用上次成功值展示（也计入总剩余额度）
+      const staleRemain =
+        typeof rec.remain === 'number' ? Math.max(0, rec.remain) : Math.max(0, rec.total - (rec.used || 0));
+      meta.innerHTML =
+        '采样失败（' + err + '）<span class="stale-note"> · 沿用上次成功 剩余 ¥' +
+        fmtMoney(staleRemain) + ' / ¥' + fmtTotal(rec.total) + '</span>';
+    } else {
+      meta.textContent = '最近一次采样失败（' + err + '）';
+    }
   } else {
     const total = typeof rec.total === 'number' && rec.total > 0 ? rec.total : 0;
     const remain =
