@@ -70,6 +70,12 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 │   ├── TrayContext.cs        托盘图标、菜单、定时采样
 │   ├── SelfTest.cs           无 UI 自检（84 项）
 │   └── Preview.cs            开发用原型截图（--preview）
+├── scripts/
+│   ├── pack_extension.py     打包扩展 zip（--version 注入版本号，默认取 manifest 版本）
+│   └── check_tag_version.py  校验发布 tag 格式（vX.Y.Z）与递增
+├── .github/workflows/
+│   ├── ci.yml                push main / PR：扩展单测 + 托盘构建自检
+│   └── build-release.yml     push v* tag：校验 tag → 构建 → GitHub Release
 └── prototype/                视觉定稿原型（扩展与托盘共用）
     ├── popup-history.html    新功能定稿原型（当日曲线回看含条件性今日上限线 + 每日统计 + 额度重置）
     ├── popup.html            初版 Popup 原型
@@ -95,22 +101,25 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 - 上传 Chrome Web Store；
 - 发给别人：解压后「加载已解压的扩展程序」选择解压目录。
 
-产物放在 `dist/genius-battery-extension-v<version>.zip`（已 gitignore，不提交）。
+产物放在 `dist/genius-battery-extension-v<version>.zip`（已 gitignore，不提交）。本地打包可运行 `python scripts/pack_extension.py --version <version>`（不传 `--version` 时用 `manifest.json` 当前版本）。
 
-### GitHub Actions 构建与 Release
+### GitHub Actions 构建与 Release（tag 驱动）
 
-`.github/workflows/build-release.yml` 会在以下时机运行：
+两个 workflow：
 
-- push 到 `main` / Pull Request：跑扩展单测（`node --test`），构建扩展 zip 与托盘 exe 并作为 Actions artifact 上传（不创建 Release）。
-- push `v*` tag（如 `v0.2.0`）：额外创建 GitHub Release，附件为：
-  - `genius-battery-extension-v<version>.zip`（Chrome 扩展）
-  - `BloodBarTray-<tag>-win-x64.exe`（Windows 托盘单文件 exe）
+- `.github/workflows/ci.yml`：push 到 `main` / Pull Request 时跑扩展单测（`node --test`）和托盘构建 + `--selftest`，不产出 Release。
+- `.github/workflows/build-release.yml`：**只在推送 `v*` tag 时运行**（`ci.yml` 之外的构建/发布以 tag 为唯一触发条件）：
+  1. `validate-tag`：校验 tag 必须为 `vMAJOR.MINOR.PATCH`（如 `v0.3.0`，不接受 `v0.3` / 预发布后缀），且必须**严格大于仓库已有全部版本 tag**（单调递增）；不合法直接失败。
+  2. `test-extension` / `build-extension` / `build-tray`：**版本号以 tag 为准**（tag 去掉 `v`）——自动注入 zip 内 `manifest.json` 的 `version`，并通过 `-p:Version=` 写入托盘 exe 文件版本；**不需要在代码里改版本号**（仓库内 `manifest.json` / `.csproj` 的版本字段只是本地开发默认值）。
+  3. `release`：创建 GitHub Release，附件：
+     - `genius-battery-extension-v<version>.zip`（Chrome 扩展）
+     - `BloodBarTray-v<version>-win-x64.exe`（Windows 托盘单文件 exe）
 
-发布新版本时：
+发布新版本只需打 tag 并推送（tag 必须递增）：
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 ## Windows 托盘应用（`tray/`）
