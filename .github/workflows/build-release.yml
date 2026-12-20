@@ -14,10 +14,10 @@ jobs:
   test-extension:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Run extension tests
         run: node --test
 
@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: test-extension
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Pack extension zip
         run: |
           python3 - <<'PY'
@@ -45,7 +45,7 @@ jobs:
                   zf.write(os.path.join(root, rel), rel)
           print('packed', out)
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: extension-zip
           path: dist/genius-battery-extension-*.zip
@@ -54,8 +54,8 @@ jobs:
   build-tray:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
       - name: Build and publish tray exe
@@ -67,7 +67,7 @@ jobs:
         run: |
           $p = Start-Process -FilePath "./dist/BloodBarTray.exe" -ArgumentList "--selftest" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "BloodBarTray --selftest failed with exit code $($p.ExitCode)" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tray-exe
           path: dist/BloodBarTray.exe
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-extension, build-tray]
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
       - name: Create GitHub Release
