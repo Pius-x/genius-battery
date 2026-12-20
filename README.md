@@ -97,6 +97,22 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 
 产物放在 `dist/genius-battery-extension-v<version>.zip`（已 gitignore，不提交）。
 
+### GitHub Actions 构建与 Release
+
+`.github/workflows/build-release.yml` 会在以下时机运行：
+
+- push 到 `main` / Pull Request：跑扩展单测（`node --test`），构建扩展 zip 与托盘 exe 并作为 Actions artifact 上传（不创建 Release）。
+- push `v*` tag（如 `v0.1.0`）：额外创建 GitHub Release，附件为：
+  - `genius-battery-extension-v<version>.zip`（Chrome 扩展）
+  - `BloodBarTray-<tag>-win-x64.exe`（Windows 托盘单文件 exe）
+
+发布新版本时：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
 ## Windows 托盘应用（`tray/`）
 
 方案 A：托盘独立运行——自己存配置、独立采样，**不依赖 Chrome，浏览器关着也能更新**。算法与展示口径与扩展一致（今日消耗/额度重置/今日上限滚动算法、圆环图标配色、余额进度条、已用尽/失败处理）。
