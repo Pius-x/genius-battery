@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace BloodBarTray;
@@ -18,6 +19,18 @@ public sealed class SettingsForm : Form
     private readonly TextBox _ksecret = new();
     private readonly CheckBox _showSecret = new();
     private bool _loading;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (ReferenceEquals(_pal, Palette.Light)) return;
+        // 深色主题下把系统标题栏也切成深色，避免白标题栏配深色内容
+        var dark = 1;
+        DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+    }
 
     public SettingsForm(AppState state, Action<AppState> onSaved)
     {

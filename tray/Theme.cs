@@ -3,7 +3,7 @@ using Microsoft.Win32;
 
 namespace BloodBarTray;
 
-/// <summary>配色（与扩展 popup.css 的深 / 浅两套变量一致）</summary>
+/// <summary>托盘配色（Argus 风格深 / 浅两套，跟随系统应用主题）</summary>
 public sealed class Palette
 {
     public Color Bg, Panel, Panel2, HeadBg, ChartBg, PanelActive, Line, LineStrong;
@@ -21,23 +21,23 @@ public sealed class Palette
 
     public static Palette Dark => _dark ??= new Palette
     {
-        Bg = Hex("#15161a"),
-        Panel = Hex("#24262c"),
-        Panel2 = Hex("#2c2f36"),
-        HeadBg = Hex("#262931"),
-        ChartBg = Hex("#1c1e24"),
-        PanelActive = Hex("#33363f"),
-        Line = Hex("#3a3d46"),
-        LineStrong = Hex("#555a66"),
-        Text = Hex("#e8eaee"),
-        Muted = Hex("#9aa0ab"),
+        Bg = Hex("#17181c"),
+        Panel = Hex("#222428"),
+        Panel2 = Hex("#2b2e34"),
+        HeadBg = Hex("#222428"),
+        ChartBg = Hex("#1a1c20"),
+        PanelActive = Hex("#343740"),
+        Line = Hex("#34373e"),
+        LineStrong = Hex("#4b4f59"),
+        Text = Hex("#eef0f3"),
+        Muted = Hex("#8f949f"),
         Green = Hex("#34d399"),
         Orange = Hex("#f5a524"),
         Red = Hex("#f04d4d"),
         Blue = Hex("#5aa9ff"),
-        Grid = Hex("#3a3d46"),
-        Tick = Hex("#7d8490"),
-        Unit = Hex("#6c737f"),
+        Grid = Hex("#2c2f35"),
+        Tick = Hex("#7c828d"),
+        Unit = Hex("#646a75"),
         TipBg = Hex("#101114"),
         TipBorder = Hex("#4a4e58"),
         BarDim = Color.FromArgb(128, 52, 211, 153),

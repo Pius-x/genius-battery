@@ -51,48 +51,6 @@ public static class DrawUtil
         new("Microsoft YaHei UI", sizePx, style, GraphicsUnit.Pixel);
 }
 
-/// <summary>68px 环形电量</summary>
-public sealed class RingPanel : Control
-{
-    public Palette Pal = Palette.Dark;
-    public int ArcPct;
-    public Color ArcColor = Color.Gray;
-    public string CenterText = "—";
-    public Color CenterColor = Color.White;
-
-    public RingPanel()
-    {
-        DoubleBuffered = true;
-        Size = new Size(68, 68);
-        TabStop = false;
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        DrawUtil.InitGraphics(g);
-        g.Clear(Pal.Panel);
-
-        float cx = 34, cy = 34, r = 28;
-        using (var tp = new Pen(Pal.Line, 7f))
-            g.DrawEllipse(tp, cx - r, cy - r, r * 2, r * 2);
-
-        if (ArcPct > 0)
-        {
-            using var ap = new Pen(ArcColor, 7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawArc(ap, cx - r, cy - r, r * 2, r * 2, -90f, ArcPct / 100f * 360f);
-        }
-
-        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        using var fPct = DrawUtil.Font(13f, FontStyle.Bold);
-        using var fLab = DrawUtil.Font(9f);
-        using var cPct = new SolidBrush(CenterColor);
-        using var cLab = new SolidBrush(Pal.Muted);
-        g.DrawString(CenterText, fPct, cPct, new RectangleF(0, 17, 68, 20), sf);
-        g.DrawString("剩余", fLab, cLab, new RectangleF(0, 36, 68, 15), sf);
-    }
-}
-
 /// <summary>当日曲线 / 每日统计柱状图（自绘，支持 hover 浮层、点击柱子）</summary>
 public sealed class ChartPanel : Control
 {
@@ -222,7 +180,12 @@ public sealed class ChartPanel : Control
     {
         var g = e.Graphics;
         DrawUtil.InitGraphics(g);
-        g.Clear(_pal.ChartBg);
+        g.Clear(Parent?.BackColor ?? _pal.Panel);
+
+        // 圆角卡片底
+        var card = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+        DrawUtil.FillRound(g, card, 10f, _pal.ChartBg);
+        DrawUtil.DrawRound(g, card, 10f, _pal.Line, 1f);
 
         var scale = Width / 300f;
         if (scale <= 0) return;
@@ -236,6 +199,7 @@ public sealed class ChartPanel : Control
             return;
         }
 
+        g.TranslateTransform(0.5f, 0.5f);
         g.ScaleTransform(scale, scale);
         if (_isBars) DrawBars(g);
         else DrawCurve(g);
@@ -259,7 +223,7 @@ public sealed class ChartPanel : Control
             g.DrawString(Algorithms.FmtTick(v), tickFont, tickBrush,
                 new RectangleF(L - 45, yy - 5, 40, 12), sfRight);
         }
-        g.DrawString("元", unitFont, unitBrush, new RectangleF(2, T - 3, 20, 10), sfLeft);
+        g.DrawString("元", unitFont, unitBrush, new RectangleF(2, 1, 20, 10), sfLeft);
     }
 
     private void DrawCurve(Graphics g)
@@ -455,52 +419,20 @@ public sealed class ChartPanel : Control
     }
 }
 
-/// <summary>扁平圆角按钮</summary>
-public sealed class FlatButton : Control
-{
-    public Palette Pal = Palette.Dark;
-    public Color Back = Color.Transparent;
-    public Color Border = Color.Transparent;
-    public Color Fore = Color.White;
-    public float Radius = 7f;
-    public bool Bold;
-    public bool Busy;
-
-    public FlatButton()
-    {
-        SetStyle(ControlStyles.SupportsTransparentBackColor, true);
-        DoubleBuffered = true;
-        TabStop = false;
-        Cursor = Cursors.Hand;
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        DrawUtil.InitGraphics(g);
-        g.Clear(Parent?.BackColor ?? Pal.Panel);
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-        if (Back.A > 0) DrawUtil.FillRound(g, rect, Radius, Back);
-        if (Border.A > 0) DrawUtil.DrawRound(g, rect, Radius, Border, 1f);
-        using var font = DrawUtil.Font(11f, Bold ? FontStyle.Bold : FontStyle.Regular);
-        var fore = Enabled ? Fore : Color.FromArgb(110, Fore);
-        using var brush = new SolidBrush(fore);
-        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(Text, font, brush, rect, sf);
-    }
-}
-
 /// <summary>带圆角背景的标签按钮（tab、range、link）</summary>
 public sealed class ChipLabel : Control
 {
     public Palette Pal = Palette.Dark;
     public Color Back = Color.Transparent;
+    public Color HoverBack = Color.Transparent;
     public Color Border = Color.Transparent;
     public Color Fore = Color.White;
     public float Radius = 6f;
+    public float FontSize = 11.5f;
     public bool Bold;
     public bool Ellipsis;
     public StringAlignment Align = StringAlignment.Center;
+    private bool _hover;
 
     public ChipLabel()
     {
@@ -510,15 +442,31 @@ public sealed class ChipLabel : Control
         Cursor = Cursors.Hand;
     }
 
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        _hover = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hover = false;
+        Invalidate();
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         DrawUtil.InitGraphics(g);
         g.Clear(Parent?.BackColor ?? Pal.Panel);
         var rect = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-        if (Back.A > 0) DrawUtil.FillRound(g, rect, Radius, Back);
+        var back = Back;
+        if (back.A == 0 && _hover && Enabled) back = HoverBack;
+        if (back.A > 0) DrawUtil.FillRound(g, rect, Radius, back);
         if (Border.A > 0) DrawUtil.DrawRound(g, rect, Radius, Border, 1f);
-        using var font = DrawUtil.Font(11f, Bold ? FontStyle.Bold : FontStyle.Regular);
+        using var font = DrawUtil.Font(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular);
         var fore = Enabled ? Fore : Color.FromArgb(110, Fore);
         using var brush = new SolidBrush(fore);
         using var sf = new StringFormat { Alignment = Align, LineAlignment = StringAlignment.Center };
