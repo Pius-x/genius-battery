@@ -13,4 +13,9 @@
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- 托盘图标直接复用浏览器扩展的静态图标（PNG 位图，嵌入后在 IconPainter 中加载） -->
+    <EmbeddedResource Include="..\extension\icons\icon32.png" Link="Assets\icon32.png" LogicalName="BloodBarTray.icon32.png" />
+  </ItemGroup>
+
 </Project>

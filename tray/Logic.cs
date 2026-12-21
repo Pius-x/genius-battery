@@ -121,11 +121,44 @@ public enum IconKind
 
 public sealed record ActionState(IconKind Kind, string IconText, int ArcPct, int? Pct, double Remain, string Title);
 
+/// <summary>全部密钥总剩余额度汇总（口径同扩展设置页：有有效总额的密钥才计入）</summary>
+public readonly record struct UsageTotal(double Remain, double Total, bool HasData)
+{
+    public int Pct => Total > 0
+        ? Math.Clamp((int)Math.Round(Remain / Total * 100, MidpointRounding.AwayFromZero), 0, 100)
+        : 0;
+}
+
 public static class Algorithms
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     public static double Round6(double v) => Math.Round(v, 6, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// 全部密钥总剩余额度汇总（口径同扩展设置页）：有有效 total 的密钥才计入——采样失败但保留上次成功数据的计入、
+    /// 已用尽 exhausted 剩余计 0 且总额照算、从未采样不计入。
+    /// </summary>
+    public static UsageTotal SumUsage(AppState? state)
+    {
+        double remain = 0, total = 0;
+        if (state?.Groups != null)
+        {
+            foreach (var g in state.Groups)
+            {
+                if (g.Keys == null) continue;
+                foreach (var k in g.Keys)
+                {
+                    if (state.Latest == null || !state.Latest.TryGetValue(k.Id, out var rec)) continue;
+                    if (rec?.Total is not double t || t <= 0) continue;
+                    total += t;
+                    if (rec.Exhausted) continue;
+                    remain += Math.Max(0, rec.Remain ?? Math.Max(0, t - (rec.Used ?? 0)));
+                }
+            }
+        }
+        return new UsageTotal(remain, total, total > 0);
+    }
 
     public static string LocalDayKey(DateTime d) =>
         d.Year.ToString("0000", Inv) + "-" + d.Month.ToString("00", Inv) + "-" + d.Day.ToString("00", Inv);
@@ -381,10 +414,10 @@ public static class Algorithms
 
         var arcPct = kind == IconKind.Ok ? pct!.Value : kind == IconKind.Failed && hasData ? pct!.Value : 0;
 
-        var title = "血条余额";
+        var title = "Genius Battery";
         if (iconKey != null && iconGroup != null && (hasData || iconFailed || iconExhausted))
         {
-            title = "血条余额 · " + iconGroup.Name + "/" + iconKey.Name;
+            title = "Genius Battery · " + iconGroup.Name + "/" + iconKey.Name;
             if (iconExhausted)
             {
                 title += " · 已用尽";
@@ -421,6 +454,8 @@ public static class SamplingEngine
         {
             foreach (var k in g.Keys)
             {
+                // 首次安装预置的空密钥（Secret 未填写）不参与采样，避免无谓的失败记录
+                if (string.IsNullOrWhiteSpace(k.Secret)) continue;
                 var keyId = k.Id;
                 var baseUrl = g.BaseUrl;
                 var secret = k.Secret;

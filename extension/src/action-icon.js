@@ -74,9 +74,9 @@ export function computeActionState(state) {
   if (iconKind === 'ok') color = tierColor(pct);
   else if (iconKind === 'failed' || iconKind === 'exhausted') color = FAIL_COLOR;
 
-  let title = '血条余额';
+  let title = 'Genius Battery';
   if (iconKey && iconGroup && (hasData || iconFailed || iconExhausted)) {
-    title = '血条余额 · ' + iconGroup.name + '/' + iconKey.name;
+    title = 'Genius Battery · ' + iconGroup.name + '/' + iconKey.name;
     if (iconExhausted) {
       title += ' · 已用尽';
       if (typeof rec.total === 'number' && rec.total > 0) {

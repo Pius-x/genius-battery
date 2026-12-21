@@ -13,6 +13,9 @@ public sealed class Palette
     public Color ErrBg, ErrBorder, ErrText, WarnBg, WarnBorder, WarnText;
     // 任务栏监控组件底色（比面板略浅，贴合任务栏视觉）
     public Color WidgetBg, WidgetHoverBg;
+    // 窗口 1px 外框（避免与其它深色窗口糊在一起）与内圈极淡高光
+    public Color WinBorder;
+    public Color WinGlow;
 
     public static Color Hex(string hex) => ColorTranslator.FromHtml(hex);
     public static Color Rgba(double r, double g, double b, double a) =>
@@ -23,26 +26,26 @@ public sealed class Palette
 
     public static Palette Dark => _dark ??= new Palette
     {
-        // 参考 Argus：中性深灰底、极淡分隔线、白色主文字 + 灰色次要文字，强调色只用于数据
-        Bg = Hex("#1b1c20"),
-        Panel = Hex("#1e1f23"),
-        Panel2 = Hex("#282a2f"),
-        HeadBg = Hex("#1e1f23"),
-        ChartBg = Hex("#1e1f23"),
-        PanelActive = Hex("#32353c"),
-        Line = Hex("#2c2e34"),
-        LineStrong = Hex("#43464f"),
+        // 提亮一档的深色主题（对齐 prototype/tray-v3.html）：面板 #26282e / 卡片 #202227 / 控件 #30333a
+        Bg = Hex("#202227"),           // 卡片底色
+        Panel = Hex("#26282e"),        // 窗口底色
+        Panel2 = Hex("#30333a"),       // 控件 / 输入框 / 列表项
+        HeadBg = Hex("#26282e"),
+        ChartBg = Hex("#202227"),      // 图表卡片底（与卡片同色）
+        PanelActive = Hex("#3b3f48"),
+        Line = Hex("#383c45"),
+        LineStrong = Hex("#505662"),
         Text = Hex("#f1f2f4"),
-        Muted = Hex("#8c9199"),
+        Muted = Hex("#969ca7"),
         Green = Hex("#3ddc97"),
         Orange = Hex("#f5a524"),
         Red = Hex("#f2565a"),
         Blue = Hex("#59b8ff"),
-        Grid = Hex("#2a2c32"),
-        Tick = Hex("#7d838c"),
-        Unit = Hex("#666b74"),
+        Grid = Hex("#383c45"),
+        Tick = Hex("#8a919d"),
+        Unit = Hex("#6f7682"),
         TipBg = Hex("#141519"),
-        TipBorder = Hex("#3f434c"),
+        TipBorder = Hex("#505662"),
         BarDim = Color.FromArgb(120, 61, 220, 151),
         ErrBg = Rgba(242, 86, 90, .12),
         ErrBorder = Rgba(242, 86, 90, .36),
@@ -50,31 +53,33 @@ public sealed class Palette
         WarnBg = Rgba(245, 165, 36, .12),
         WarnBorder = Rgba(245, 165, 36, .36),
         WarnText = Hex("#ffd591"),
-        WidgetBg = Hex("#2e3138"),
-        WidgetHoverBg = Hex("#3a3e47"),
+        WidgetBg = Hex("#30333a"),
+        WidgetHoverBg = Hex("#3b3f48"),
+        WinBorder = Hex("#565d6a"),
+        WinGlow = Rgba(255, 255, 255, .04),
     };
 
     public static Palette Light => _light ??= new Palette
     {
-        Bg = Hex("#eef0f3"),
-        Panel = Hex("#f7f8fa"),
+        Bg = Hex("#f0f2f5"),           // 卡片底色
+        Panel = Hex("#f7f8fa"),        // 窗口底色
         Panel2 = Hex("#ebedf1"),
         HeadBg = Hex("#f7f8fa"),
-        ChartBg = Hex("#f7f8fa"),
-        PanelActive = Hex("#e0e3e9"),
+        ChartBg = Hex("#f0f2f5"),
+        PanelActive = Hex("#dfe3e9"),
         Line = Hex("#e2e5ea"),
-        LineStrong = Hex("#c7ccd5"),
+        LineStrong = Hex("#c2c8d2"),
         Text = Hex("#1a1c20"),
         Muted = Hex("#6a717c"),
         Green = Hex("#10a36d"),
         Orange = Hex("#cc7a05"),
         Red = Hex("#d92d20"),
         Blue = Hex("#2b7de0"),
-        Grid = Hex("#e4e7ec"),
+        Grid = Hex("#e2e5ea"),
         Tick = Hex("#6a717c"),
         Unit = Hex("#8c939e"),
         TipBg = Hex("#ffffff"),
-        TipBorder = Hex("#c7ccd5"),
+        TipBorder = Hex("#c2c8d2"),
         BarDim = Color.FromArgb(100, 16, 163, 109),
         ErrBg = Rgba(217, 45, 32, .07),
         ErrBorder = Rgba(217, 45, 32, .30),
@@ -84,6 +89,8 @@ public sealed class Palette
         WarnText = Hex("#8f3d0a"),
         WidgetBg = Hex("#f7f8fa"),
         WidgetHoverBg = Hex("#ffffff"),
+        WinBorder = Hex("#b8c0cc"),
+        WinGlow = Rgba(0, 0, 0, .03),
     };
 
     /// <summary>跟随 Windows 应用主题（AppsUseLightTheme：1 浅色 / 0 深色）</summary>

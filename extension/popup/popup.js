@@ -49,16 +49,16 @@ function cssVar(name, fallback) {
 }
 function chartPalette() {
   return {
-    green: cssVar('--green', '#34d399'),
+    green: cssVar('--green', '#3ddc97'),
     orange: cssVar('--orange', '#f5a524'),
-    red: cssVar('--red', '#f04d4d'),
-    blue: cssVar('--blue', '#5aa9ff'),
-    grid: cssVar('--grid', '#3a3d46'),
-    tick: cssVar('--tick', '#7d8490'),
-    unit: cssVar('--unit', '#6c737f'),
-    chartBg: cssVar('--chart-bg', '#1c1e24'),
-    barDim: cssVar('--bar-dim', 'rgba(52,211,153,.5)'),
-    axis: cssVar('--muted', '#9aa0ab'),
+    red: cssVar('--red', '#f2565a'),
+    blue: cssVar('--blue', '#59b8ff'),
+    grid: cssVar('--grid', '#383c45'),
+    tick: cssVar('--tick', '#8a919d'),
+    unit: cssVar('--unit', '#6f7682'),
+    chartBg: cssVar('--chart-bg', '#202227'),
+    barDim: cssVar('--bar-dim', 'rgba(61,220,151,.5)'),
+    axis: cssVar('--muted', '#969ca7'),
   };
 }
 function tierColor(pct, C) {
@@ -180,7 +180,7 @@ function drawCurve(series, rec, showExpected) {
   svg.style.display = 'block';
   tip.style.display = 'none';
 
-  const W = 300, H = 140, L = 32, R = 8, T = 10, B = 22;
+  const W = 300, H = 140, L = 24, R = 8, T = 10, B = 22;
   const plotW = W - L - R, plotH = H - T - B;
   const maxV = Math.max(...series.map((d) => d[1]));
   const step = niceStep(maxV);
@@ -208,13 +208,12 @@ function drawCurve(series, rec, showExpected) {
       (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
     s +=
       '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) +
-      '" fill="' + C.tick + '" font-size="8.5" text-anchor="end">' + fmtTick(v) + '</text>';
+      '" class="chart-num" fill="' + C.tick + '" font-size="8.5" text-anchor="end">' + '¥' + fmtTick(v) + '</text>';
   }
-  s += '<text x="2" y="' + (T + 3) + '" fill="' + C.unit + '" font-size="7.5" text-anchor="start">元</text>';
 
   [0, 6, 12, 18, 24].forEach((h) => {
     s +=
-      '<text x="' + x(h).toFixed(1) + '" y="' + (H - 6) + '" fill="' + C.tick + '" font-size="8.5" text-anchor="middle">' +
+      '<text x="' + x(h).toFixed(1) + '" y="' + (H - 6) + '" class="chart-num" fill="' + C.tick + '" font-size="8.5" text-anchor="middle">' +
       h + '点</text>';
   });
 
@@ -235,7 +234,7 @@ function drawCurve(series, rec, showExpected) {
     s += '<circle cx="' + px + '" cy="' + py + '" r="2.4" fill="' + C.chartBg + '" stroke="' + C.orange + '" stroke-width="1.4"/>';
     const anchor = parseFloat(px) > L + plotW * 0.75 ? 'end' : 'start';
     const tx = (parseFloat(px) + (anchor === 'end' ? -3 : 3)).toFixed(1);
-    s += '<text x="' + tx + '" y="' + (T + 6) + '" fill="' + C.orange + '" font-size="7.5" text-anchor="' + anchor + '">额度重置</text>';
+    s += '<text x="' + tx + '" y="' + (T + 6) + '" class="chart-num" fill="' + C.orange + '" font-size="7.5" text-anchor="' + anchor + '">额度重置</text>';
   });
 
   const lastPoint = series[series.length - 1];
@@ -252,7 +251,7 @@ function drawCurve(series, rec, showExpected) {
          '" stroke="' + C.blue + '" stroke-width="1.2" stroke-dasharray="3 2" pointer-events="none"/>';
     const lbl = '今日上限 ¥' + fmtMoney(exp.daily) + ' · 剩 ' + exp.workdaysLeft + ' 工作日';
     const ly = eyN < T + 12 ? eyN + 10 : eyN - 3;
-    s += '<text x="' + (L + 3) + '" y="' + ly.toFixed(1) + '" fill="' + C.blue +
+    s += '<text x="' + (L + 3) + '" y="' + ly.toFixed(1) + '" class="chart-num" fill="' + C.blue +
          '" stroke="' + C.chartBg + '" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" font-size="8.5" text-anchor="start" pointer-events="none">' +
          lbl + '</text>';
   }
@@ -311,7 +310,7 @@ function drawBars(items) {
   const tip = $('barTip');
   tip.style.display = 'none';
 
-  const W = 300, H = 140, L = 32, R = 8, T = 10, B = 20;
+  const W = 300, H = 140, L = 24, R = 8, T = 10, B = 20;
   const plotW = W - L - R, plotH = H - T - B;
   const maxV = Math.max(...items.map((d) => d.total));
   const step = niceStep(maxV || 1);
@@ -332,9 +331,8 @@ function drawBars(items) {
       (v === 0 ? '' : ' stroke-dasharray="2 2"') + '/>';
     s +=
       '<text x="' + (L - 5) + '" y="' + (parseFloat(yy) + 3) +
-      '" fill="' + C.tick + '" font-size="8.5" text-anchor="end">' + fmtTick(v) + '</text>';
+      '" class="chart-num" fill="' + C.tick + '" font-size="8.5" text-anchor="end">' + '¥' + fmtTick(v) + '</text>';
   }
-  s += '<text x="2" y="' + (T + 3) + '" fill="' + C.unit + '" font-size="7.5" text-anchor="start">元</text>';
 
   const labelStep = n <= 8 ? 1 : Math.ceil(n / 6);
   const labelIdx = [];
@@ -361,7 +359,7 @@ function drawBars(items) {
       s += '</g>';
     }
     if (labelIdx.indexOf(i) !== -1) {
-      s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" fill="' + C.tick + '" font-size="8" text-anchor="middle">' +
+      s += '<text x="' + cx.toFixed(1) + '" y="' + (H - 5) + '" class="chart-num" fill="' + C.tick + '" font-size="8" text-anchor="middle">' +
            d.short + '</text>';
     }
   });
@@ -374,7 +372,7 @@ function showBarTip(i) {
   const box = $('barBox');
   const d = app.barItems[i];
   if (!d) return;
-  const W = 300, H = 140, L = 32, R = 8, T = 10, B = 20;
+  const W = 300, H = 140, L = 24, R = 8, T = 10, B = 20;
   const plotW = W - L - R, plotH = H - T - B;
   const n = app.barItems.length;
   const slot = plotW / n;

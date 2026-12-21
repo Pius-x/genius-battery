@@ -18,11 +18,13 @@ public sealed class TrayContext : ApplicationContext
     private readonly MessageWindow _msgWindow;
 
     private PopupForm? _popup;
+    private DashboardForm? _dashboard;
     private SettingsForm? _settings;
     private TaskbarWidget? _widget;
     private Task? _sampling;
     private bool _resampleRequested;
     private Icon? _icon;
+    private bool _widgetVisible = true;
 
     // 任务栏组件悬停状态
     private long _hoverEnterAt;
@@ -67,8 +69,14 @@ public sealed class TrayContext : ApplicationContext
         _autoStart = new ToolStripMenuItem("开机自启") { CheckOnClick = false };
         _autoStart.Click += (_, __) =>
         {
-            Startup.SetEnabled(!Startup.IsEnabled());
+            var target = !Startup.IsEnabled();
+            var ok = Startup.SetEnabled(target, out var error);
             _autoStart.Checked = Startup.IsEnabled();
+            if (!ok)
+            {
+                MessageBox.Show("开机自启设置失败：" + (string.IsNullOrEmpty(error) ? "未知原因" : error),
+                    "Genius Battery", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         };
         var miExit = new ToolStripMenuItem("退出");
         miExit.Click += (_, __) => ExitApp();
@@ -108,10 +116,11 @@ public sealed class TrayContext : ApplicationContext
     private void OnFirstIdle(object? sender, EventArgs e)
     {
         Application.Idle -= OnFirstIdle;
-        if (CurrentState.Groups.Count == 0 || CurrentState.Groups.All(g => g.Keys.Count == 0))
+        // 首次安装只预置了空密钥（Secret 未填写）：直接打开设置并聚焦 Secret 输入框
+        var hasSecret = CurrentState.Groups.Any(g => g.Keys.Any(k => !string.IsNullOrWhiteSpace(k.Secret)));
+        if (!hasSecret)
         {
-            // 首次运行：引导去设置
-            ShowSettings();
+            ShowSettings(focusSecret: true);
         }
         else if (NeedsSample())
         {
@@ -126,8 +135,8 @@ public sealed class TrayContext : ApplicationContext
     private void OnTrayMouseClick(object? sender, MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left) return;
-        // 托盘左键：打开设置页（面板由任务栏组件悬停展开）
-        ShowSettings();
+        // 托盘左键：与任务栏组件一致，打开大面板
+        ShowDashboard();
     }
 
     private void CreateWidget()
@@ -135,10 +144,26 @@ public sealed class TrayContext : ApplicationContext
         var w = new TaskbarWidget(() => CurrentState);
         w.HoverStarted += OnWidgetHoverStarted;
         w.HoverEnded += OnWidgetHoverEnded;
-        w.Clicked += ShowSettings;
+        w.Clicked += () => ShowDashboard();
         w.ContextMenuRequested += pt => _menu.Show(pt);
         _widget = w;
-        w.Attach();
+        _widgetVisible = CurrentState.Settings.ShowWidget;
+        if (_widgetVisible) w.Attach();
+    }
+
+    /// <summary>设置页「任务栏组件」开关：按 ShowWidget 显示 / 隐藏组件（状态变化时才操作）</summary>
+    private void ApplyWidgetVisibility(bool force = false)
+    {
+        var show = CurrentState.Settings.ShowWidget;
+        if (!force && show == _widgetVisible) return;
+        _widgetVisible = show;
+        if (show)
+        {
+            if (_widget == null) CreateWidget();
+            else _widget.SetEnabled(true);
+            return;
+        }
+        _widget?.SetEnabled(false);
     }
 
     private void OnTaskbarCreated()
@@ -274,6 +299,7 @@ public sealed class TrayContext : ApplicationContext
             ApplyMenuTheme();
             UpdateThemeChecks();
             if (_popup != null && _popup.Visible) _popup.Bind(CurrentState);
+            if (_dashboard != null && _dashboard.Visible) _dashboard.Bind(CurrentState);
             _widget?.RefreshTheme();
             if (updateSettings) _settings?.SyncTheme(Palette.ThemeSetting);
         }
@@ -312,7 +338,7 @@ public sealed class TrayContext : ApplicationContext
 
         CurrentState = state;
         var st = Algorithms.ComputeActionState(state);
-        var newIcon = IconPainter.Create(st);
+        var newIcon = IconPainter.Create(st, state.Settings.TrayIconStyle);
         _notify.Icon = newIcon;
         _icon?.Dispose();
         _icon = newIcon;
@@ -322,9 +348,11 @@ public sealed class TrayContext : ApplicationContext
         _notify.Text = title;
         _autoStart.Checked = Startup.IsEnabled();
         ScheduleTimer();
+        ApplyWidgetVisibility();
         _widget?.UpdateState(state);
         // 面板不可见时不重绘；下次弹出会重新 Bind
         if (bind && _popup != null && _popup.Visible) _popup.Bind(state);
+        if (bind && _dashboard != null && _dashboard.Visible) _dashboard.Bind(state);
     }
 
     private void ScheduleTimer()
@@ -456,11 +484,40 @@ public sealed class TrayContext : ApplicationContext
         return popup;
     }
 
-    public void ShowSettings()
+    /// <summary>点击任务栏组件打开大面板（紧凑悬停面板先收起）</summary>
+    public DashboardForm ShowDashboard()
     {
         if (_ui.InvokeRequired)
         {
-            try { _ui.BeginInvoke(new Action(ShowSettings)); } catch { }
+            try { _ui.BeginInvoke(new Action(() => ShowDashboard())); } catch { }
+            return null!;
+        }
+        if (_popupHoverOpen || (_popup != null && _popup.Visible))
+        {
+            _popupHoverOpen = false;
+            _hoverTimer.Stop();
+            _popup?.Hide();
+        }
+        if (_dashboard == null)
+        {
+            var dash = new DashboardForm(this);
+            dash.FormClosed += (_, __) =>
+            {
+                if (ReferenceEquals(_dashboard, dash)) _dashboard = null;
+            };
+            _dashboard = dash;
+        }
+        _dashboard.Bind(CurrentState);
+        if (!_dashboard.Visible) _dashboard.Show();
+        _dashboard.Activate();
+        return _dashboard;
+    }
+
+    public void ShowSettings(bool focusSecret = false)
+    {
+        if (_ui.InvokeRequired)
+        {
+            try { _ui.BeginInvoke(new Action(() => ShowSettings(focusSecret))); } catch { }
             return;
         }
         if (_settings != null && !_settings.IsDisposed && _settings.Visible)
@@ -468,7 +525,7 @@ public sealed class TrayContext : ApplicationContext
             _settings.Activate();
             return;
         }
-        var form = new SettingsForm(CurrentState, OnSettingsSaved, OnSettingsThemeChanged);
+        var form = new SettingsForm(CurrentState, OnSettingsSaved, OnSettingsThemeChanged, OnSettingsTrayIconChanged, focusSecret);
         _settings = form;
         form.FormClosed += (_, __) =>
         {
@@ -476,6 +533,15 @@ public sealed class TrayContext : ApplicationContext
         };
         form.Show();
         form.Activate();
+    }
+
+    /// <summary>设置页点选托盘图标样式：立即持久化并刷新 NotifyIcon 图标</summary>
+    private void OnSettingsTrayIconChanged(string style)
+    {
+        style = TrayIconStyles.Normalize(style);
+        CurrentState.Settings.TrayIconStyle = style;
+        try { Storage.Save(CurrentState); } catch (Exception ex) { CrashLog.Write("SaveTrayIcon", ex); }
+        Apply(CurrentState);
     }
 
     private void OnSettingsSaved(AppState newState)
@@ -497,6 +563,7 @@ public sealed class TrayContext : ApplicationContext
             _hoverTimer.Stop();
             _timer.Stop();
             _popup?.Close();
+            _dashboard?.Close();
             _settings?.Close();
             _widget?.Dispose();
             _msgWindow.Dispose();

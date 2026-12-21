@@ -4,8 +4,10 @@ using System.Runtime.InteropServices;
 namespace BloodBarTray;
 
 /// <summary>
-/// 任务栏监控组件：贴在 Windows 任务栏上的小指标块（剩余 % + 档位色 + 今日累计消耗 sparkline）。
-/// 横向任务栏：宽按内容自适应、高 = 任务栏厚度；竖向任务栏：宽 = 任务栏宽度、竖排布局。
+/// 任务栏监控组件：贴在 Windows 任务栏上的小指标块（剩余 % + 档位色 + 最近 4 小时累计消耗细线曲线）。
+/// 竖向任务栏（148×60）：左列左上「剩余 / %」、左下「今日 / 数值」，右侧曲线区（保持面板图表 300:140 比例并贴底）；
+/// 横向任务栏（176×（任务栏高度 - 8））：左侧「剩余」「今日」两列 + 右侧同比例曲线。
+/// 曲线按最近 4 小时滑动窗口映射，跨零点合并前一天 + 当天的 history 点，始终铺满曲线区。
 /// Win10 直接 SetParent 嵌入 Shell_TrayWnd；Win11 等无法嵌入时退化为贴靠任务栏的 TopMost 悬浮条。
 /// </summary>
 public sealed class TaskbarWidget : Form
@@ -116,7 +118,7 @@ public sealed class TaskbarWidget : Form
         Location = new Point(-10000, -10000);
         AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = true;
-        Text = "血条余额";
+        Text = "Genius Battery";
         BackColor = _pal.WidgetBg;
         Cursor = Cursors.Hand;
         _placeTimer.Tick += (_, __) => UpdatePlacement();
@@ -133,7 +135,7 @@ public sealed class TaskbarWidget : Form
     {
         if (Width <= 0 || Height <= 0) return;
         var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
-        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 8f * scale);
+        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 5f * scale);
         var old = Region;
         Region = new Region(path);
         old?.Dispose();
@@ -169,6 +171,24 @@ public sealed class TaskbarWidget : Form
         if (!Visible) Show();
         _placeTimer.Start();
         UpdatePlacement(force: true);
+    }
+
+    /// <summary>设置页「任务栏组件」开关：关闭时停掉定位定时器并隐藏，开启时重新贴靠任务栏</summary>
+    public void SetEnabled(bool on)
+    {
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(() => SetEnabled(on))); } catch { }
+            return;
+        }
+        if (on)
+        {
+            Attach();
+            return;
+        }
+        _placeTimer.Stop();
+        _hover = false;
+        Visible = false;
     }
 
     /// <summary>状态变化时刷新显示</summary>
@@ -314,14 +334,14 @@ public sealed class TaskbarWidget : Form
         int w, h;
         if (vertical)
         {
-            // 竖向任务栏：宽度跟随任务栏厚度（按任务栏实际宽度自适应），竖排内容
+            // 竖向任务栏：宽度跟随任务栏厚度（当前实测 156-8=148），高度固定 60
             w = Math.Max(36, taskbar.Width - 8);
-            h = (int)Math.Round(68 * scale);
+            h = (int)Math.Round(60 * scale);
         }
         else
         {
-            // 横向任务栏：高度跟随任务栏，宽度按内容自适应（随 DPI 缩放）
-            w = (int)Math.Round(124 * scale);
+            // 横向任务栏：高度跟随任务栏（对齐 Argus 单块），宽度固定 176（随 DPI 缩放）
+            w = (int)Math.Round(176 * scale);
             h = Math.Max(32, taskbar.Height - 8);
         }
 
@@ -420,11 +440,15 @@ public sealed class TaskbarWidget : Form
 
     // ================= 绘制 =================
 
+    /// <summary>曲线长宽比：与面板图表（300×140）保持一致</summary>
+    private const float ChartAspect = 300f / 140f;
+
     private void PaintWidget(Graphics g)
     {
         DrawUtil.InitGraphics(g);
         var pal = _pal;
-        g.Clear(pal.WidgetBg);
+        var bg = _hover ? pal.WidgetHoverBg : pal.WidgetBg;
+        g.Clear(bg);
 
         // 统一按逻辑像素绘制（96 DPI 基准），随窗口 DPI 缩放，避免高分屏下文字偏小
         var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
@@ -432,16 +456,11 @@ public sealed class TaskbarWidget : Form
         var h = Height / scale;
         g.ScaleTransform(scale, scale);
 
-        // 圆角底（悬停提亮）：与 Form.Region 圆角一致
-        var card = new RectangleF(0f, 0f, w, h);
-        DrawUtil.FillRound(g, card, 8f, _hover ? pal.WidgetHoverBg : pal.WidgetBg);
-
         var state = _state;
         string? keyId = state?.Settings.IconKeyId;
         LatestRecord? rec = null;
         if (keyId != null && state != null) state.Latest.TryGetValue(keyId, out rec);
 
-        int? pct = null;
         var text = "—";
         var color = pal.Muted;
         if (keyId != null && rec != null)
@@ -453,125 +472,215 @@ public sealed class TaskbarWidget : Form
             }
             else if (rec.Exhausted)
             {
-                pct = 0;
                 text = "0%";
                 color = pal.Red;
             }
             else if (rec.Pct is double p && rec.Total is double tot && tot > 0)
             {
                 var v = Math.Clamp((int)Math.Round(p), 0, 100);
-                pct = v;
                 text = v + "%";
                 color = TierColor(v);
             }
         }
 
-        if (_vertical || w < 80)
-            PaintVertical(g, pal, keyId, text, color, w, h);
+        // 今日消耗：成功且有值才显示 +¥xx，失败 / 无数据统一显示 —
+        var todayText = "—";
+        if (keyId != null && rec != null && rec.Ok && rec.Today is double td)
+            todayText = "+¥" + Algorithms.FmtMoney(td);
+
+        // 圆角裁剪，避免绘制超出组件
+        var clipState = g.Save();
+        using (var clip = DrawUtil.RoundRect(new RectangleF(0, 0, w, h), 5f))
+            g.SetClip(clip, CombineMode.Intersect);
+        if (_vertical)
+            PaintVertical(g, pal, bg, keyId, text, color, todayText, w, h);
         else
-            PaintHorizontal(g, pal, keyId, text, color, w, h);
+            PaintHorizontal(g, pal, bg, keyId, text, color, todayText, w, h);
+        g.Restore(clipState);
+    }
+
+    /// <summary>竖向任务栏：左上「剩余 / %」、左下「今日 / +¥金额」，右侧曲线区（保持面板比例）</summary>
+    private void PaintVertical(Graphics g, Palette pal, Color bg, string? keyId, string text, Color color, string todayText, float w, float h)
+    {
+        const float padL = 10f, padR = 4f, padT = 4f, padB = 4f;
+        using var fLabel = DrawUtil.Font(9.5f);
+        using var fBig = DrawUtil.NumFont(15.5f, FontStyle.Bold);
+        using var fVal = DrawUtil.NumFont(11.5f, FontStyle.Bold);
+
+        var labelH = HaloHeight(fLabel, "剩余");
+        var tValH = HaloHeight(fVal, "+¥00.00");
+        var tLabelH = HaloHeight(fLabel, "今日");
+
+        // 左上：剩余 / 百分比
+        DrawHaloText(g, "剩余", fLabel, pal.Muted, bg, padL, padT);
+        DrawHaloText(g, text, fBig, color, bg, padL, padT + labelH + 1f);
+
+        // 左下：今日 / +¥金额
+        var tValY = h - padB - tValH;
+        var tLabelY = tValY - 1.5f - tLabelH;
+        DrawHaloText(g, "今日", fLabel, pal.Muted, bg, padL, tLabelY);
+        DrawHaloText(g, todayText, fVal, pal.Text, bg, padL, tValY);
+
+        // 右侧曲线区：按面板比例尽量放大，贴底（见下方 y 计算）
+        var colW = Math.Max(Math.Max(HaloWidth(fLabel, "剩余"), HaloWidth(fBig, text)),
+            Math.Max(HaloWidth(fLabel, "今日"), HaloWidth(fVal, todayText)));
+        var curveLeft = padL + colW + 6f;
+        var availW = w - curveLeft - padR;
+        var availH = h - padT - padB;
+        var cw = Math.Min(availW, availH * ChartAspect);
+        if (cw <= 4f) return;
+        var ch = cw / ChartAspect;
+        // 曲线贴底：底边距 3px（顶部留白 18.7px），不再上下居中悬浮
+        DrawCurve(g, pal, keyId, color, new RectangleF(curveLeft + (availW - cw) / 2f, h - 3f - ch, cw, ch));
+    }
+
+    /// <summary>横向任务栏：左侧两列（剩余、今日，各自上下两行），右侧曲线区（保持面板比例）</summary>
+    private void PaintHorizontal(Graphics g, Palette pal, Color bg, string? keyId, string text, Color color, string todayText, float w, float h)
+    {
+        const float padL = 10f, padR = 4f;
+        const float colGap = 10f;
+        using var fLabel = DrawUtil.Font(9.5f);
+        using var fBig = DrawUtil.NumFont(14.5f, FontStyle.Bold);
+        using var fVal = DrawUtil.NumFont(11.5f, FontStyle.Bold);
+
+        var labelH = HaloHeight(fLabel, "剩余");
+        var valH = HaloHeight(fBig, "100%");
+        var top = (h - (labelH + 1f + valH)) / 2f;
+
+        var col1W = Math.Max(HaloWidth(fLabel, "剩余"), HaloWidth(fBig, text));
+        var col2W = Math.Max(HaloWidth(fLabel, "今日"), HaloWidth(fVal, todayText));
+
+        var x = padL;
+        DrawHaloText(g, "剩余", fLabel, pal.Muted, bg, x, top);
+        DrawHaloText(g, text, fBig, color, bg, x, top + labelH + 1f);
+        x += col1W + colGap;
+        DrawHaloText(g, "今日", fLabel, pal.Muted, bg, x, top);
+        DrawHaloText(g, todayText, fVal, pal.Text, bg, x, top + labelH + 1f);
+        x += col2W + 6f;
+
+        var availW = w - x - padR;
+        var availH = h - 4f;
+        var cw = Math.Min(availW, availH * ChartAspect);
+        if (cw <= 4f) return;
+        var ch = cw / ChartAspect;
+        // 曲线贴底：底边距 2px（顶部留白 7.2px）
+        DrawCurve(g, pal, keyId, color, new RectangleF(w - padR - cw, h - 2f - ch, cw, ch));
     }
 
     private Color TierColor(int pct) =>
         pct >= 50 ? _pal.Green : pct >= 20 ? _pal.Orange : _pal.Red;
 
-    private void PaintHorizontal(Graphics g, Palette pal, string? keyId, string text, Color color, float w, float h)
+    /// <summary>文字实际字形的宽度（与 DrawHaloText 的路径坐标系一致）</summary>
+    private static float HaloWidth(Font font, string text)
     {
-        var bigSize = h >= 44 ? 16f : 14f;
-        using var fLabel = DrawUtil.Font(9.5f);
-        using var fBig = DrawUtil.NumFont(bigSize, FontStyle.Bold);
-        using var bMuted = new SolidBrush(pal.Muted);
-        using var bBig = new SolidBrush(color);
-        using var sfLeft = DrawUtil.Typo();
-
-        var labelY = (h - 27) / 2f;
-        g.DrawString("剩余", fLabel, bMuted, new RectangleF(9, labelY, 44, 12), sfLeft);
-        g.DrawString(text, fBig, bBig, new RectangleF(8, labelY + 10, 58, bigSize + 4), sfLeft);
-
-        var sw = Math.Min(52f, Math.Max(30f, w - 68f));
-        var sx = w - sw - 8;
-        var sy = 8f;
-        var sh = Math.Max(12f, h - 16f);
-        DrawSpark(g, pal, keyId, color, new RectangleF(sx, sy, sw, sh));
+        if (string.IsNullOrEmpty(text)) return 0f;
+        using var path = new GraphicsPath();
+        path.AddString(text, font.FontFamily, (int)font.Style, font.Size, PointF.Empty, StringFormat.GenericTypographic);
+        return path.GetBounds().Width;
     }
 
-    private void PaintVertical(Graphics g, Palette pal, string? keyId, string text, Color color, float w, float h)
+    /// <summary>文字实际字形的高度（与 DrawHaloText 的路径坐标系一致）</summary>
+    private static float HaloHeight(Font font, string text)
     {
-        using var fLabel = DrawUtil.Font(w < 70 ? 8.5f : 9.5f);
-        using var fBig = DrawUtil.NumFont(w < 70 ? 13.5f : 16f, FontStyle.Bold);
-        using var bMuted = new SolidBrush(pal.Muted);
-        using var bBig = new SolidBrush(color);
-
-        var sparkTop = h - 25f;
-        if (w < 70)
-        {
-            // 窄任务栏：居中竖排（标签 / 大数字 / 迷你曲线）
-            using var sfCenter = DrawUtil.Typo(StringAlignment.Center);
-            g.DrawString("剩余", fLabel, bMuted, new RectangleF(0, 4, w, 12), sfCenter);
-            g.DrawString(text, fBig, bBig, new RectangleF(0, 16, w, 18), sfCenter);
-            DrawSpark(g, pal, keyId, color, new RectangleF(5, sparkTop, Math.Max(16f, w - 10f), 19f));
-        }
-        else
-        {
-            // 宽任务栏（用户拉宽了竖向任务栏）：左对齐标签 + 大数字，底部放曲线
-            using var sfLeft = DrawUtil.Typo();
-            g.DrawString("剩余", fLabel, bMuted, new RectangleF(9, 5, w - 18, 12), sfLeft);
-            g.DrawString(text, fBig, bBig, new RectangleF(8, 17, w - 16, 22), sfLeft);
-            DrawSpark(g, pal, keyId, color, new RectangleF(9, sparkTop, Math.Max(16f, w - 18f), 19f));
-        }
+        if (string.IsNullOrEmpty(text)) return 0f;
+        using var path = new GraphicsPath();
+        path.AddString(text, font.FontFamily, (int)font.Style, font.Size, PointF.Empty, StringFormat.GenericTypographic);
+        return path.GetBounds().Height;
     }
 
-    /// <summary>今日累计消耗 sparkline（当天 00:00–24:00 映射到矩形宽度）</summary>
-    private void DrawSpark(Graphics g, Palette pal, string? keyId, Color color, RectangleF rect)
+    /// <summary>
+    /// 文字光晕绘制：先用组件底色描边（2px）再填充，保证背景曲线经过文字背后时仍然清晰；
+    /// right &gt; 0 时按右边缘对齐（用于右列）。
+    /// </summary>
+    private static void DrawHaloText(Graphics g, string text, Font font, Color fore, Color halo, float x, float y, float right = 0f)
     {
-        var pts = new List<(double H, double V)>();
-        if (_state != null && !string.IsNullOrEmpty(keyId))
+        if (string.IsNullOrEmpty(text)) return;
+
+        using var path = new GraphicsPath();
+        path.AddString(text, font.FontFamily, (int)font.Style, font.Size, PointF.Empty, StringFormat.GenericTypographic);
+        var bounds = path.GetBounds();
+        var dx = right > 0f ? right - bounds.Right : x - bounds.Left;
+        using (var m = new Matrix())
         {
-            var todayKey = Algorithms.LocalDayKey(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            if (_state.History.TryGetValue(keyId, out var byDay) && byDay.TryGetValue(todayKey, out var list))
+            m.Translate(dx, y - bounds.Top);
+            path.Transform(m);
+        }
+        using var haloPen = new Pen(halo, 2f) { LineJoin = LineJoin.Round };
+        g.DrawPath(haloPen, path);
+        using var brush = new SolidBrush(fore);
+        g.FillPath(brush, path);
+    }
+
+    /// <summary>任务栏组件曲线的时间窗口：最近 4 小时滑窗（不随全天比例压缩，始终铺满曲线区）</summary>
+    private const double CurveWindowHours = 4.0;
+
+    /// <summary>
+    /// 今日累计消耗曲线：2px 线 + 极淡渐变面积；最近 4 小时滑动窗口（[现在 − 4h, 现在]）映射到给定区域宽度，
+    /// 窗口跨零点时合并前一天 + 当天的 history 点；无数据时只画底部基线。
+    /// </summary>
+    private void DrawCurve(Graphics g, Palette pal, string? keyId, Color color, RectangleF rect)
+    {
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var spanMs = CurveWindowHours * 3600000.0;
+        var startMs = nowMs - (long)spanMs;
+        var pts = new List<(long T, double V)>();
+        if (_state != null && !string.IsNullOrEmpty(keyId) && _state.History.TryGetValue(keyId, out var byDay))
+        {
+            var startDay = DateTimeOffset.FromUnixTimeMilliseconds(startMs).LocalDateTime.Date;
+            var endDay = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime.Date;
+            for (var d = startDay; d <= endDay; d = d.AddDays(1))
             {
+                if (!byDay.TryGetValue(Algorithms.LocalDayKey(d), out var list)) continue;
                 foreach (var p in list)
                 {
-                    var d = DateTimeOffset.FromUnixTimeMilliseconds(p.T).LocalDateTime;
-                    pts.Add((d.Hour + d.Minute / 60.0, p.Today));
+                    if (p.T < startMs || p.T > nowMs) continue;
+                    pts.Add((p.T, p.Today));
                 }
             }
         }
 
+        var left = rect.Left;
+        var right = rect.Right;
+        var bottom = rect.Bottom;
+        var top = rect.Top;
+
         using var baseline = new Pen(pal.Line, 1f);
         if (pts.Count == 0)
         {
-            g.DrawLine(baseline, rect.Left, rect.Bottom - 1, rect.Right, rect.Bottom - 1);
+            g.DrawLine(baseline, left, bottom, right, bottom);
             return;
         }
+        pts.Sort((a, b) => a.T.CompareTo(b.T));
 
         var maxV = pts.Max(p => p.V);
         if (maxV <= 0) maxV = 1;
-        float X(double h) => (float)(rect.Left + h / 24.0 * rect.Width);
-        float Y(double v) => (float)(rect.Bottom - v / maxV * (rect.Height - 2) - 1);
+        float X(long t) => (float)(left + Math.Clamp((t - startMs) / spanMs, 0.0, 1.0) * (right - left));
+        float Y(double v) => (float)(bottom - Math.Max(0, v) / maxV * (bottom - top));
 
-        if (pts.Count == 1)
+        var poly = pts.Select(p => new PointF(X(p.T), Y(p.V))).ToArray();
+        if (poly.Length >= 2)
         {
-            using var dot = new SolidBrush(color);
-            g.FillEllipse(dot, X(pts[0].H) - 1.8f, Y(pts[0].V) - 1.8f, 3.6f, 3.6f);
-            return;
-        }
-
-        var poly = pts.Select(p => new PointF(X(p.H), Y(p.V))).ToArray();
-        using (var area = new GraphicsPath())
-        {
+            using var area = new GraphicsPath();
             area.AddLines(poly);
-            area.AddLine(poly[^1], new PointF(poly[^1].X, rect.Bottom));
-            area.AddLine(new PointF(poly[^1].X, rect.Bottom), new PointF(poly[0].X, rect.Bottom));
+            area.AddLine(poly[^1], new PointF(poly[^1].X, bottom));
+            area.AddLine(new PointF(poly[^1].X, bottom), new PointF(poly[0].X, bottom));
             area.CloseFigure();
             using var grad = new LinearGradientBrush(
-                new PointF(0, rect.Top), new PointF(0, rect.Bottom),
-                Color.FromArgb(56, color), Color.FromArgb(0, color));
+                new PointF(0, top), new PointF(0, bottom),
+                Color.FromArgb(56, color), Color.FromArgb(8, color));
             g.FillPath(grad, area);
-        }
-        using (var pen = new Pen(color, 1.5f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using var pen = new Pen(Color.FromArgb(210, color), 2f)
+            {
+                LineJoin = LineJoin.Round,
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+            };
             g.DrawLines(pen, poly);
-        using var endDot = new SolidBrush(color);
-        g.FillEllipse(endDot, poly[^1].X - 1.8f, poly[^1].Y - 1.8f, 3.6f, 3.6f);
+        }
+
+        // 端点小圆点
+        using var endDot = new SolidBrush(Color.FromArgb(230, color));
+        var end = poly[^1];
+        g.FillEllipse(endDot, end.X - 2.5f, end.Y - 2.5f, 5f, 5f);
     }
 }

@@ -1,0 +1,1642 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Genius Battery · 托盘 v3 原型（大面板 + 任务栏组件）</title>
+<style>
+  :root, html[data-theme="dark"] {
+    --page: #17181c;
+    --panel: #26282e;
+    --panel-2: #30333a;
+    --panel-active: #3b3f48;
+    --card: #202227;
+    --line: #383c45;
+    --line-strong: #505662;
+    --win-border: #565d6a;
+    --text: #f1f2f4;
+    --muted: #969ca7;
+    --faint: #6f7682;
+    --green: #3ddc97;
+    --orange: #f5a524;
+    --red: #f2565a;
+    --blue: #59b8ff;
+    --taskbar: #22242a;
+    --taskbar-border: #33363e;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #303b4c 0%, transparent 62%), linear-gradient(160deg, #22252d, #16181d 72%);
+    --win-glow: rgba(255,255,255,.04);
+    --hover: rgba(255,255,255,.055);
+    --shadow: 0 22px 60px rgba(0,0,0,.55), 0 2px 10px rgba(0,0,0,.45);
+    --tip: #101114;
+  }
+  html[data-theme="light"] {
+    --page: #e9ecf0;
+    --panel: #f7f8fa;
+    --panel-2: #ebedf1;
+    --panel-active: #dfe3e9;
+    --card: #f0f2f5;
+    --line: #e2e5ea;
+    --line-strong: #c2c8d2;
+    --win-border: #b8c0cc;
+    --text: #1a1c20;
+    --muted: #6a717c;
+    --faint: #98a0ab;
+    --green: #10a36d;
+    --orange: #cc7a05;
+    --red: #d92d20;
+    --blue: #2b7de0;
+    --taskbar: #dfe3ea;
+    --taskbar-border: #cbd1da;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #d5e2f2 0%, transparent 62%), linear-gradient(160deg, #e8edf5, #cfd6e1 72%);
+    --win-glow: rgba(0,0,0,.03);
+    --hover: rgba(0,0,0,.045);
+    --shadow: 0 22px 60px rgba(30,40,60,.20), 0 2px 10px rgba(30,40,60,.10);
+    --tip: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text);
+    font: 13px/1.55 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  button { font-family: inherit; color: inherit; }
+  .num { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+  svg { display: block; }
+
+  .page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 80px; }
+  header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
+  header.top h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: .2px; }
+  header.top .sub { color: var(--muted); font-size: 12.5px; }
+  .seg { display: inline-flex; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+  .seg button.active { background: var(--panel-active); color: var(--text); font-weight: 600; }
+
+  .section-title { font-size: 15px; font-weight: 700; margin: 28px 0 4px; }
+  .section-lead { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+
+  /* ================= 大面板 ================= */
+  .dash-wrap { position: relative; padding: 36px 30px; border-radius: 16px; background: var(--wall);
+    border: 1px solid var(--line); overflow: hidden; }
+  .dash { width: 900px; max-width: 100%; height: 700px; margin: 0 auto; background: var(--panel); color: var(--text);
+    border-radius: 12px; border: 0;
+    box-shadow: 0 0 0 1px var(--win-border), inset 0 0 0 1px var(--win-glow), var(--shadow);
+    display: flex; flex-direction: column; position: relative; }
+  .dash.single .dash-left { width: 100%; }
+  .dash-head { height: 56px; flex: none; display: flex; align-items: center; padding: 0 24px;
+    border-bottom: 1px solid var(--line); position: relative; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; letter-spacing: .2px; }
+  .mini-ring { width: 20px; height: 20px; }
+  .dash-head .close { margin-left: auto; }
+
+  .icon-btn { width: 32px; height: 32px; border-radius: 7px; border: 1px solid transparent; background: transparent;
+    color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+  .icon-btn:hover { background: var(--panel-2); color: var(--text); }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .icon-btn.close:hover { background: rgba(242,86,90,.24); color: #fff; }
+  .icon-btn.refresh { border-color: var(--line); background: var(--panel-2); color: var(--text); width: 30px; height: 30px; }
+  .icon-btn.refresh:hover { background: var(--panel-active); }
+  .icon-btn.refresh svg { width: 16px; height: 16px; }
+  .icon-btn.refresh.spin svg { animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .dash-body { flex: 1; display: flex; gap: 16px; padding: 14px 24px 12px; min-height: 0; }
+  .dash-left { width: 556px; flex: none; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+
+  .summary-card { height: 180px; flex: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    position: relative; display: flex; align-items: center; padding: 0 20px; gap: 18px; }
+  .ring-wrap { width: 128px; height: 128px; flex: none; position: relative; }
+  .ring-wrap svg { width: 128px; height: 128px; }
+  .ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+  .ring-pct { font-size: 26px; font-weight: 700; color: var(--green); letter-spacing: -.3px; }
+  .ring-lab { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .summary-main { flex: 1; min-width: 0; padding-right: 34px; }
+  .key-name { font-size: 12px; color: var(--muted); margin-bottom: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .remain-line { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 23px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
+  .remain-line small { font-family: "Microsoft YaHei UI", sans-serif; font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 2px; }
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+  .metric .lbl { font-size: 11.5px; color: var(--muted); }
+  .metric .val { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 17px; font-weight: 700; margin-top: 1px; white-space: nowrap; }
+  .metric .val small { font-family: "Microsoft YaHei UI", sans-serif; font-size: 10.5px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+  .summary-card .refresh { position: absolute; right: 12px; top: 12px; }
+
+  .chart-card { flex: 1; min-height: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    display: flex; flex-direction: column; padding: 8px 16px 12px; }
+  .chart-top { height: 34px; display: flex; align-items: center; justify-content: space-between; flex: none; }
+  .tabs { display: flex; gap: 2px; }
+  .tab { background: transparent; border: 0; padding: 4px 8px 9px; font-size: 14.5px; color: var(--muted); cursor: pointer; position: relative; border-radius: 6px; }
+  .tab:hover { background: var(--panel-2); }
+  .tab.active { color: var(--text); font-weight: 700; }
+  .tab.active::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 3px; height: 2px; background: var(--text); border-radius: 1px; }
+  .chart-right { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--muted); }
+  .chart-right .day { color: var(--text); font-weight: 700; font-size: 14px; padding: 0 5px; }
+  .chart-right button { background: transparent; border: 0; color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+  .chart-right button:hover { background: var(--panel-2); color: var(--text); }
+  .chart-right .range { font-size: 13px; }
+  .chart-right .range.active { color: var(--text); font-weight: 700; }
+  .chart-right .today-btn { border: 1px solid var(--line); font-size: 12px; padding: 3px 8px; }
+  .chart-area { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding-top: 4px; }
+  .chart-svg { width: 100%; max-height: 100%; height: auto; }
+  .chart-info { flex: none; color: var(--muted); font-size: 12.5px; padding: 5px 2px 0; }
+
+  .keys-card { width: 280px; flex: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 8px 8px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .keys-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 13.5px; padding: 0 10px 8px; flex: none; }
+  .key-list { flex: 1; overflow: auto; }
+  .key-row { position: relative; height: 46px; padding: 0 10px; border-radius: 6px; cursor: pointer; margin-bottom: 2px; }
+  .key-row:hover { background: var(--panel-2); }
+  .key-row.selected { background: var(--panel-active); }
+  .key-row .kr-top { display: flex; align-items: center; height: 33px; gap: 9px; }
+  .key-row .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .key-row .kname { font-size: 14px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .key-row.selected .kname { font-weight: 700; }
+  .key-row .kval { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 14px; font-weight: 700; }
+  .key-row .kbar { position: absolute; left: 10px; right: 10px; bottom: 4px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .key-row .kbar i { display: block; height: 100%; border-radius: 2px; }
+  .c-green { background: var(--green); } .c-orange { background: var(--orange); } .c-red { background: var(--red); }
+
+  .dash-foot { height: 56px; flex: none; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 24px; gap: 10px; }
+  .dash-foot .settings { width: 38px; height: 38px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+  .dash-foot .settings:hover { background: var(--panel-active); }
+  .dash-foot .settings svg { width: 22px; height: 22px; }
+  .foot-time { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+
+  /* ================= 任务栏组件 ================= */
+  .tb-grid { display: grid; grid-template-columns: 330px 1fr; gap: 18px; align-items: start; }
+  .mock { background: var(--wall); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; position: relative; }
+  .mock .mock-label { position: absolute; left: 14px; top: 10px; font-size: 11.5px; color: var(--muted); z-index: 2; }
+  .mock .mock-label b { color: var(--text); font-weight: 600; }
+
+  /* 竖向任务栏 */
+  .mock-v { height: 620px; display: flex; justify-content: flex-end; }
+  .vtask { width: 156px; height: 100%; background: var(--taskbar); border-left: 1px solid var(--taskbar-border);
+    display: flex; flex-direction: column; align-items: stretch; padding: 4px 0; }
+  .vtask .vstart { height: 40px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 18px; }
+  .vtask .vspace { flex: 1; }
+  .vtask .vnotify { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 6px; }
+  .vtask .vicons { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 96px; padding: 4px 0; }
+  .vtask .vicons span { width: 16px; height: 16px; border-radius: 3px; background: var(--panel-active); opacity: .75; display: block; }
+  .vtask .vclock { text-align: center; font-size: 11px; line-height: 1.3; padding: 4px 0 2px; }
+  .vtask .vclock .d { color: var(--muted); font-size: 10px; }
+
+  /* 横向任务栏 */
+  .mock-h { height: 180px; display: flex; align-items: flex-end; }
+  .htask { width: 100%; height: 48px; background: var(--taskbar); border-top: 1px solid var(--taskbar-border);
+    display: flex; align-items: center; padding: 0 6px; gap: 4px; }
+  .htask .hstart { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 17px; }
+  .htask .hspace { flex: 1; }
+  .htask .hnotify { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .htask .hicons { display: flex; gap: 5px; }
+  .htask .hicons span { width: 16px; height: 16px; border-radius: 3px; background: var(--panel-active); opacity: .75; display: block; }
+  .htask .hclock { text-align: center; font-size: 11px; line-height: 1.3; padding: 0 4px; color: var(--text); }
+  .htask .hclock .d { color: var(--muted); font-size: 10px; }
+
+  /* 任务栏组件：左列上「剩余 / %」、下「今日 / +¥金额」；右侧曲线区保持面板图表长宽比（300:140 ≈ 2.14:1） */
+  .tb-widget { border-radius: 5px; background: var(--panel-2); cursor: pointer; user-select: none;
+    display: flex; align-items: stretch; overflow: hidden; box-sizing: border-box; }
+  .tb-widget:hover { background: var(--panel-active); }
+  .tb-widget .txt { display: flex; flex: none; }
+  .tb-widget .grp { display: flex; flex-direction: column; line-height: 1.1; }
+  .tb-widget .lbl { font-size: 10px; color: var(--muted); }
+  .tb-widget .val { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-weight: 700; color: var(--green); }
+  .tb-widget .tval { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-weight: 700; color: var(--text); }
+  .tb-widget .curve { flex: none; display: block; }
+  .tb-widget.v { width: 148px; height: 60px; padding: 4px 4px 3px 10px; gap: 6px; align-items: stretch; }
+  .tb-widget.v .txt { width: 46px; flex-direction: column; justify-content: space-between; height: 50px; align-self: center; }
+  .tb-widget.v .grp { line-height: 1.05; }
+  .tb-widget.v .lbl { font-size: 9.5px; }
+  .tb-widget.v .val { font-size: 15.5px; }
+  .tb-widget.v .tval { font-size: 11.5px; }
+  .tb-widget.v .curve { width: 78px; height: 36px; align-self: flex-end; }
+  .tb-widget.h { width: 176px; height: 40px; padding: 4px 4px 2px 10px; gap: 8px; align-items: stretch; }
+  .tb-widget.h .txt { flex-direction: row; gap: 12px; align-items: center; align-self: center; }
+  .tb-widget.h .val { font-size: 15.5px; }
+  .tb-widget.h .tval { font-size: 12px; }
+  .tb-widget.h .curve { width: 64px; height: 30px; align-self: flex-end; }
+
+  /* Argus 任务栏块（用于演示避让） */
+  .argus-block { width: 148px; height: 56px; border-radius: 5px; background: #2b303b; border: 1px solid #3b4250;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; flex: none; }
+  .argus-block .a-lbl { color: #4cc2ff; font-size: 11px; font-weight: 700; }
+  .argus-block .a-val { color: #4cc2ff; font-family: "Segoe UI", sans-serif; font-size: 15px; font-weight: 700; }
+  .argus-block.mem .a-lbl, .argus-block.mem .a-val { color: #b48cff; }
+
+  /* 层级说明示意（曲线在底、文字在上） */
+  .overlap-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 14px; }
+  .overlap-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .overlap-card h3 { margin: 0 0 4px; font-size: 13px; font-weight: 700; }
+  .overlap-card p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+  .overlap-shot { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 10px 0; }
+  .overlap-shot .row { display: flex; justify-content: center; }
+  .overlap-shot .tag { font-size: 10.5px; color: var(--muted); }
+  .overlap-shot .tag.ok { color: var(--green); }
+  .overlap-shot .tag.bad { color: var(--red); }
+  .layer-box { width: 148px; height: 46px; border-radius: 5px; border: 1px solid var(--line-strong); position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: space-between; padding: 0 10px; background: var(--panel-2); }
+  .layer-box .curve { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .layer-box .col { position: relative; z-index: 1; display: flex; flex-direction: column; line-height: 1.1; }
+  .layer-box .col.right { align-items: flex-end; }
+  .layer-box .lbl { font-size: 10px; color: var(--muted); }
+  .layer-box .val { font-size: 17px; font-weight: 700; color: var(--green); }
+  .layer-box .tval { font-size: 13px; font-weight: 700; color: var(--text); }
+  .layer-box.thick .curve { opacity: 1; }
+
+  /* ================= 小面板（悬停任务栏组件展开，宽 380；与大面板同款结构，去掉密钥列表） ================= */
+  .small-wrap { display: flex; justify-content: center; align-items: flex-start; gap: 28px; padding: 26px 20px;
+    border-radius: 16px; background: var(--wall); border: 1px solid var(--line); }
+  .small { width: 380px; flex: none; background: var(--panel); color: var(--text); border-radius: 12px;
+    border: 0; box-shadow: 0 0 0 1px var(--win-border), inset 0 0 0 1px var(--win-glow), var(--shadow);
+    padding: 0 14px 8px; }
+  .s-head { height: 44px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--line); margin: 0 -14px; padding: 0 14px; }
+  .s-title { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 700; }
+  .s-head .icon-btn { width: 28px; height: 28px; }
+  .s-head .icon-btn svg { width: 15px; height: 15px; }
+  .s-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; }
+  .s-summary { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 12px 10px; }
+  .s-ring-wrap { width: 86px; height: 86px; flex: none; position: relative; }
+  .s-ring-wrap svg { width: 86px; height: 86px; display: block; }
+  .s-ring-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+  .s-ring-pct { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 19px; font-weight: 700; color: var(--green); letter-spacing: -.2px; }
+  .s-ring-lab { font-size: 9.5px; color: var(--muted); margin-top: 2px; }
+  .s-sum-main { flex: 1; min-width: 0; padding-right: 26px; }
+  .s-keyname { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s-remain { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 20px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
+  .s-remain small { font-family: "Microsoft YaHei UI", sans-serif; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .s-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-top: 6px; }
+  .s-metrics .lbl { color: var(--muted); font-size: 10.5px; line-height: 1.2; }
+  .s-metrics .val { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 14px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
+  .s-metrics .val small { font-family: "Microsoft YaHei UI", sans-serif; font-size: 9.5px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+  .s-summary .icon-btn.refresh { position: absolute; right: 9px; top: 9px; width: 26px; height: 26px; }
+  .s-summary .icon-btn.refresh svg { width: 14px; height: 14px; }
+  .s-chartcard { padding: 4px 10px 8px; }
+  .s-tabs { display: flex; align-items: center; justify-content: space-between; height: 32px; }
+  .s-tabs .tabs { display: flex; gap: 2px; }
+  .s-tab { background: transparent; border: 0; padding: 4px 6px 9px; font-size: 13.5px; color: var(--muted); cursor: pointer; position: relative; border-radius: 6px; }
+  .s-tab:hover { background: var(--panel-2); }
+  .s-tab.active { color: var(--text); font-weight: 700; }
+  .s-tab.active::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 3px; height: 2px; background: var(--text); border-radius: 1px; }
+  .s-right { display: flex; align-items: center; gap: 2px; color: var(--muted); font-size: 12px; }
+  .s-right button { background: transparent; border: 0; color: var(--muted); cursor: pointer; padding: 3px 5px; border-radius: 5px; }
+  .s-right button:hover { background: var(--hover); color: var(--text); }
+  .s-right .day { color: var(--text); font-weight: 700; font-size: 12.5px; padding: 0 4px; }
+  .s-chart { margin-top: 2px; }
+  .s-chart svg { width: 100%; height: auto; display: block; }
+  .s-foot { height: 44px; display: flex; align-items: center; padding: 0 2px; }
+  .s-foot .icon-btn.settings { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+  .s-foot .icon-btn.settings:hover { background: var(--panel-active); }
+  .s-foot .icon-btn.settings svg { width: 19px; height: 19px; }
+  .s-foot .time { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+  .s-note { max-width: 360px; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+  .s-note b { color: var(--text); }
+  .s-note ul { padding-left: 16px; margin: 8px 0 0; }
+
+  /* ================= 设置页（800 宽，自绘圆角无边框窗口） ================= */
+  .set-wrap { display: flex; justify-content: center; padding: 26px 20px; border-radius: 16px;
+    background: var(--wall); border: 1px solid var(--line); }
+  .set-win { width: 800px; max-width: 100%; background: var(--panel); color: var(--text); border-radius: 12px;
+    border: 0; box-shadow: 0 0 0 1px var(--win-border), inset 0 0 0 1px var(--win-glow), var(--shadow);
+    display: flex; flex-direction: column; overflow: hidden; }
+  .set-head { height: 52px; flex: none; display: flex; align-items: center; padding: 0 14px 0 16px;
+    border-bottom: 1px solid var(--line); }
+  .set-head .brand { display: flex; align-items: center; gap: 9px; font-size: 15.5px; font-weight: 700; }
+  .set-head .close { margin-left: auto; }
+  .set-body { padding: 14px 18px 10px; display: flex; flex-direction: column; gap: 12px; }
+  .set-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px 12px; }
+  .set-card .ch { font-size: 13.5px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+  .set-row { display: flex; align-items: center; gap: 8px; height: 36px; margin-top: 10px; }
+  .set-row:first-of-type { margin-top: 0; }
+  .set-row > .lbl { width: 78px; flex: none; font-size: 14px; color: var(--muted); }
+  .set-row .hint { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .set-select { width: 190px; height: 36px; flex: none; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 6px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px;
+    font-size: 14px; color: var(--text); cursor: pointer; }
+  .set-select.wide { width: 220px; }
+  .set-select .caret { color: var(--muted); font-size: 11px; }
+  .set-seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 8px; height: 36px; width: 240px; flex: none; box-sizing: border-box; }
+  .set-seg button { flex: 1; border: 0; background: transparent; color: var(--muted); font-size: 13.5px;
+    border-radius: 6px; cursor: pointer; }
+  .set-seg button.active { background: var(--panel-active); color: var(--text); font-weight: 700; }
+  .set-toggle { width: 44px; height: 24px; border-radius: 12px; background: var(--line-strong); position: relative;
+    flex: none; cursor: pointer; }
+  .set-toggle.on { background: var(--green); }
+  .set-toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; transition: left .15s; }
+  .set-toggle.on::after { left: 23px; }
+  .set-state { font-size: 13px; color: var(--green); font-weight: 600; width: 54px; flex: none; }
+  .set-state.off { color: var(--muted); }
+  .set-btn { height: 36px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--text); font-size: 14px; cursor: pointer; flex: none; }
+  .set-btn:hover { background: var(--panel-active); }
+  .set-btn.danger { color: var(--red); }
+  .set-btn.danger:hover { background: rgba(242,86,90,.12); }
+  .set-btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 700; padding: 0 22px; }
+  .set-btn.copy { color: var(--green); border-color: var(--green); background: var(--panel-2); }
+  .set-btn.copy:hover { background: rgba(61,220,151,.12); }
+  .set-btn.close { width: 32px; height: 32px; border: 0; background: transparent; color: var(--muted);
+    font-size: 15px; padding: 0; border-radius: 6px; }
+  .set-btn.close:hover { background: rgba(242,86,90,.24); color: #fff; }
+  .set-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .set-field .fl { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .set-input { height: 36px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px;
+    display: flex; align-items: center; padding: 0 10px; font-size: 14px; color: var(--text); }
+  .set-input.focus { border-color: var(--blue); }
+  .set-input.mono { font-family: Consolas, "Microsoft YaHei UI", monospace; }
+  .set-chip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 5px;
+    background: var(--panel-2); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .set-keys { display: grid; grid-template-columns: 300px 1fr; gap: 14px; margin-top: 2px; }
+  .set-klist { height: 200px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+    padding: 4px; overflow: hidden; }
+  .set-kitem { display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 9px; border-radius: 6px; cursor: pointer; }
+  .set-kitem:hover { background: var(--hover); }
+  .set-kitem.selected { background: var(--panel-active); }
+  .set-kitem .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .set-kitem .kn { font-size: 14.5px; font-weight: 700; line-height: 1.2; }
+  .set-kitem .km { font-size: 12px; color: var(--muted); font-family: Consolas, "Microsoft YaHei UI", monospace; line-height: 1.3; }
+  .set-kform { display: flex; flex-direction: column; gap: 10px; }
+  .set-kform .r { display: flex; gap: 10px; align-items: flex-end; }
+  .set-kform .field { display: flex; flex-direction: column; }
+  .set-kform .field .fl { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .set-ch-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .set-ch-row .ch { margin-bottom: 0; }
+  .set-btn.sm { height: 28px; font-size: 12.5px; padding: 0 9px; border-radius: 5px; }
+  .set-kitem { position: relative; }
+  .set-kitem .kbody { flex: 1; min-width: 0; }
+  .set-kitem .kdel { width: 24px; height: 24px; flex: none; border: 0; background: transparent; border-radius: 5px;
+    color: var(--red); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: .75; }
+  .set-kitem .kdel:hover { background: rgba(242,86,90,.14); opacity: 1; }
+  .set-kitem .kdel svg { width: 15px; height: 15px; }
+  .set-input.secret { padding-right: 34px; }
+  .set-sec-row { display: flex; align-items: center; gap: 8px; }
+  .set-input-wrap { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; }
+  .set-input-wrap .set-input { flex: 1; min-width: 0; }
+  .set-eye { position: absolute; right: 4px; width: 28px; height: 28px; border: 0; background: transparent;
+    border-radius: 5px; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .set-eye:hover { background: var(--hover); color: var(--text); }
+  .set-eye svg { width: 16px; height: 16px; }
+  .set-check { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--muted);
+    cursor: pointer; width: max-content; }
+  .set-check .cb { width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--line-strong);
+    background: var(--panel-2); display: inline-flex; align-items: center; justify-content: center; }
+  .set-check.on .cb { background: var(--blue); border-color: var(--blue); color: #fff; font-size: 12px; }
+  .set-check.on { color: var(--text); }
+  .set-hint { font-size: 12px; color: var(--muted); }
+  .set-foot { border-top: 1px solid var(--line); height: 60px; display: flex; align-items: center; gap: 8px;
+    padding: 0 18px; flex: none; }
+  .set-foot .hint { margin-right: auto; font-size: 13px; color: var(--muted); }
+  .set-foot .hint.green { color: var(--green); }
+  .set-foot .hint.red { color: var(--red); }
+
+
+  /* ================= 任务栏曲线方案对比 ================= */
+  .curve-opts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 12px; }
+  .curve-opt { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .curve-opt.bad { border-color: rgba(242,86,90,.35); }
+  .curve-opt.good { border-color: rgba(61,220,151,.3); }
+  .co-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .co-tag { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: var(--panel-active); color: var(--text); }
+  .curve-opt.bad .co-tag { background: rgba(242,86,90,.18); color: var(--red); }
+  .curve-opt.good .co-tag { background: rgba(61,220,151,.16); color: var(--green); }
+  .co-title { font-size: 12.5px; color: var(--muted); }
+  .co-zoom { height: 128px; overflow: hidden; }
+  .cw148 { position: relative; width: 296px; height: 112px; left: 50%; margin-left: -148px; }
+  .cw148.cw64 { height: 128px; }
+  .cw148 svg { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--panel-2); border-radius: 10px; }
+  .co-text { position: absolute; left: 0; top: 0; width: 296px; height: 112px; pointer-events: none; }
+  .cw148.cw64 .co-text { height: 128px; }
+  .co-text .co-lbl { position: absolute; font-size: 20px; color: var(--muted); left: 20px; top: 10px; }
+  .co-text .co-val { position: absolute; font-family: "Segoe UI", sans-serif; font-size: 34px; font-weight: 700; color: var(--green); left: 20px; top: 26px; }
+  .co-text .co-lbl.co-r { left: auto; right: 20px; top: 10px; }
+  .co-text .co-tval { position: absolute; right: 20px; top: 26px; font-family: "Segoe UI", sans-serif; font-size: 26px; font-weight: 700; color: var(--text); }
+  .cw148.cw64 .co-lbl { top: 6px; }
+  .cw148.cw64 .co-val { top: 22px; }
+  .cw148.cw64 .co-tval { top: 22px; }
+  .co-text.co-tight .co-lbl { font-size: 19px; }
+  .co-text.co-tight .co-val { font-size: 32px; }
+  .curve-opt p { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.55; }
+  @media (max-width: 960px) { .curve-opts { grid-template-columns: 1fr; } }
+
+  .icon-demo { margin-top: 14px; display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .icon-demo img { width: 32px; height: 32px; border-radius: 5px; border: 1px solid var(--line-strong); background: var(--card); padding: 2px; }
+  .icon-demo .icon-title { font-size: 12.5px; font-weight: 700; color: var(--text); }
+  .icon-demo .icon-sub { font-size: 12px; color: var(--muted); }
+  .proto-note { margin-top: 14px; font-size: 12.5px; color: var(--muted); background: var(--panel); border: 1px dashed var(--line-strong); border-radius: 10px; padding: 12px 14px; }
+  .proto-note b { color: var(--text); }
+  .proto-note ul { margin: 6px 0 0; padding-left: 18px; }
+  .proto-note li { margin: 3px 0; }
+  .kbd { font-family: Consolas, monospace; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+
+  /* 设置页：首次安装默认值（占位符 / 置灰复制按钮 / 默认标签） */
+  .set-input.placeholder { color: var(--faint); }
+  .set-input.focus { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(89,184,255,.16); }
+  .set-btn.copy[disabled] { opacity: .42; color: var(--muted); border-color: var(--line); cursor: default; }
+  .set-default { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 4px;
+    background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); font-size: 11.5px; margin-left: 4px; flex: none; }
+  .set-kitem .dot.c-muted { background: var(--line-strong); }
+  .set-kitem .km.empty { color: var(--faint); }
+
+  /* 窗口圆角与边框优化对比 */
+  .corner-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  .corner-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .corner-card h3 { margin: 0 0 4px; font-size: 13px; font-weight: 700; }
+  .corner-card p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+  .corner-shot { display: flex; justify-content: center; padding: 10px 0 6px; }
+  .corner-shot svg { width: 132px; height: 132px; border-radius: 10px; }
+  .corner-card .tag { display: block; text-align: center; font-size: 10.5px; color: var(--muted); }
+  .corner-card .tag.bad { color: var(--red); }
+  .corner-card .tag.ok { color: var(--green); }
+
+  @media (max-width: 960px) {
+    .dash { width: 100%; height: auto; min-height: 700px; }
+    .dash-body { flex-direction: column; }
+    .dash-left, .keys-card { width: 100%; }
+    .tb-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="top">
+    <div>
+      <h1>Genius Battery · 托盘 v3 原型</h1>
+      <div class="sub">v3.1：单密钥大面板（隐藏密钥列表、图表铺满整宽）+ 任务栏组件曲线贴底（下小上大）+ 小面板去掉图表下文案 + 设置页默认值与任务栏组件开关 + 窗口圆角 / 边框优化</div>
+    </div>
+    <div class="seg" aria-label="原型主题">
+      <button data-theme-set="dark" class="active">深色</button>
+      <button data-theme-set="light">浅色</button>
+    </div>
+  </header>
+
+  <!-- ================= 大面板 ================= -->
+  <div class="section-title">1 · 大面板（点击任务栏组件打开）</div>
+  <div class="section-lead">实际尺寸 900×700（与实现一致）；右侧密钥列表可直接点击切换密钥，顶栏不再放下拉选择。</div>
+
+  <div class="dash-wrap">
+    <div class="dash">
+      <div class="dash-head">
+        <div class="brand">
+          <svg class="mini-ring" viewBox="0 0 22 22" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--line-strong)" stroke-width="2.6"/>
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--green)" stroke-width="2.6"
+                    stroke-linecap="round" stroke-dasharray="27.7 44" transform="rotate(-90 11 11)"/>
+          </svg>
+          <span>Genius Battery</span>
+        </div>
+        <button class="icon-btn close" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M6 6l12 12M18 6L6 18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="dash-body">
+        <div class="dash-left">
+
+          <!-- 余额卡片：圆环图 + 剩余 + 指标 + 右上角刷新 -->
+          <div class="summary-card">
+            <div class="ring-wrap">
+              <svg viewBox="0 0 128 128" aria-hidden="true">
+                <circle cx="64" cy="64" r="52" fill="none" stroke="var(--line-strong)" stroke-width="9"/>
+                <circle id="ringArc" cx="64" cy="64" r="52" fill="none" stroke="var(--green)" stroke-width="9"
+                        stroke-linecap="round" stroke-dasharray="205.8 326.7" transform="rotate(-90 64 64)"/>
+              </svg>
+              <div class="ring-center">
+                <div class="ring-pct" id="ringPct">63%</div>
+                <div class="ring-lab">剩余</div>
+              </div>
+            </div>
+
+            <div class="summary-main">
+              <div class="key-name" id="curKeyName">Packy 主账号 / 令牌 A</div>
+              <div class="remain-line" id="remainLine">¥315.6<small> / 501 元</small></div>
+              <div class="metrics">
+                <div class="metric"><div class="lbl">剩余</div><div class="val" id="mRemain">¥315.6</div></div>
+                <div class="metric"><div class="lbl">已用</div><div class="val" id="mUsed">¥185.4</div></div>
+                <div class="metric"><div class="lbl">今日消耗</div><div class="val" id="mToday">+¥36.40</div></div>
+                <div class="metric"><div class="lbl">今日上限</div><div class="val" id="mLimit">¥39.11<small>剩 9 工作日</small></div></div>
+              </div>
+            </div>
+
+            <button class="icon-btn refresh" id="btnRefresh" title="立即刷新" aria-label="立即刷新">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
+                <path d="M20 4v4.2h-4.2"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- 图表卡片 -->
+          <div class="chart-card">
+            <div class="chart-top">
+              <div class="tabs">
+                <button class="tab active" data-tab="curve">当日曲线</button>
+                <button class="tab" data-tab="stats">每日统计</button>
+              </div>
+              <div class="chart-right" id="rightCurve">
+                <button title="前一天">‹</button>
+                <span class="day">12-21 今天</span>
+                <button title="后一天">›</button>
+              </div>
+              <div class="chart-right" id="rightStats" style="display:none">
+                <button class="range active">近 7 天</button>
+                <button class="range">近 14 天</button>
+                <button class="range">近 30 天</button>
+              </div>
+            </div>
+
+            <div class="chart-area" id="chartCurve">
+              <svg class="chart-svg" viewBox="0 0 520 243" role="img" aria-label="当日累计消耗曲线">
+                <defs>
+                  <linearGradient id="curveArea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="var(--green)" stop-opacity=".24"/>
+                    <stop offset="1" stop-color="var(--green)" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <g stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity=".85">
+                  <line x1="36" y1="10" x2="512" y2="10"/>
+                  <line x1="36" y1="62" x2="512" y2="62"/>
+                  <line x1="36" y1="114" x2="512" y2="114"/>
+                  <line x1="36" y1="166" x2="512" y2="166"/>
+                </g>
+                <line x1="36" y1="218" x2="512" y2="218" stroke="var(--line)" stroke-width="1"/>
+                <g fill="var(--muted)" font-size="11" class="num" text-anchor="end">
+                  <text x="30" y="14">40</text>
+                  <text x="30" y="66">30</text>
+                  <text x="30" y="118">20</text>
+                  <text x="30" y="170">10</text>
+                  <text x="30" y="222">0</text>
+                </g>
+                <text x="2" y="10" fill="var(--faint)" font-size="9">元</text>
+                <g fill="var(--muted)" font-size="11" class="num" text-anchor="middle">
+                  <text x="36" y="238">0点</text>
+                  <text x="155" y="238">6点</text>
+                  <text x="274" y="238">12点</text>
+                  <text x="393" y="238">18点</text>
+                  <text x="512" y="238">24点</text>
+                </g>
+                <path d="M36 216 L207 91 L252 34 L252 218 L36 218 Z" fill="url(#curveArea)"/>
+                <polyline points="36,216 207,91 252,34" fill="none" stroke="var(--green)"
+                          stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="252" cy="34" r="4" fill="var(--green)"/>
+                <line x1="36" y1="14" x2="512" y2="14" stroke="var(--blue)" stroke-width="1.4" stroke-dasharray="5 4"/>
+                <text x="44" y="27" fill="var(--blue)" font-size="11"
+                      paint-order="stroke" stroke="var(--card)" stroke-width="4">今日上限 ¥39.11 · 剩 9 工作日</text>
+              </svg>
+            </div>
+
+            <div class="chart-area" id="chartStats" style="display:none">
+              <svg class="chart-svg" viewBox="0 0 520 243" role="img" aria-label="近 7 天每日消耗柱状图">
+                <g stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity=".85">
+                  <line x1="36" y1="10" x2="512" y2="10"/>
+                  <line x1="36" y1="62" x2="512" y2="62"/>
+                  <line x1="36" y1="114" x2="512" y2="114"/>
+                  <line x1="36" y1="166" x2="512" y2="166"/>
+                </g>
+                <line x1="36" y1="218" x2="512" y2="218" stroke="var(--line)" stroke-width="1"/>
+                <g fill="var(--muted)" font-size="11" class="num" text-anchor="end">
+                  <text x="30" y="14">40</text>
+                  <text x="30" y="66">30</text>
+                  <text x="30" y="118">20</text>
+                  <text x="30" y="170">10</text>
+                  <text x="30" y="222">0</text>
+                </g>
+                <text x="2" y="10" fill="var(--faint)" font-size="9">元</text>
+                <rect x="230" y="152" width="34" height="66" rx="3" fill="var(--green)" opacity=".45"/>
+                <rect x="298" y="138" width="34" height="80" rx="3" fill="var(--green)" opacity=".45"/>
+                <rect x="366" y="104" width="34" height="114" rx="3" fill="var(--green)" opacity=".45"/>
+                <rect x="434" y="32" width="34" height="186" rx="3" fill="var(--green)"/>
+                <circle cx="247" cy="148" r="2.5" fill="var(--orange)"/>
+                <g fill="var(--muted)" font-size="10.5" class="num" text-anchor="middle">
+                  <text x="53" y="236">12-15</text>
+                  <text x="121" y="236">12-16</text>
+                  <text x="189" y="236">12-17</text>
+                  <text x="247" y="236">12-18</text>
+                  <text x="315" y="236">12-19</text>
+                  <text x="383" y="236">12-20</text>
+                  <text x="451" y="236">12-21</text>
+                </g>
+              </svg>
+            </div>
+
+            <div class="chart-info" id="chartInfo">今日累计消耗 ¥36.40 · 今日上限 ¥39.11（剩 9 工作日）</div>
+          </div>
+        </div>
+
+        <!-- 右侧密钥列表 -->
+        <aside class="keys-card">
+          <div class="keys-head"><span>全部密钥</span><span>剩余</span></div>
+          <div class="key-list" id="keyList">
+            <div class="key-row selected" data-key="k1">
+              <div class="kr-top"><span class="dot c-green"></span><span class="kname">令牌 A</span><span class="kval">¥315.6</span></div>
+              <div class="kbar"><i style="width:63%;background:var(--green)"></i></div>
+            </div>
+            <div class="key-row" data-key="k2">
+              <div class="kr-top"><span class="dot c-red"></span><span class="kname">旧令牌</span><span class="kval">¥0</span></div>
+              <div class="kbar"><i style="width:0%;background:var(--red)"></i></div>
+            </div>
+            <div class="key-row" data-key="k3">
+              <div class="kr-top"><span class="dot c-red"></span><span class="kname">测试令牌</span><span class="kval">¥20.00</span></div>
+              <div class="kbar"><i style="width:10%;background:var(--red)"></i></div>
+            </div>
+            <div class="key-row" data-key="k4">
+              <div class="kr-top"><span class="dot c-orange"></span><span class="kname">令牌 B</span><span class="kval">¥170.1</span></div>
+              <div class="kbar"><i style="width:34%;background:var(--orange)"></i></div>
+            </div>
+            <div class="key-row" data-key="k5">
+              <div class="kr-top"><span class="dot c-green"></span><span class="kname">备用令牌</span><span class="kval">¥400.0</span></div>
+              <div class="kbar"><i style="width:80%;background:var(--green)"></i></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="dash-foot">
+        <button class="icon-btn settings" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3.2"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+        <div class="foot-time">更新于 11:30 · 每 10 分钟</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 单密钥大面板 ================= -->
+  <div class="section-title">1.1 · 只有 1 个密钥时的大面板</div>
+  <div class="section-lead">密钥总数 = 1 时隐藏右侧「全部密钥」列表，余额卡片与图表卡片铺满整宽（图表宽度 556 → 852）；密钥名仍显示在余额卡片顶部。密钥 ≥ 2 时显示右侧列表（如上）。</div>
+
+  <div class="dash-wrap">
+    <div class="dash single">
+      <div class="dash-head">
+        <div class="brand">
+          <svg class="mini-ring" viewBox="0 0 22 22" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--line-strong)" stroke-width="2.6"/>
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--green)" stroke-width="2.6"
+                    stroke-linecap="round" stroke-dasharray="27.7 44" transform="rotate(-90 11 11)"/>
+          </svg>
+          <span>Genius Battery</span>
+        </div>
+        <button class="icon-btn close" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M6 6l12 12M18 6L6 18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="dash-body">
+        <div class="dash-left">
+
+          <!-- 余额卡片 -->
+          <div class="summary-card">
+            <div class="ring-wrap">
+              <svg viewBox="0 0 128 128" aria-hidden="true">
+                <circle cx="64" cy="64" r="52" fill="none" stroke="var(--line-strong)" stroke-width="9"/>
+                <circle cx="64" cy="64" r="52" fill="none" stroke="var(--green)" stroke-width="9"
+                        stroke-linecap="round" stroke-dasharray="205.8 326.7" transform="rotate(-90 64 64)"/>
+              </svg>
+              <div class="ring-center">
+                <div class="ring-pct">63%</div>
+                <div class="ring-lab">剩余</div>
+              </div>
+            </div>
+
+            <div class="summary-main">
+              <div class="key-name">Packy 主账号 / 令牌 A</div>
+              <div class="remain-line">¥315.6<small> / 501 元</small></div>
+              <div class="metrics">
+                <div class="metric"><div class="lbl">剩余</div><div class="val">¥315.6</div></div>
+                <div class="metric"><div class="lbl">已用</div><div class="val">¥185.4</div></div>
+                <div class="metric"><div class="lbl">今日消耗</div><div class="val">+¥36.40</div></div>
+                <div class="metric"><div class="lbl">今日上限</div><div class="val">¥39.11<small>剩 9 工作日</small></div></div>
+              </div>
+            </div>
+
+            <button class="icon-btn refresh" title="立即刷新" aria-label="立即刷新">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
+                <path d="M20 4v4.2h-4.2"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- 图表卡片（铺满整宽） -->
+          <div class="chart-card">
+            <div class="chart-top">
+              <div class="tabs">
+                <button class="tab active">当日曲线</button>
+                <button class="tab">每日统计</button>
+              </div>
+              <div class="chart-right">
+                <button title="前一天">‹</button>
+                <span class="day">12-21 今天</span>
+                <button title="后一天">›</button>
+              </div>
+            </div>
+
+            <div class="chart-area">
+              <svg class="chart-svg" viewBox="0 0 520 243" role="img" aria-label="当日累计消耗曲线">
+                <defs>
+                  <linearGradient id="curveAreaS" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="var(--green)" stop-opacity=".24"/>
+                    <stop offset="1" stop-color="var(--green)" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+                <g stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity=".85">
+                  <line x1="36" y1="10" x2="512" y2="10"/>
+                  <line x1="36" y1="62" x2="512" y2="62"/>
+                  <line x1="36" y1="114" x2="512" y2="114"/>
+                  <line x1="36" y1="166" x2="512" y2="166"/>
+                </g>
+                <line x1="36" y1="218" x2="512" y2="218" stroke="var(--line)" stroke-width="1"/>
+                <g fill="var(--muted)" font-size="11" class="num" text-anchor="end">
+                  <text x="30" y="14">40</text>
+                  <text x="30" y="66">30</text>
+                  <text x="30" y="118">20</text>
+                  <text x="30" y="170">10</text>
+                  <text x="30" y="222">0</text>
+                </g>
+                <text x="2" y="10" fill="var(--faint)" font-size="9">元</text>
+                <g fill="var(--muted)" font-size="11" class="num" text-anchor="middle">
+                  <text x="36" y="238">0点</text>
+                  <text x="155" y="238">6点</text>
+                  <text x="274" y="238">12点</text>
+                  <text x="393" y="238">18点</text>
+                  <text x="512" y="238">24点</text>
+                </g>
+                <path d="M36 216 L207 91 L252 34 L252 218 L36 218 Z" fill="url(#curveAreaS)"/>
+                <polyline points="36,216 207,91 252,34" fill="none" stroke="var(--green)"
+                          stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="252" cy="34" r="4" fill="var(--green)"/>
+                <line x1="36" y1="14" x2="512" y2="14" stroke="var(--blue)" stroke-width="1.4" stroke-dasharray="5 4"/>
+                <text x="44" y="27" fill="var(--blue)" font-size="11"
+                      paint-order="stroke" stroke="var(--card)" stroke-width="4">今日上限 ¥39.11 · 剩 9 工作日</text>
+              </svg>
+            </div>
+
+            <div class="chart-info">今日累计消耗 ¥36.40 · 今日上限 ¥39.11（剩 9 工作日）</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dash-foot">
+        <button class="icon-btn settings" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3.2"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+        <div class="foot-time">更新于 11:30 · 每 10 分钟</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-note">
+    <b>单密钥展示规则</b>
+    <ul>
+      <li><b>密钥总数 = 1</b>（整个应用只有一个分组里的一个密钥）：大面板不渲染右侧「全部密钥」<code>keys-card</code>，左侧内容区宽度从 556 → 852（图表卡片铺满整宽）。</li>
+      <li><b>密钥总数 ≥ 2</b>：显示右侧密钥列表，点击可切换（即第 1 节的大面板）。</li>
+      <li><b>小面板</b>：本来就不展示密钥列表，单 / 多密钥外观一致。</li>
+      <li><b>密钥名</b>：单密钥时余额卡片顶部仍显示「分组 / 密钥名」，方便确认当前额度属于哪个 Key。</li>
+    </ul>
+  </div>
+
+  <!-- ================= 任务栏组件 ================= -->
+  <div class="section-title">2 · 任务栏组件（剩余 / 今日上下分组 + 曲线贴底、保持面板比例）</div>
+  <div class="section-lead">竖向任务栏：左列上「剩余 / %」、左下角「今日 / +¥金额」上下分组，右侧曲线区 78×36（≈2.17:1，对齐面板图表 300:140 = 2.14:1）。横向任务栏：左侧两列（剩余、今日）+ 右侧曲线 64×30（2.13:1）。曲线垂直贴底：竖向底边距 3px / 顶部留白 21px，横向底边距 2px / 顶部留白 8px。</div>
+
+  <div class="tb-grid">
+    <!-- 竖向任务栏 mock -->
+    <div class="mock mock-v">
+      <div class="mock-label"><b>竖向任务栏</b> · 组件 148×60（左列文字 + 右曲线）</div>
+      <div class="vtask">
+        <div class="vstart">⊞</div>
+        <div class="vspace"></div>
+        <div class="vnotify">
+          <div class="tb-widget v" title="剩余 ¥315.6 / 501 元 · 今日 +¥46.77">
+            <div class="txt vcol">
+              <div class="grp"><span class="lbl">剩余</span><span class="val">91%</span></div>
+              <div class="grp"><span class="lbl">今日</span><span class="tval">+¥46.77</span></div>
+            </div>
+            <svg class="curve" viewBox="0 0 78 36" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="vArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="var(--green)" stop-opacity=".18"/>
+                <stop offset="1" stop-color="var(--green)" stop-opacity=".02"/>
+              </linearGradient></defs>
+              <path d="M32.7,35.0 L33.8,34.2 L35.8,31.7 L37.7,30.0 L39.0,27.9 L40.6,25.6 L42.2,24.5 L43.9,23.1 L45.5,20.2 L47.4,17.6 L48.8,14.9 L50.4,12.3 L52.0,10.2 L54.0,7.8 L55.2,5.8 L56.9,3.5 L58.5,1.0 L78,36 L32.7,36 Z" fill="url(#vArea)"/>
+              <polyline points="32.7,35.0 33.8,34.2 35.8,31.7 37.7,30.0 39.0,27.9 40.6,25.6 42.2,24.5 43.9,23.1 45.5,20.2 47.4,17.6 48.8,14.9 50.4,12.3 52.0,10.2 54.0,7.8 55.2,5.8 56.9,3.5 58.5,1.0" fill="none" stroke="var(--green)" stroke-width="2"
+                        vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="58.5" cy="1.0" r="2.2" fill="var(--green)"/>
+            </svg>
+          </div>
+          <div class="argus-block"><span class="a-lbl">CPU</span><span class="a-val">20%</span></div>
+          <div class="argus-block mem"><span class="a-lbl">内存</span><span class="a-val">57%</span></div>
+          <div class="vicons"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="vclock"><div>11:30</div><div class="d">2026/12/21</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 横向任务栏 mock -->
+    <div class="mock mock-h">
+      <div class="mock-label"><b>横向任务栏</b> · 组件 176×40（两列文字 + 右曲线）</div>
+      <div class="htask">
+        <div class="hstart">⊞</div>
+        <div class="hspace"></div>
+        <div class="tb-widget h" title="剩余 ¥315.6 / 501 元 · 今日 +¥46.77">
+          <div class="txt hcol">
+            <div class="grp"><span class="lbl">剩余</span><span class="val">91%</span></div>
+            <div class="grp"><span class="lbl">今日</span><span class="tval">+¥46.77</span></div>
+          </div>
+          <svg class="curve" viewBox="0 0 60 30" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="hArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="var(--green)" stop-opacity=".18"/>
+                <stop offset="1" stop-color="var(--green)" stop-opacity=".02"/>
+              </linearGradient></defs>
+              <path d="M25.1,29.0 L26.0,28.3 L27.5,26.2 L29.0,24.9 L30.0,23.1 L31.3,21.3 L32.5,20.3 L33.8,19.2 L35.0,16.8 L36.5,14.7 L37.5,12.4 L38.8,10.3 L40.0,8.6 L41.5,6.6 L42.5,4.9 L43.8,3.1 L45.0,1.0 L60,30 L25.1,30 Z" fill="url(#hArea)"/>
+              <polyline points="25.1,29.0 26.0,28.3 27.5,26.2 29.0,24.9 30.0,23.1 31.3,21.3 32.5,20.3 33.8,19.2 35.0,16.8 36.5,14.7 37.5,12.4 38.8,10.3 40.0,8.6 41.5,6.6 42.5,4.9 43.8,3.1 45.0,1.0" fill="none" stroke="var(--green)" stroke-width="2"
+                        vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="45.0" cy="1.0" r="2" fill="var(--green)"/>
+            </svg>
+        </div>
+        <div class="hnotify">
+          <div class="hicons"><span></span><span></span><span></span></div>
+          <div class="hclock"><div>11:30</div><div class="d">2026/12/21</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新旧布局对比 -->
+  <div class="overlap-grid">
+    <div class="overlap-card">
+      <h3>新布局（上）</h3>
+      <p>左侧上下两组：「剩余 / 91%」在上、「今日 / +¥46.77」在左下角；右侧曲线区 78×36（2.17:1，与面板图表 300:140 = 2.14:1 比例一致），曲线贴底（底边距 3px、顶部留白 21px）。</p>
+      <div class="overlap-shot">
+        <div class="tb-widget v" style="width:148px;height:60px">
+          <div class="txt vcol">
+            <div class="grp"><span class="lbl">剩余</span><span class="val">91%</span></div>
+            <div class="grp"><span class="lbl">今日</span><span class="tval">+¥46.77</span></div>
+          </div>
+          <svg class="curve" viewBox="0 0 78 36" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M33.2,35.0 L34.3,34.6 L36.3,33.4 L38.1,32.7 L39.5,32.1 L40.9,31.4 L42.4,30.9 L43.9,30.4 L45.5,28.9 L47.4,27.1 L48.8,25.2 L50.4,23.3 L51.9,21.6 L53.9,19.7 L55.3,18.2 L56.9,16.6 L58.5,15.0 L58.5,36 L33.2,36 Z"
+                  fill="rgba(61,220,151,.15)"/>
+            <polyline points="33.2,35.0 34.3,34.6 36.3,33.4 38.1,32.7 39.5,32.1 40.9,31.4 42.4,30.9 43.9,30.4 45.5,28.9 47.4,27.1 48.8,25.2 50.4,23.3 51.9,21.6 53.9,19.7 55.3,18.2 56.9,16.6 58.5,15.0"
+                      fill="none" stroke="var(--green)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="58.5" cy="15.0" r="2.2" fill="var(--green)"/>
+          </svg>
+        </div>
+        <div class="tag ok">曲线不再压扁，文字不再挤在顶部</div>
+      </div>
+    </div>
+    <div class="overlap-card">
+      <h3>旧布局（对比）</h3>
+      <p>之前曲线铺满整个组件底部、只有 17px 高（136×17 ≈ 8:1），被压成一条细线；今日数据在右上角。</p>
+      <div class="overlap-shot">
+        <div class="layer-box" style="width:148px;height:56px;display:block;padding:0;position:relative">
+          <svg class="curve" viewBox="0 0 148 56" preserveAspectRatio="none" style="position:absolute;left:6px;right:6px;top:35px;bottom:4px;width:auto;height:auto" aria-hidden="true">
+            <path d="M6,52 L66,44 L108,36 L142,36 L142,52 L6,52 Z" fill="rgba(61,220,151,.14)"/>
+            <polyline points="6,52 66,44 108,36 142,36" fill="none" stroke="var(--green)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+          </svg>
+          <div class="ti" style="position:absolute;left:10px;top:5px;right:10px;display:flex;justify-content:space-between;align-items:flex-start">
+            <div class="col" style="display:flex;flex-direction:column;line-height:1.1"><span class="lbl">剩余</span><span class="val">91%</span></div>
+            <div class="col" style="display:flex;flex-direction:column;line-height:1.1;align-items:flex-end"><span class="lbl">今日</span><span class="tval">+¥46.77</span></div>
+          </div>
+        </div>
+        <div class="tag bad">旧：136×17，压缩成一条线</div>
+      </div>
+    </div>
+    <div class="overlap-card">
+      <h3>横向任务栏</h3>
+      <p>176×40：左侧两列（剩余、今日）各自上下两行；右侧曲线 64×30（2.13:1，同面板比例）。</p>
+      <div class="overlap-shot">
+        <div class="tb-widget h" style="width:176px;height:40px">
+          <div class="txt hcol">
+            <div class="grp"><span class="lbl">剩余</span><span class="val">91%</span></div>
+            <div class="grp"><span class="lbl">今日</span><span class="tval">+¥46.77</span></div>
+          </div>
+          <svg class="curve" viewBox="0 0 64 30" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M26.8,29 L27.7,28.7 L29.3,27.8 L30.9,27.2 L32.0,26.7 L33.3,26.1 L34.7,25.6 L36.0,25.2 L37.3,23.8 L38.9,22.1 L40.0,20.5 L41.3,18.9 L42.5,17.3 L44.2,15.7 L45.3,14.4 L46.7,13.1 L48.0,11.6 L48.0,30 L26.8,30 Z"
+                  fill="rgba(61,220,151,.15)"/>
+            <polyline points="26.8,29 27.7,28.7 29.3,27.8 30.9,27.2 32.0,26.7 33.3,26.1 34.7,25.6 36.0,25.2 37.3,23.8 38.9,22.1 40.0,20.5 41.3,18.9 42.5,17.3 44.2,15.7 45.3,14.4 46.7,13.1 48.0,11.6"
+                      fill="none" stroke="var(--green)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="48.0" cy="11.6" r="2" fill="var(--green)"/>
+          </svg>
+        </div>
+        <div class="tag">横向任务栏同样布局</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-note">
+    <b>组件规格（实现约定）</b>
+    <ul>
+      <li><b>竖向任务栏</b>（148×60）：左列上下两组——上「剩余 / 91%」，左下角「今日 / +¥46.77」；右侧曲线区 78×36（2.17:1）。</li>
+      <li><b>横向任务栏</b>（176×40）：左侧两列（剩余 / 今日，各自上下分组），右侧曲线区 64×30（2.13:1）。</li>
+      <li><b>曲线比例</b>：曲线区与面板图表 300×140（2.14:1）保持同比，数据仍按当日 00:00–24:00 映射（曲线集中在右侧属于预期），线宽 2px + 极淡渐变；实在放不下时优先保证比例、可接受压缩。</li>
+      <li><b>曲线边距</b>：曲线区垂直贴底——竖向底边距 3px / 顶部留白 21px，横向底边距 2px / 顶部留白 8px（下小上大，曲线不再上下居中悬浮）。</li>
+      <li><b>尺寸自适应</b>：宽度随任务栏厚度 / DPI 自适应，高度随任务栏高度（横向）或在竖向固定 60；无边框，圆角 5px，悬停整块提亮。</li>
+      <li><b>设置开关</b>：设置页「通用」可关闭任务栏组件（默认开启），关闭后不创建 / 隐藏组件。</li>
+      <li><b>与其它组件位置冲突</b>：自动顺延让位（重叠时沿任务栏方向移 4px）。</li>
+    </ul>
+  </div>
+
+  <!-- ================= 小面板 ================= -->
+  <div class="section-title">3 · 小面板（悬停任务栏组件展开，宽 380）</div>
+  <div class="section-lead">与大面板同款结构：顶栏小圆环 + 标题 + 关闭；余额卡片（圆环图 + 剩余 + 4 项指标 + 右上角刷新）；图表卡片（tab + 日期 / 区间 + 图表，无底部汇总文案）；底栏设置图标 + 更新时间。**不展示「全部密钥」列表**。</div>
+
+  <div class="small-wrap">
+    <div class="small">
+      <div class="s-head">
+        <div class="s-title">
+          <svg class="mini-ring" viewBox="0 0 22 22" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--line-strong)" stroke-width="2.6"/>
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--green)" stroke-width="2.6"
+                    stroke-linecap="round" stroke-dasharray="27.7 44" transform="rotate(-90 11 11)"/>
+          </svg>
+          <span>Genius Battery</span>
+        </div>
+        <button class="icon-btn close" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M6 6l12 12M18 6L6 18"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- 余额卡片：圆环图 + 剩余 + 4 项指标 + 右上角刷新 -->
+      <div class="s-card s-summary">
+        <div class="s-ring-wrap">
+          <svg viewBox="0 0 96 96" aria-hidden="true">
+            <circle cx="48" cy="48" r="39" fill="none" stroke="var(--line-strong)" stroke-width="7"/>
+            <circle cx="48" cy="48" r="39" fill="none" stroke="var(--green)" stroke-width="7"
+                    stroke-linecap="round" stroke-dasharray="154.4 245" transform="rotate(-90 48 48)"/>
+          </svg>
+          <div class="s-ring-center">
+            <div class="s-ring-pct">63%</div>
+            <div class="s-ring-lab">剩余</div>
+          </div>
+        </div>
+        <div class="s-sum-main">
+          <div class="s-keyname">Packy 主账号 / 令牌 A</div>
+          <div class="s-remain">¥315.6<small> / 501 元</small></div>
+          <div class="s-metrics">
+            <div class="metric"><div class="lbl">剩余</div><div class="val">¥315.6</div></div>
+            <div class="metric"><div class="lbl">已用</div><div class="val">¥185.4</div></div>
+            <div class="metric"><div class="lbl">今日消耗</div><div class="val">+¥36.40</div></div>
+            <div class="metric"><div class="lbl">今日上限</div><div class="val">¥39.11<small>剩 9 天</small></div></div>
+          </div>
+        </div>
+        <button class="icon-btn refresh" title="立即刷新" aria-label="立即刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
+            <path d="M20 4v4.2h-4.2"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- 图表卡片 -->
+      <div class="s-card s-chartcard">
+        <div class="s-tabs">
+          <div class="tabs">
+            <button class="s-tab active" data-stab="curve">当日曲线</button>
+            <button class="s-tab" data-stab="stats">每日统计</button>
+          </div>
+          <div class="s-right" id="sRightCurve">
+            <button title="前一天">‹</button><span class="day">12-21 今天</span><button title="后一天">›</button>
+          </div>
+          <div class="s-right" id="sRightStats" style="display:none">
+            <button style="color:var(--text);font-weight:700">近 7 天</button>
+            <button>近 14 天</button>
+            <button>近 30 天</button>
+          </div>
+        </div>
+
+        <div class="s-chart" id="sChartCurve">
+          <svg viewBox="0 0 344 150" role="img" aria-label="当日累计消耗曲线">
+            <defs>
+              <linearGradient id="sCurveArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="var(--green)" stop-opacity=".24"/>
+                <stop offset="1" stop-color="var(--green)" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <g stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity=".85">
+              <line x1="34" y1="10" x2="336" y2="10"/>
+              <line x1="34" y1="39.5" x2="336" y2="39.5"/>
+              <line x1="34" y1="69" x2="336" y2="69"/>
+              <line x1="34" y1="98.5" x2="336" y2="98.5"/>
+            </g>
+            <line x1="34" y1="128" x2="336" y2="128" stroke="var(--line)" stroke-width="1"/>
+            <g fill="var(--muted)" font-size="8.5" class="num" text-anchor="end">
+              <text x="29" y="13">40</text><text x="29" y="42.5">30</text><text x="29" y="72">20</text>
+              <text x="29" y="101.5">10</text><text x="29" y="131">0</text>
+            </g>
+            <text x="0" y="10" fill="var(--faint)" font-size="7.5">元</text>
+            <g fill="var(--muted)" font-size="8.5" class="num" text-anchor="middle">
+              <text x="34" y="144">0点</text><text x="109.5" y="144">6点</text><text x="185" y="144">12点</text>
+              <text x="260.5" y="144">18点</text><text x="336" y="144">24点</text>
+            </g>
+            <path d="M34 126.3 L147.25 53.66 L178.7 20.62 L178.7 128 L34 128 Z" fill="url(#sCurveArea)"/>
+            <polyline points="34,126.3 147.25,53.66 178.7,20.62" fill="none" stroke="var(--green)"
+                      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="178.7" cy="20.62" r="3" fill="var(--green)"/>
+            <line x1="34" y1="12.6" x2="336" y2="12.6" stroke="var(--blue)" stroke-width="1.2" stroke-dasharray="4 3"/>
+            <text x="40" y="22" fill="var(--blue)" font-size="8.5"
+                  paint-order="stroke" stroke="var(--card)" stroke-width="3">今日上限 ¥39.11 · 剩 9 工作日</text>
+          </svg>
+        </div>
+
+        <div class="s-chart" id="sChartStats" style="display:none">
+          <svg viewBox="0 0 344 150" role="img" aria-label="近 7 天每日消耗柱状图">
+            <g stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity=".85">
+              <line x1="34" y1="10" x2="336" y2="10"/>
+              <line x1="34" y1="39.5" x2="336" y2="39.5"/>
+              <line x1="34" y1="69" x2="336" y2="69"/>
+              <line x1="34" y1="98.5" x2="336" y2="98.5"/>
+            </g>
+            <line x1="34" y1="128" x2="336" y2="128" stroke="var(--line)" stroke-width="1"/>
+            <g fill="var(--muted)" font-size="8.5" class="num" text-anchor="end">
+              <text x="29" y="13">40</text><text x="29" y="42.5">30</text><text x="29" y="72">20</text>
+              <text x="29" y="101.5">10</text><text x="29" y="131">0</text>
+            </g>
+            <text x="0" y="10" fill="var(--faint)" font-size="7.5">元</text>
+            <rect x="174" y="99.4" width="22" height="28.6" rx="2.5" fill="var(--green)" opacity=".45"/>
+            <rect x="217.1" y="92.6" width="22" height="35.4" rx="2.5" fill="var(--green)" opacity=".45"/>
+            <rect x="260.3" y="69" width="22" height="59" rx="2.5" fill="var(--green)" opacity=".45"/>
+            <rect x="303.4" y="20.6" width="22" height="107.4" rx="2.5" fill="var(--green)"/>
+            <circle cx="185" cy="96" r="1.8" fill="var(--orange)"/>
+            <g fill="var(--muted)" font-size="8" class="num" text-anchor="middle">
+              <text x="55.1" y="143">12-15</text><text x="98.3" y="143">12-16</text><text x="141.4" y="143">12-17</text>
+              <text x="184.6" y="143">12-18</text><text x="227.7" y="143">12-19</text><text x="270.9" y="143">12-20</text>
+              <text x="314" y="143">12-21</text>
+            </g>
+          </svg>
+        </div>
+
+      </div>
+
+      <div class="s-foot">
+        <button class="icon-btn settings" title="设置" aria-label="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3.2"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+        </button>
+        <span class="time">更新于 11:30 · 每 10 分钟</span>
+      </div>
+    </div>
+
+    <div class="s-note">
+      <b>小面板说明</b>
+      <ul>
+        <li><b>结构与大面板完全对齐</b>：顶栏（小圆环 + 标题 + 关闭）→ 余额卡片（圆环图 + 剩余 + 剩余 / 已用 / 今日消耗 / 今日上限）→ 图表卡片（当日曲线 / 每日统计 + 日期导航 / 7·14·30 天）→ 底栏（设置图标 + 更新时间）。</li>
+        <li><b>去掉了「全部密钥」列表</b>：小面板只展示当前密钥（列表在大面板里切换）。</li>
+        <li><b>图表下方不再显示「今日累计消耗 …」文案</b>：该数值已在余额卡片「今日消耗」指标中展示；图表卡片到图表为止，更紧凑。</li>
+        <li><b>与第 1 节大面板的差异</b>：宽 380（大面板 900）；指标 2×2 排列（大面板 4 列）；圆环 86px（128px）；不含密钥列表；关闭按钮在顶栏右侧；设置在底栏左侧（仅图标）。</li>
+        <li>触发：悬停任务栏组件 150ms 展开，移出组件与小面板约 300ms 后收起（不抢焦点）；点击组件打开大面板。</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ================= 设置页 ================= -->
+  <div class="section-title">4 · 设置页（自绘圆角无边框窗口，宽 800）</div>
+  <div class="section-lead">适配新的提亮暗色主题 + 1px 窗口边框；三张卡片：通用（采样周期 / 主题 / 任务栏组件开关 / 开机自启）、分组、密钥（列表 + 编辑 + 复制）。</div>
+
+  <div class="set-wrap">
+    <div class="set-win">
+      <div class="set-head">
+        <div class="brand">
+          <svg class="mini-ring" viewBox="0 0 22 22" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--line-strong)" stroke-width="2.6"/>
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--green)" stroke-width="2.6"
+                    stroke-linecap="round" stroke-dasharray="27.7 44" transform="rotate(-90 11 11)"/>
+          </svg>
+          <span>Genius Battery · 设置</span>
+        </div>
+        <button class="set-btn close" title="关闭">✕</button>
+      </div>
+
+      <div class="set-body">
+        <!-- 通用 -->
+        <div class="set-card">
+          <div class="ch">通用</div>
+          <div class="set-row">
+            <span class="lbl">采样周期</span>
+            <div class="set-select"><span>每 10 分钟</span><span class="caret">▾</span></div>
+            <span class="hint">每 10 分钟自动采样一次 · 可选 5/10/20/30/60/120 分钟</span>
+          </div>
+          <div class="set-row">
+            <span class="lbl">主题</span>
+            <div class="set-seg" id="setThemeSeg">
+              <button data-setheme="system" class="active">跟随系统</button>
+              <button data-setheme="light">浅色</button>
+              <button data-setheme="dark">深色</button>
+            </div>
+            <span class="hint">点选立即生效，同步应用到面板 / 任务栏组件 / 菜单</span>
+          </div>
+          <div class="set-row">
+            <span class="lbl">任务栏组件</span>
+            <div class="set-toggle on" id="setWidget"></div>
+            <span class="set-state" id="setWidgetState">已开启</span>
+            <span class="hint">在任务栏显示剩余额度组件（默认开启）；关闭后只保留托盘图标</span>
+          </div>
+          <div class="set-row">
+            <span class="lbl">开机自启</span>
+            <div class="set-toggle on" id="setAutoStart"></div>
+            <span class="set-state" id="setAutoStartState">已开启</span>
+            <span class="hint">登录 Windows 后自动启动托盘与任务栏组件</span>
+          </div>
+        </div>
+
+        <!-- 分组 -->
+        <div class="set-card">
+          <div class="ch">分组</div>
+          <div class="set-row">
+            <span class="lbl">当前分组</span>
+            <div class="set-select wide"><span>Packy 主账号</span><span class="caret">▾</span></div>
+            <button class="set-btn">新增分组</button>
+            <button class="set-btn danger">删除分组</button>
+          </div>
+          <div class="set-grid2">
+            <div class="set-field"><div class="fl">分组名</div><div class="set-input focus">Packy 主账号</div></div>
+            <div class="set-field"><div class="fl">Base URL</div><div class="set-input mono">https://www.packyapi.net</div></div>
+          </div>
+          <div class="set-row" style="margin-top:10px">
+            <span class="lbl">适配器</span>
+            <span class="set-chip">packy</span>
+            <span class="hint">只读（后续可扩展其它适配器）</span>
+          </div>
+        </div>
+
+        <!-- 密钥 -->
+        <div class="set-card">
+          <div class="set-ch-row">
+            <span class="ch">密钥</span>
+            <button class="set-btn sm" id="setAddKey">＋ 添加密钥</button>
+          </div>
+          <div class="set-keys">
+            <div class="set-klist" id="setKeyList">
+              <div class="set-kitem selected" data-k="a">
+                <span class="dot c-green"></span>
+                <div class="kbody"><div class="kn">令牌 A</div><div class="km">sk-dem••••••••••0000</div></div>
+                <button class="kdel" title="删除密钥" aria-label="删除密钥"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l.8 12.2A1.5 1.5 0 0 0 8.8 20.5h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v5M14 11v5"/></svg></button>
+              </div>
+              <div class="set-kitem" data-k="b">
+                <span class="dot c-orange"></span>
+                <div class="kbody"><div class="kn">令牌 B</div><div class="km">sk-dem••••••••••0000</div></div>
+                <button class="kdel" title="删除密钥" aria-label="删除密钥"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l.8 12.2A1.5 1.5 0 0 0 8.8 20.5h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v5M14 11v5"/></svg></button>
+              </div>
+              <div class="set-kitem" data-k="c">
+                <span class="dot c-red"></span>
+                <div class="kbody"><div class="kn">旧令牌</div><div class="km">sk-dem••••••••••0000</div></div>
+                <button class="kdel" title="删除密钥" aria-label="删除密钥"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l.8 12.2A1.5 1.5 0 0 0 8.8 20.5h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v5M14 11v5"/></svg></button>
+              </div>
+              <div class="set-kitem" data-k="d">
+                <span class="dot c-green"></span>
+                <div class="kbody"><div class="kn">备用令牌</div><div class="km">sk-dem••••••••••0000</div></div>
+                <button class="kdel" title="删除密钥" aria-label="删除密钥"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l.8 12.2A1.5 1.5 0 0 0 8.8 20.5h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v5M14 11v5"/></svg></button>
+              </div>
+            </div>
+            <div class="set-kform">
+              <div class="field" style="width:50%"><div class="fl">密钥名称</div><div class="set-input" id="setKName">令牌 A</div></div>
+              <div class="field"><div class="fl">Secret</div>
+                <div class="set-sec-row">
+                  <div class="set-input-wrap">
+                    <div class="set-input mono secret" id="setKSecret">sk-dem••••••••••0000</div>
+                    <button class="set-eye" id="setShowPlain" title="显示明文" aria-label="显示明文"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.7"/></svg></button>
+                  </div>
+                  <button class="set-btn copy" id="setCopyBtn" title="复制密钥">复制</button>
+                </div>
+              </div>
+              <span class="set-hint">密钥仅保存在本机 %APPDATA%\BloodBarTray\state.json</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="set-foot">
+        <span class="hint" id="setFootHint">保存后立即按新配置采样一次</span>
+        <button class="set-btn">取消</button>
+        <button class="set-btn primary">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-note">
+    <b>设置页规格（实现约定）</b>
+    <ul>
+      <li><b>窗口</b>：800×约846，无边框圆角 12px，1px 窗口边框（<code>--win-border #565d6a</code>）+ 1px 极淡内高光（见第 6 节），标题栏 52px 可拖动，右上角 ✕（悬停红底），Esc 关闭。</li>
+      <li><b>通用</b>：采样周期下拉（自绘）、主题分段（跟随系统 / 浅色 / 深色，点选立即生效）、任务栏组件开关（默认开启，关闭后隐藏组件、只留托盘图标）、开机自启开关 + 「已开启 / 已关闭」状态文字，整行可点击切换。</li>
+      <li><b>分组</b>：当前分组下拉 + 新增 / 删除（红色）；分组名 / Base URL 并排输入；适配器只读 chip <code>packy</code>。</li>
+      <li><b>密钥</b>：左侧自绘列表（圆点三档色 + 名称 + 掩码，可滚轮；每行右侧红色回收站图标删除密钥）；卡片标题行右侧「＋ 添加密钥」；右侧表单：密钥名称独占一行、Secret 独占一行（输入框右侧眼睛图标切换明文 / 掩码，同密码框）、下方绿色「复制」按钮；底部提示本机存储路径。</li>
+      <li><b>底栏</b>：左侧提示（校验错误时变红、复制 / 开关成功时变绿），右侧 取消 / 保存（蓝色主按钮）。</li>
+      <li><b>主题</b>：与大面板 / 小面板 / 任务栏组件共用同一套提亮后的深色配色与浅色配色。</li>
+    </ul>
+  </div>
+
+  <!-- ================= 首次安装 ================= -->
+  <div class="section-title">5 · 首次安装（除密钥外全部预置默认值）</div>
+  <div class="section-lead">全新安装 / 没有 state.json 时自动预置默认分组与一条空密钥；用户只需打开设置粘贴 Secret → 保存即可开始采样。</div>
+
+  <div class="set-wrap">
+    <div class="set-win">
+      <div class="set-head">
+        <div class="brand">
+          <svg class="mini-ring" viewBox="0 0 22 22" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--line-strong)" stroke-width="2.6"/>
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--green)" stroke-width="2.6"
+                    stroke-linecap="round" stroke-dasharray="27.7 44" transform="rotate(-90 11 11)"/>
+          </svg>
+          <span>Genius Battery · 设置</span>
+        </div>
+        <button class="set-btn close" title="关闭">✕</button>
+      </div>
+
+      <div class="set-body">
+        <!-- 通用 -->
+        <div class="set-card">
+          <div class="ch">通用</div>
+          <div class="set-row">
+            <span class="lbl">采样周期</span>
+            <div class="set-select"><span>每 10 分钟</span><span class="caret">▾</span></div>
+            <span class="set-default">默认</span>
+          </div>
+          <div class="set-row">
+            <span class="lbl">主题</span>
+            <div class="set-seg">
+              <button class="active">跟随系统</button>
+              <button>浅色</button>
+              <button>深色</button>
+            </div>
+            <span class="set-default">默认</span>
+          </div>
+          <div class="set-row">
+            <span class="lbl">任务栏组件</span>
+            <div class="set-toggle on"></div>
+            <span class="set-state">已开启</span>
+            <span class="set-default">默认</span>
+          </div>
+          <div class="set-row">
+            <span class="lbl">开机自启</span>
+            <div class="set-toggle on"></div>
+            <span class="set-state">已开启</span>
+            <span class="set-default">默认</span>
+          </div>
+        </div>
+
+        <!-- 分组 -->
+        <div class="set-card">
+          <div class="ch">分组</div>
+          <div class="set-row">
+            <span class="lbl">当前分组</span>
+            <div class="set-select wide"><span>默认分组</span><span class="caret">▾</span></div>
+            <button class="set-btn">新增分组</button>
+            <button class="set-btn danger">删除分组</button>
+          </div>
+          <div class="set-grid2">
+            <div class="set-field"><div class="fl">分组名</div><div class="set-input">默认分组</div></div>
+            <div class="set-field"><div class="fl">Base URL</div><div class="set-input mono">https://www.packyapi.net</div></div>
+          </div>
+          <div class="set-row" style="margin-top:10px">
+            <span class="lbl">适配器</span>
+            <span class="set-chip">packy</span>
+            <span class="set-default">默认</span>
+            <span class="hint">分组名 / Base URL / 适配器已预置，可直接使用</span>
+          </div>
+        </div>
+
+        <!-- 密钥 -->
+        <div class="set-card">
+          <div class="set-ch-row">
+            <span class="ch">密钥</span>
+            <button class="set-btn sm">＋ 添加密钥</button>
+          </div>
+          <div class="set-keys">
+            <div class="set-klist">
+              <div class="set-kitem selected">
+                <span class="dot c-muted"></span>
+                <div class="kbody"><div class="kn">主账号</div><div class="km empty">未填写 Secret</div></div>
+                <button class="kdel" title="删除密钥" aria-label="删除密钥"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l.8 12.2A1.5 1.5 0 0 0 8.8 20.5h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v5M14 11v5"/></svg></button>
+              </div>
+            </div>
+            <div class="set-kform">
+              <div class="field" style="width:50%"><div class="fl">密钥名称</div><div class="set-input">主账号</div></div>
+              <div class="field"><div class="fl">Secret</div>
+                <div class="set-sec-row">
+                  <div class="set-input-wrap">
+                    <div class="set-input mono placeholder focus">粘贴你的 packy 密钥（sk-...）</div>
+                    <button class="set-eye" title="显示明文" aria-label="显示明文"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.7"/></svg></button>
+                  </div>
+                  <button class="set-btn copy" title="复制密钥" disabled>复制</button>
+                </div>
+              </div>
+              <span class="set-hint">粘贴后点右下角「保存」即可开始采样；其余配置已全部给好默认值</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="set-foot">
+        <span class="hint green">首次使用：只需粘贴密钥并保存</span>
+        <button class="set-btn">取消</button>
+        <button class="set-btn primary">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="proto-note">
+    <b>首次安装默认值（实现约定）</b>
+    <ul>
+      <li><b>触发</b>：<code>state.json</code> 不存在（全新安装）时由 <code>Storage</code> 生成带默认值的状态；老用户已有数据不受影响。</li>
+      <li><b>预置分组</b>：<code>默认分组</code> · 适配器 <code>packy</code> · Base URL <code>https://www.packyapi.net</code>。</li>
+      <li><b>预置密钥</b>：1 条，名称 <code>主账号</code>，Secret 为空；首次打开设置页时 Secret 输入框自动聚焦，用户只需粘贴并保存。</li>
+      <li><b>其余默认值</b>：采样周期 每 10 分钟、主题 跟随系统、任务栏组件 开启、开机自启 开启。</li>
+    </ul>
+  </div>
+
+  <!-- ================= 圆角边框优化 ================= -->
+  <div class="section-title">6 · 窗口圆角与边框优化（大面板 / 小面板 / 设置页统一）</div>
+  <div class="section-lead">解决当前圆角处「割裂」：旧画法是 Region 硬裁圆角 + 0.5px 描边路径，描边外沿被硬裁剪切掉且无抗锯齿，圆角处断线 / 锯齿；新画法整窗先铺 1px 边框色、内缩 1px 画圆角面板，圆角连续完整。</div>
+
+  <div class="corner-grid">
+    <div class="corner-card">
+      <h3>旧：圆角处割裂</h3>
+      <p>描边框画在 (0.5, 0.5, W-1, H-1)，窗口 Region 以 (0,0,W,H) 硬裁剪：描边外沿被切掉一半，圆角处线条变细、断续，外沿呈锯齿。</p>
+      <div class="corner-shot">
+        <svg viewBox="0 0 132 132" role="img" aria-label="旧圆角放大示意" shape-rendering="crispEdges">
+          <rect width="132" height="132" fill="#3b4a60"/>
+          <!-- 面板：Region 硬裁剪 → 圆角外沿无抗锯齿，呈阶梯锯齿 -->
+          <path d="M36 0 H132 V132 H0 V36 A36 36 0 0 1 36 0 Z" fill="var(--panel)"/>
+          <!-- 1px 描边（放大 3× = 3px）画在窗体外沿，外半被 Region 裁掉 → 只剩一半厚度、断续 -->
+          <path d="M36 1.5 H130.5 V130.5 H1.5 V36 A34.5 34.5 0 0 1 36 1.5 Z"
+                fill="none" stroke="var(--win-border)" stroke-width="1.5"/>
+        </svg>
+      </div>
+      <span class="tag bad">放大 3× 示意：锯齿外沿 + 被裁断的 1px 描边</span>
+    </div>
+    <div class="corner-card">
+      <h3>新：完整 1px 包边 + 平滑圆角</h3>
+      <p>整窗先铺 WinBorder 色，再在 (1,1,W-2,H-2) 以圆角 11 填充 Panel 底色：最外圈颜色统一为边框色，圆角处描边连续不断，并加 1px 极淡内高光。</p>
+      <div class="corner-shot">
+        <svg viewBox="0 0 132 132" role="img" aria-label="新圆角放大示意">
+          <defs>
+            <filter id="cornerShadow" x="-30%" y="-30%" width="160%" height="160%">
+              <feDropShadow dx="2" dy="4" stdDeviation="4" flood-color="#000" flood-opacity=".45"/>
+            </filter>
+          </defs>
+          <rect width="132" height="132" fill="#3b4a60"/>
+          <!-- 整窗先铺边框色（外圈 1px 完整包边，抗锯齿圆角） -->
+          <path d="M36 0 H132 V132 H0 V36 A36 36 0 0 1 36 0 Z" fill="var(--win-border)" filter="url(#cornerShadow)"/>
+          <!-- 内缩 1px（放大 3px）以圆角 11 填充面板底色 -->
+          <path d="M39 3 H129 V129 H3 V36 A33 33 0 0 1 39 3 Z" fill="var(--panel)"/>
+          <!-- 内圈 1px 极淡高光 -->
+          <path d="M40.5 4.5 H127.5 V127.5 H4.5 V36 A31.5 31.5 0 0 1 40.5 4.5 Z"
+                fill="none" stroke="var(--win-glow)" stroke-width="3"/>
+        </svg>
+      </div>
+      <span class="tag ok">放大 3× 示意：完整圆角描边 + 内圈柔和高光</span>
+    </div>
+  </div>
+
+  <div class="proto-note">
+    <b>窗口边框规格（实现约定，三窗统一）</b>
+    <ul>
+      <li><b>圆角</b>：外圆角 12px，内面板圆角 11px；大面板、小面板、设置窗一致。</li>
+      <li><b>描边</b>：整窗先铺 <code>WinBorder</code>，再内缩 1px 画圆角面板 → 外圈 1px 边框完整连续；最内加 1px 内高光（暗色 <code>rgba(255,255,255,.04)</code>，浅色 <code>rgba(0,0,0,.03)</code>）。</li>
+      <li><b>圆角裁剪</b>：Region 仍用半径 12px 的圆角矩形，但裁剪边缘颜色统一为边框色，不再出现描边被切半的割裂；Win11 可交给 DWM 系统圆角。</li>
+      <li><b>阴影</b>：去掉与圆角不匹配的矩形硬投影，统一使用柔和外阴影。</li>
+    </ul>
+  </div>
+
+  <div class="icon-demo">
+    <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAABA0lEQVR42u2YwQ2EIBBFtwRLsAQPFLIlWMKWwJ3LXOFiCZZgCRwowBIsgY2Jawi7G8VVs4P/J3MxEP6DMQNzu0EQBEFQTlJkakWmVWQGRcafGMO0br3VeKXI2JNNf4vRR5VqfvgT8+GJVGsBbDRRKjLlyalbTuuGG2nX5nw69XEgcTbUSxPaYLB8fRdOP4TTvXDa/xiNcLpIhJCBp3ZpcEhbBub9jmE3pNOcFUuD5x8n2P1+Z4Ax7okQb75SAPwBIS8LoMgUikz3sUYwAWjiQscNoIsLHQAAAAAAAOBSAOwLGe+rRPbXafYPGvZPSt6PevZtlSwaW+xbi1k0dyEIgiCIo56PFP4NoheQoQAAAABJRU5ErkJggg==" alt="浏览器扩展图标" width="32" height="32">
+    <div>
+      <div class="icon-title">托盘图标：直接使用浏览器扩展图标</div>
+      <div class="icon-sub">不再动态绘制圆环百分比 / 感叹号 / 0；托盘图标固定为扩展同款静态图标（尺寸 16 / 32 / 48 原生绘制）。</div>
+    </div>
+  </div>
+
+  <div class="proto-note">
+    <b>原型改动对照</b>
+    <ul>
+      <li><b>大面板顶部</b>：原来的大数字 + sparkline 换成浏览器扩展同款<b>圆环图</b>（环内百分比 + 剩余），右侧显示当前密钥名称、剩余金额与 4 项指标（剩余 / 已用 / 今日消耗 / 今日上限）。</li>
+      <li><b>顶栏</b>：去掉分组 / 密钥下拉选择；大面板右侧「全部密钥」列表直接点击切换密钥。</li>
+      <li><b>刷新按钮</b>：移到上方余额卡片右上角（图标按钮，悬停高亮，点击转圈）。</li>
+      <li><b>设置按钮</b>：只保留放大的齿轮图标（无文字），放在底栏左下角。</li>
+      <li><b>任务栏组件</b>：左列文字上下分组（剩余 / 今日）、右侧曲线区保持面板比例；曲线为<b>细线 + 极淡渐变</b>，不再与文字重叠；尺寸 148×60 / 176×40。</li>
+      <li><b>暗色主题</b>：整体提亮一档（面板 <code>#26282e</code>、卡片 <code>#202227</code>），给大面板加 1px 亮边框（<code>--win-border #565d6a</code>）+ 外圈暗描边，任务栏组件也加 1px 边框，避免与其它深色窗口糊在一起。</li>
+      <li><b>托盘图标</b>：不再按额度动态绘制圆环百分比，直接使用浏览器扩展的静态图标（电池图标）；状态信息改由任务栏组件展示。</li>
+    </ul>
+  </div>
+
+  <div class="proto-note">
+    <b>v3.1 改动对照</b>
+    <ul>
+      <li><b>单密钥大面板</b>：密钥总数 = 1 时隐藏右侧「全部密钥」列表，余额卡片 + 图表卡片铺满整宽（第 1.1 节）。</li>
+      <li><b>任务栏组件曲线</b>：垂直贴底——竖向底边距 3px / 顶部留白 21px，横向底边距 2px / 顶部留白 8px。</li>
+      <li><b>小面板</b>：去掉图表下方的「今日累计消耗 …」文案（数值已在余额卡片指标里）。</li>
+      <li><b>设置页</b>：通用新增「任务栏组件」开关（默认开启）；首次安装预置全部默认值，用户只需粘贴 Secret 并保存（第 5 节）。</li>
+      <li><b>窗口边框</b>：整窗先铺边框色 + 内缩 1px 面板，圆角处描边连续完整，消除割裂与锯齿（第 6 节）。</li>
+    </ul>
+  </div>
+
+</div>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var theme = 'dark';
+    var q = new URLSearchParams(location.search).get('theme');
+    if (q === 'light' || q === 'dark') theme = q;
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        theme = b.dataset.themeSet;
+        root.dataset.theme = theme;
+        document.querySelectorAll('[data-theme-set]').forEach(function (x) {
+          x.classList.toggle('active', x.dataset.themeSet === theme);
+        });
+      });
+    });
+    root.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-set]').forEach(function (x) {
+      x.classList.toggle('active', x.dataset.themeSet === theme);
+    });
+
+    // 设置页演示：主题分段、开机自启、密钥列表、复制提示
+    document.querySelectorAll('#setThemeSeg button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.querySelectorAll('#setThemeSeg button').forEach(function (x) { x.classList.toggle('active', x === b); });
+        var t = b.dataset.setheme;
+        if (t === 'system') t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        root.dataset.theme = t;
+        document.querySelectorAll('[data-theme-set]').forEach(function (x) { x.classList.toggle('active', x.dataset.themeSet === b.dataset.setheme); });
+      });
+    });
+    var setToggle = document.getElementById('setAutoStart');
+    var setToggleState = document.getElementById('setAutoStartState');
+    if (setToggle) {
+      setToggle.addEventListener('click', function () {
+        var on = !setToggle.classList.contains('on');
+        setToggle.classList.toggle('on', on);
+        setToggleState.textContent = on ? '已开启' : '已关闭';
+        setToggleState.classList.toggle('off', !on);
+        setFoot("已" + (on ? "开启" : "关闭") + "开机自启", on ? 'green' : '');
+      });
+    }
+    var setWidgetToggle = document.getElementById('setWidget');
+    var setWidgetState = document.getElementById('setWidgetState');
+    if (setWidgetToggle) {
+      setWidgetToggle.addEventListener('click', function () {
+        var on = !setWidgetToggle.classList.contains('on');
+        setWidgetToggle.classList.toggle('on', on);
+        setWidgetState.textContent = on ? '已开启' : '已关闭';
+        setWidgetState.classList.toggle('off', !on);
+        setFoot("已" + (on ? "开启" : "关闭") + "任务栏组件", on ? 'green' : '');
+      });
+    }
+    var setKeys = {
+      a: { name: '令牌 A', secret: 'sk-demonstration-secret-0000', color: 'c-green' },
+      b: { name: '令牌 B', secret: 'sk-demonstration-secret-1111', color: 'c-orange' },
+      c: { name: '旧令牌', secret: 'sk-demonstration-secret-2222', color: 'c-red' },
+      d: { name: '备用令牌', secret: 'sk-demonstration-secret-3333', color: 'c-green' }
+    };
+    var setCur = 'a', setPlain = false;
+    var setKName = document.getElementById('setKName');
+    var setKSecret = document.getElementById('setKSecret');
+    var setKeyListEl = document.getElementById('setKeyList');
+    var trashSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l.8 12.2A1.5 1.5 0 0 0 8.8 20.5h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v5M14 11v5"/></svg>';
+    function maskSecret(sec) { return sec.length < 10 ? '•'.repeat(sec.length) : sec.slice(0, 6) + '••••••••••' + sec.slice(-4); }
+    function renderSetKey() {
+      var k = setKeys[setCur];
+      if (!k) { setKName.textContent = ''; setKSecret.textContent = ''; return; }
+      setKName.textContent = k.name;
+      setKSecret.textContent = setPlain ? k.secret : maskSecret(k.secret);
+    }
+    function bindKeyItems() {
+      document.querySelectorAll('#setKeyList .set-kitem').forEach(function (it) {
+        it.onclick = function () {
+          setCur = it.dataset.k;
+          document.querySelectorAll('#setKeyList .set-kitem').forEach(function (x) { x.classList.toggle('selected', x === it); });
+          renderSetKey();
+        };
+        var del = it.querySelector('.kdel');
+        if (del) del.onclick = function (ev) {
+          ev.stopPropagation();
+          delete setKeys[it.dataset.k];
+          it.remove();
+          var first = document.querySelector('#setKeyList .set-kitem');
+          if (first) { first.classList.add('selected'); setCur = first.dataset.k; }
+          else setCur = null;
+          renderSetKey();
+          setFoot('已删除密钥', 'red');
+        };
+      });
+    }
+    bindKeyItems();
+    document.getElementById('setShowPlain').addEventListener('click', function () {
+      setPlain = !setPlain;
+      this.classList.toggle('on', setPlain);
+      this.title = setPlain ? '隐藏明文' : '显示明文';
+      renderSetKey();
+    });
+    var setAddKeyBtn = document.getElementById('setAddKey');
+    if (setAddKeyBtn) setAddKeyBtn.addEventListener('click', function () {
+      var id = 'n' + Object.keys(setKeys).length + Date.now();
+      setKeys[id] = { name: '新密钥', secret: 'sk-demonstration-secret-0000', color: 'c-green' };
+      var row = document.createElement('div');
+      row.className = 'set-kitem';
+      row.dataset.k = id;
+      row.innerHTML = '<span class="dot c-green"></span><div class="kbody"><div class="kn">新密钥</div><div class="km">sk-dem••••••••••0000</div></div><button class="kdel" title="删除密钥" aria-label="删除密钥">' + trashSvg + '</button>';
+      setKeyListEl.appendChild(row);
+      bindKeyItems();
+      row.click();
+    });
+    var setFootEl = document.getElementById('setFootHint');
+    var setFootTimer = null;
+    function setFoot(text, tone) {
+      setFootEl.textContent = text;
+      setFootEl.className = 'hint' + (tone ? ' ' + tone : '');
+      clearTimeout(setFootTimer);
+      setFootTimer = setTimeout(function () {
+        setFootEl.textContent = '保存后立即按新配置采样一次';
+        setFootEl.className = 'hint';
+      }, 2200);
+    }
+    document.getElementById('setCopyBtn').addEventListener('click', function () {
+      setFoot('已复制密钥', 'green');
+    });
+    renderSetKey();
+
+    // 小面板 tab 切换
+    document.querySelectorAll('.s-tab').forEach(function (t) {
+      t.addEventListener('click', function () {
+        document.querySelectorAll('.s-tab').forEach(function (x) { x.classList.toggle('active', x === t); });
+        var curve = t.dataset.stab === 'curve';
+        document.getElementById('sChartCurve').style.display = curve ? '' : 'none';
+        document.getElementById('sChartStats').style.display = curve ? 'none' : '';
+        document.getElementById('sRightCurve').style.display = curve ? '' : 'none';
+        document.getElementById('sRightStats').style.display = curve ? 'none' : '';
+      });
+    });
+
+    // 面板 tab 切换
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.addEventListener('click', function () {
+        document.querySelectorAll('.tab').forEach(function (x) { x.classList.toggle('active', x === t); });
+        var curve = t.dataset.tab === 'curve';
+        document.getElementById('chartCurve').style.display = curve ? '' : 'none';
+        document.getElementById('chartStats').style.display = curve ? 'none' : '';
+        document.getElementById('rightCurve').style.display = curve ? '' : 'none';
+        document.getElementById('rightStats').style.display = curve ? 'none' : '';
+        document.getElementById('chartInfo').textContent = curve
+          ? '今日累计消耗 ¥36.40 · 今日上限 ¥39.11（剩 9 工作日）'
+          : '近 7 天合计 ¥78.10 · 日均 ¥11.16';
+      });
+    });
+
+    // 密钥数据（演示点击切换）
+    var colors = { green: 'var(--green)', orange: 'var(--orange)', red: 'var(--red)' };
+    var keys = {
+      k1: { name: 'Packy 主账号 / 令牌 A', remain: 315.6, total: 501, used: 185.4, today: 36.4, pct: 63, limit: 39.11, days: 9, color: 'green' },
+      k2: { name: 'Packy 主账号 / 旧令牌', remain: 0, total: 501, used: 501, today: 0, pct: 0, limit: null, days: 0, color: 'red' },
+      k3: { name: 'Packy 主账号 / 测试令牌', remain: 20, total: 200, used: 180, today: 2.1, pct: 10, limit: 2.45, days: 9, color: 'red' },
+      k4: { name: 'Packy 主账号 / 令牌 B', remain: 170.1, total: 501, used: 330.9, today: 3.2, pct: 34, limit: 19.26, days: 9, color: 'orange' },
+      k5: { name: 'Packy 主账号 / 备用令牌', remain: 400, total: 500, used: 100, today: 8.8, pct: 80, limit: 45.42, days: 9, color: 'green' }
+    };
+    function money(v) {
+      if (v === 0) return '¥0';
+      if (v >= 100) return '¥' + v.toFixed(1);
+      return '¥' + v.toFixed(2);
+    }
+    function totalText(v) { return Number.isInteger(v) ? String(v) : v.toFixed(1); }
+    function selectKey(id) {
+      var k = keys[id];
+      if (!k) return;
+      document.querySelectorAll('.key-row').forEach(function (r) {
+        r.classList.toggle('selected', r.dataset.key === id);
+      });
+      document.getElementById('curKeyName').textContent = k.name;
+      document.getElementById('ringPct').textContent = k.pct + '%';
+      document.getElementById('ringPct').style.color = colors[k.color];
+      var arc = document.getElementById('ringArc');
+      arc.style.stroke = colors[k.color];
+      var circ = 2 * Math.PI * 52;
+      arc.setAttribute('stroke-dasharray', (circ * k.pct / 100).toFixed(1) + ' ' + circ.toFixed(1));
+      document.getElementById('remainLine').innerHTML = money(k.remain) + '<small> / ' + totalText(k.total) + ' 元</small>';
+      document.getElementById('mRemain').textContent = money(k.remain);
+      document.getElementById('mUsed').textContent = money(k.used);
+      document.getElementById('mToday').textContent = '+' + money(k.today);
+      document.getElementById('mLimit').innerHTML = k.limit == null ? '—' : '¥' + k.limit.toFixed(2) + '<small>剩 ' + k.days + ' 工作日</small>';
+    }
+    document.querySelectorAll('.key-row').forEach(function (r) {
+      r.addEventListener('click', function () { selectKey(r.dataset.key); });
+    });
+
+    // 刷新按钮：转一圈反馈
+    var btn = document.getElementById('btnRefresh');
+    btn.addEventListener('click', function () {
+      if (btn.classList.contains('spin')) return;
+      btn.classList.add('spin');
+      setTimeout(function () { btn.classList.remove('spin'); }, 900);
+    });
+  })();
+</script>
+</body>
+</html>

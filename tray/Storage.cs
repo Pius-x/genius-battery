@@ -11,8 +11,13 @@ public static class Storage
     // 采样线程与 UI 线程都可能读写 state.json，统一进程内加锁，避免并发写坏文件
     private static readonly object Gate = new();
 
+    // 预览模式可重定向数据目录，避免 --preview 写入真实 %APPDATA%\BloodBarTray\state.json
+    private static string? _dataDirOverride;
+
+    public static void SetDataDirOverride(string? dir) => _dataDirOverride = dir;
+
     public static string DataDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BloodBarTray");
+        _dataDirOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BloodBarTray");
 
     public static string StatePath => Path.Combine(DataDir, "state.json");
 
@@ -29,19 +34,41 @@ public static class Storage
         {
             try
             {
-                if (!File.Exists(StatePath)) return new AppState();
+                if (!File.Exists(StatePath)) return DefaultState();
                 var json = File.ReadAllText(StatePath);
-                var state = JsonSerializer.Deserialize<AppState>(json, JsonOpts) ?? new AppState();
+                var state = JsonSerializer.Deserialize<AppState>(json, JsonOpts) ?? DefaultState();
                 return Normalize(state);
             }
             catch
             {
                 // 文件损坏时保留现场，从空白状态开始
                 try { File.Move(StatePath, StatePath + ".bad", true); } catch { }
-                return new AppState();
+                return DefaultState();
             }
         }
     }
+
+    /// <summary>
+    /// 全新安装的默认状态：除密钥外全部预置好——默认分组（packy 适配器 + 默认 Base URL）
+    /// 与一条名称为「主账号」的空密钥，用户只需在设置页粘贴 Secret 并保存。
+    /// </summary>
+    public static AppState DefaultState() => new()
+    {
+        Groups = new List<GroupConfig>
+        {
+            new()
+            {
+                Id = NewId(),
+                Name = "默认分组",
+                BaseUrl = "https://www.packyapi.net",
+                Adapter = "packy",
+                Keys = new List<KeyConfig>
+                {
+                    new() { Id = NewId(), Name = "主账号", Secret = "" },
+                },
+            },
+        },
+    };
 
     public static void Save(AppState state)
     {
@@ -66,6 +93,7 @@ public static class Storage
         state.History ??= new Dictionary<string, Dictionary<string, List<HistoryPoint>>>();
         if (!Intervals.Contains(state.Settings.IntervalMin)) state.Settings.IntervalMin = 10;
         state.Settings.Theme = Palette.NormalizeTheme(state.Settings.Theme);
+        state.Settings.TrayIconStyle = TrayIconStyles.Normalize(state.Settings.TrayIconStyle);
         foreach (var g in state.Groups)
         {
             g.Keys ??= new List<KeyConfig>();

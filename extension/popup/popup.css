@@ -1,28 +1,32 @@
 :root {
   /* 深色主题（默认；覆盖浏览器深色模式） */
-  --bg: #15161a; --panel: #24262c; --panel-2: #2c2f36;
-  --head-bg: #262931; --chart-bg: #1c1e24; --panel-active: #33363f;
-  --line: #3a3d46; --line-strong: #555a66; --text: #e8eaee; --muted: #9aa0ab;
-  --green: #34d399; --orange: #f5a524; --red: #f04d4d; --blue: #5aa9ff;
-  --grid: #3a3d46; --tick: #7d8490; --unit: #6c737f;
-  --tip-bg: #101114; --tip-border: #4a4e58;
-  --bar-dim: rgba(52, 211, 153, .5);
-  --err-bg: rgba(240, 77, 77, .12); --err-border: rgba(240, 77, 77, .4); --err-text: #ffb4b4;
+  --bg: #202227; --panel: #26282e; --panel-2: #30333a;
+  --head-bg: #26282e; --chart-bg: #202227; --panel-active: #3b3f48;
+  --line: #383c45; --line-strong: #505662; --win-border: #565d6a;
+  --text: #f1f2f4; --muted: #969ca7; --faint: #6f7682;
+  --green: #3ddc97; --orange: #f5a524; --red: #f2565a; --blue: #59b8ff;
+  --grid: #383c45; --tick: #8a919d; --unit: #6f7682;
+  --tip-bg: #141519; --tip-border: #4a4e58;
+  --bar-dim: rgba(61, 220, 151, .5);
+  --ok-bg: rgba(61, 220, 151, .12); --ok-border: rgba(61, 220, 151, .40); --ok-text: #a6efd0;
+  --err-bg: rgba(242, 86, 90, .12); --err-border: rgba(242, 86, 90, .40); --err-text: #ffb9bb;
   --warn-bg: rgba(245, 165, 36, .12); --warn-border: rgba(245, 165, 36, .42); --warn-text: #ffd591;
   --shadow: 0 4px 10px rgba(0, 0, 0, .4);
 }
 /* 浅色主题：跟随浏览器 prefers-color-scheme 自动切换 */
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #eceef2; --panel: #ffffff; --panel-2: #eef1f5;
-    --head-bg: #f6f7f9; --chart-bg: #f6f7f9; --panel-active: #e2e6ed;
-    --line: #d5dae3; --line-strong: #b6bfcc; --text: #1a1d23; --muted: #667085;
-    --green: #12a36c; --orange: #cf7a05; --red: #d92d20; --blue: #2b7de0;
-    --grid: #d5dae3; --tick: #667085; --unit: #8a93a3;
+    --bg: #f0f2f5; --panel: #f7f8fa; --panel-2: #ebedf1;
+    --head-bg: #f7f8fa; --chart-bg: #f0f2f5; --panel-active: #dfe3e9;
+    --line: #e2e5ea; --line-strong: #c2c8d2; --win-border: #b8c0cc;
+    --text: #1a1c20; --muted: #6a717c; --faint: #98a0ab;
+    --green: #10a36d; --orange: #cc7a05; --red: #d92d20; --blue: #2b7de0;
+    --grid: #e2e5ea; --tick: #6a717c; --unit: #8c939e;
     --tip-bg: #ffffff; --tip-border: #c3cad6;
-    --bar-dim: rgba(18, 163, 108, .42);
-    --err-bg: rgba(217, 45, 32, .08); --err-border: rgba(217, 45, 32, .32); --err-text: #b42318;
-    --warn-bg: rgba(207, 122, 5, .10); --warn-border: rgba(207, 122, 5, .38); --warn-text: #93370d;
+    --bar-dim: rgba(16, 163, 109, .42);
+    --ok-bg: rgba(16, 163, 109, .10); --ok-border: rgba(16, 163, 109, .35); --ok-text: #075e42;
+    --err-bg: rgba(217, 45, 32, .08); --err-border: rgba(217, 45, 32, .32); --err-text: #a61b14;
+    --warn-bg: rgba(204, 122, 5, .10); --warn-border: rgba(204, 122, 5, .38); --warn-text: #8a4b00;
     --shadow: 0 4px 10px rgba(0, 0, 0, .12);
   }
 }
@@ -32,22 +36,23 @@ html, body { margin: 0; background: var(--bg); color: var(--text);
 /* Chrome 原生 popup 窗口不能改圆角，不做圆角也不加额外边框 */
 body { width: 360px; }
 button { font-family: inherit; }
+.num, .chart-num { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
 .app { width: 360px; background: var(--panel); overflow: hidden; }
 
 .win-head { position: relative; display: flex; align-items: center; gap: 8px; padding: 10px 12px;
   border-bottom: 1px solid var(--line); background: var(--head-bg); }
 .win-head .title { font-weight: 600; font-size: 13px; flex: none; }
 .win-head .spacer { flex: 1; }
-.icon-btn { display: inline-flex; align-items: center; gap: 4px; background: transparent;
-  border: 1px solid var(--line); color: var(--muted); border-radius: 7px;
-  padding: 3px 7px; font-size: 11px; cursor: pointer; flex: none; }
-.icon-btn:hover:not(:disabled) { color: var(--text); border-color: var(--line-strong); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; background: var(--panel-2);
+  border: 1px solid var(--line); color: var(--text); border-radius: 7px;
+  width: 28px; height: 28px; padding: 0; font-size: 11px; cursor: pointer; flex: none; }
+.icon-btn:hover:not(:disabled) { background: var(--panel-active); color: var(--text); border-color: var(--line); }
 .icon-btn:disabled { opacity: .55; cursor: default; }
 .icon-btn.busy { opacity: 1; }
-.icon-btn svg { width: 12px; height: 12px; display: block; }
+.icon-btn svg { width: 16px; height: 16px; display: block; }
 .icon-btn.busy .icon-refresh { animation: spin .8s linear infinite; }
 .icon-btn .icon-check { display: none; }
-.icon-btn.done { color: var(--green); border-color: var(--green); }
+.icon-btn.done { color: var(--green); border-color: var(--green); background: var(--panel-2); }
 .icon-btn.done .icon-refresh { display: none; }
 .icon-btn.done .icon-check { display: block; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -77,7 +82,7 @@ button { font-family: inherit; }
 .hero { display: flex; align-items: center; gap: 12px; }
 .ring { position: relative; width: 68px; height: 68px; flex: none; }
 .ring svg { display: block; width: 68px; height: 68px; transform: rotate(-90deg); }
-.ring svg .track { stroke: var(--line); }
+.ring svg .track { stroke: var(--line-strong); }
 .ring svg .arc { stroke: var(--green); }
 .ring .center { position: absolute; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; }
@@ -145,10 +150,13 @@ button { font-family: inherit; }
   color: var(--muted); font-size: 11px; }
 
 /* 两个 tab 面板保持同一高度，切换时 popup 不上下跳动 */
-#paneCurve, #paneStats { height: 196px; overflow: hidden; }
+#paneCurve, #paneStats { height: 204px; overflow: hidden; }
 
-.win-foot { display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 12px; border-top: 1px solid var(--line); background: var(--head-bg);
+.win-foot { display: flex; align-items: center; justify-content: space-between; height: 34px;
+  padding: 0 12px; border-top: 1px solid var(--line); background: var(--head-bg);
   font-size: 11px; color: var(--muted); }
-.win-foot .link { cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
-.win-foot .link:hover { color: var(--text); }
+.win-foot .icon-btn.settings { width: 28px; height: 28px; border-radius: 7px; background: var(--panel-2);
+  border: 1px solid var(--line); color: var(--text); }
+.win-foot .icon-btn.settings:hover:not(:disabled) { background: var(--panel-active); color: var(--text); border-color: var(--line); }
+.win-foot .icon-btn.settings svg { width: 16px; height: 16px; }
+.win-foot #footTime { font-size: 12px; }

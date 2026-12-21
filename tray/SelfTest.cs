@@ -58,6 +58,8 @@ internal static class SelfTest
         TestFormats();
         TestStorageHelpers();
         TestTheme();
+        TestDefaults();
+        TestSumUsage();
         TestAdapter();
 
         Console.WriteLine((_fail == 0 ? "ALL PASS " : "FAILED ") + _pass + " passed, " + _fail + " failed");
@@ -179,7 +181,7 @@ internal static class SelfTest
         Eq(st.Kind, IconKind.Ok, "action: ok");
         Eq(st.IconText, "63", "action: text 63");
         Eq(st.ArcPct, 63, "action: arc 63");
-        Assert(st.Title == "血条余额 · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）", "action: title " + st.Title);
+        Assert(st.Title == "Genius Battery · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）", "action: title " + st.Title);
 
         // 非图标密钥失败不影响
         state.Latest["k2"] = new LatestRecord { Ok = false, Err = "HTTP 401" };
@@ -206,7 +208,7 @@ internal static class SelfTest
         state.Settings.IconKeyId = null;
         st = Algorithms.ComputeActionState(state);
         Eq(st.Kind, IconKind.Unconfigured, "action: unconfigured");
-        Eq(st.Title, "血条余额", "action: unconfigured title");
+        Eq(st.Title, "Genius Battery", "action: unconfigured title");
     }
 
     private static void TestFormats()
@@ -264,6 +266,67 @@ internal static class SelfTest
         Storage.Normalize(state);
         Eq(state.Settings.Theme, Palette.ThemeSystem, "theme: Normalize 修正非法值");
         Eq(new Settings().Theme, Palette.ThemeSystem, "theme: 默认跟随系统");
+    }
+
+    private static void TestDefaults()
+    {
+        // 首次安装默认值：除密钥（空 Secret）外全部预置
+        var def = Storage.DefaultState();
+        Eq(def.Groups.Count, 1, "default: 1 个默认分组");
+        Eq(def.Groups[0].Name, "默认分组", "default: 分组名");
+        Eq(def.Groups[0].BaseUrl, "https://www.packyapi.net", "default: BaseUrl");
+        Eq(def.Groups[0].Adapter, "packy", "default: 适配器");
+        Eq(def.Groups[0].Keys.Count, 1, "default: 1 条空密钥");
+        Eq(def.Groups[0].Keys[0].Name, "主账号", "default: 密钥名");
+        Eq(def.Groups[0].Keys[0].Secret, "", "default: Secret 留空");
+        Eq(def.Settings.IntervalMin, 10, "default: 采样周期 10");
+        Eq(def.Settings.Theme, Palette.ThemeSystem, "default: 主题跟随系统");
+        Eq(def.Settings.ShowWidget, true, "default: 任务栏组件开启");
+        Eq(def.Settings.TrayIconStyle, TrayIconStyles.App, "default: 托盘图标应用图标");
+
+        var st = new Settings { TrayIconStyle = "weird" };
+        Storage.Normalize(new AppState { Settings = st });
+        Eq(st.TrayIconStyle, TrayIconStyles.App, "trayIconStyle: 非法回退 app");
+        Eq(TrayIconStyles.Normalize("ring"), TrayIconStyles.Ring, "trayIconStyle: ring");
+        Eq(TrayIconStyles.Normalize(null), TrayIconStyles.App, "trayIconStyle: null -> app");
+
+        // 环形图标按扩展口径可绘制（32px 位图，不抛异常）
+        using var ring = IconPainter.DrawRingBitmap(new ActionState(IconKind.Ok, "63", 63, 63, 315.6, "ok"), 32);
+        Eq(ring.Width, 32, "ring icon: 32px");
+        using var ringFail = IconPainter.DrawRingBitmap(new ActionState(IconKind.Failed, "!", 63, 63, 315.6, "failed"), 32);
+        Eq(ringFail.Height, 32, "ring icon: failed 32px");
+    }
+
+    private static void TestSumUsage()
+    {
+        // 总剩余额度口径：有效 total 计入；失败沿用上次成功；已用尽剩余 0 总额照算；从未采样不计入
+        var state = new AppState
+        {
+            Groups = new List<GroupConfig>
+            {
+                new()
+                {
+                    Keys = new List<KeyConfig>
+                    {
+                        new() { Id = "a" }, new() { Id = "b" }, new() { Id = "c" }, new() { Id = "d" },
+                    },
+                },
+            },
+        };
+        state.Latest["a"] = new LatestRecord { Ok = true, Total = 501, Used = 185.4, Remain = 315.6, Pct = 63 };
+        state.Latest["b"] = new LatestRecord { Ok = true, Exhausted = true, Total = 501, Used = 501, Remain = 0, Pct = 0 };
+        state.Latest["c"] = new LatestRecord { Ok = false, Total = 200, Used = 50, Remain = 150, Pct = 75, Err = "HTTP 500" };
+        state.Latest["d"] = new LatestRecord { Ok = false, Err = "HTTP 401" };
+        var u = Algorithms.SumUsage(state);
+        Eq(u.HasData, true, "sumUsage: hasData");
+        Eq(Math.Round(u.Total, 2), 1202.0, "sumUsage: total");
+        Eq(Math.Round(u.Remain, 2), 465.6, "sumUsage: remain");
+        Eq(u.Pct, 39, "sumUsage: pct");
+
+        var none = Algorithms.SumUsage(new AppState());
+        Eq(none.HasData, false, "sumUsage: 无数据 hasData=false");
+        Eq(none.Pct, 0, "sumUsage: 无数据 pct=0");
+        Eq(Algorithms.SumUsage(null).HasData, false, "sumUsage: null 安全");
     }
 
     private static void TestAdapter()

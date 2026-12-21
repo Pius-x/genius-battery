@@ -6,43 +6,46 @@ using System.Text.RegularExpressions;
 namespace BloodBarTray;
 
 /// <summary>
-/// 设置窗口（自绘无边框圆角 Window + 卡片分区）：采样周期 / 主题 / 开机自启 / 分组 / 多密钥。
+/// 设置窗口（自绘无边框圆角 Window + 卡片分区）：采样周期 / 主题 / 托盘图标 / 任务栏组件 / 开机自启 / 分组 / 多密钥。
 /// 编辑草稿副本，保存时校验后写回；取消不改原状态。
 /// </summary>
 public sealed class SettingsForm : Form
 {
-    // ---------- 布局常量 ----------
+    // ---------- 布局常量（对照原型 tray-v3.html 设置页 CSS 数值） ----------
     private const int WinW = 800;
     private const int TitleH = 52;
     private const int FooterH = 60;
-    private const int BodyPadX = 18;
+    private const int BodyPadX = 19;      // 1px 窗口边框 + 18px 内边距
     private const int BodyTopPad = 14;
     private const int BodyBottomPad = 10;
     private const int CardGap = 12;
-    private const int CardPadX = 16;
+    private const int CardPadX = 17;      // 1px 卡片边框 + 16px 内边距
     private const int RowH = 36;
     private const int RowGap = 10;
-    private const int CardContentTop = 40;
-    private const int FieldLabelH = 18;
-    private const int FieldLabelGap = 6;
-    private const int AdapterRowH = 32;
+    private const int CardContentTop = 42; // 卡片标题（含 10px 上边距 + 21px 行高 + 10px 行距）之后的内容起点
+    private const int KeysContentTop = 40; // 密钥卡片列表起点（.set-keys 的 margin-top 与标题 margin 折叠）
+    private const int FieldLabelH = 20;
+    private const int FieldLabelGap = 4;
+    private const int AdapterRowH = 36;
     private const int CardPadBottom = 12;
     private const int KeyListH = 200;
     private const int CardW = WinW - BodyPadX * 2;
     private const int CardInnerW = CardW - CardPadX * 2;
-    private const int CardGeneralH = CardContentTop + RowH * 3 + RowGap * 2 + CardPadBottom;
-    private const int CardGroupH = CardContentTop + RowH + RowGap + FieldLabelH + FieldLabelGap + RowH + RowGap + AdapterRowH + CardPadBottom;
-    private const int CardKeysH = CardContentTop + KeyListH + CardPadBottom;
-    private const int CardGeneralY = TitleH + BodyTopPad;
+    // 卡片高度按原型实测（通用 5 行 275 / 分组 207 / 密钥 253），+1 用于容纳 1px 底边框
+    private const int CardGeneralH = CardContentTop + RowH * 5 + RowGap * 4 + CardPadBottom + 1;
+    private const int CardGroupH = CardContentTop + RowH + RowGap + FieldLabelH + FieldLabelGap + RowH + RowGap + AdapterRowH + CardPadBottom + 1;
+    private const int CardKeysH = KeysContentTop + KeyListH + CardPadBottom + 1;
+    private const int CardGeneralY = TitleH + 1 + BodyTopPad;
     private const int CardGroupY = CardGeneralY + CardGeneralH + CardGap;
     private const int CardKeysY = CardGroupY + CardGroupH + CardGap;
     private const int FooterTop = CardKeysY + CardKeysH + BodyBottomPad;
-    private const int WinH = FooterTop + FooterH;
+    private const int WinH = FooterTop + FooterH + 1;
 
-    private const string WindowTitle = "血条余额 · 设置";
+    private const string WindowTitle = "Genius Battery · 设置";
     private const string FooterHintText = "保存后立即按新配置采样一次";
     private static readonly string[] ThemeValues = { Palette.ThemeSystem, Palette.ThemeLight, Palette.ThemeDark };
     private static readonly string[] ThemeLabels = { "跟随系统", "浅色", "深色" };
+    private static readonly string[] TrayIconLabels = { "应用图标", "环形百分比" };
 
     // ---------- Win32 ----------
     private const int WM_NCLBUTTONDOWN = 0xA1;
@@ -58,8 +61,12 @@ public sealed class SettingsForm : Form
     private readonly AppState _draft;
     private readonly Action<AppState> _onSaved;
     private readonly Action<string>? _onThemeChanged;
+    private readonly Action<string>? _onTrayIconChanged;
+    private readonly bool _focusSecret;
     private readonly ToolTip _tip = new();
     private readonly WheelRouter _wheelRouter;
+    private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 2200 };
+    private string? _toastText;
 
     private Palette _pal;
     private bool _loading;
@@ -76,7 +83,13 @@ public sealed class SettingsForm : Form
     private readonly UiLabel _intervalHint = new();
     private readonly SegmentedControl _themeSeg = new();
     private readonly UiLabel _themeHint = new();
+    private readonly SegmentedControl _trayIconSeg = new();
+    private readonly UiLabel _trayIconHint = new();
+    private readonly ToggleSwitch _widgetToggle = new();
+    private readonly UiLabel _widgetState = new();
+    private readonly UiLabel _widgetHint = new();
     private readonly ToggleSwitch _autoStartToggle = new();
+    private readonly UiLabel _autoStartState = new();
     private readonly UiLabel _autoStartHint = new();
 
     // ---------- 分组 ----------
@@ -94,10 +107,10 @@ public sealed class SettingsForm : Form
     private readonly KeyListBox _keyList = new();
     private readonly InputBox _knameInput = new();
     private readonly InputBox _ksecretInput = new();
-    private readonly CheckSquare _showSecretCheck = new() { Text = "显示明文" };
-    private readonly FlatButton _btnAddKey = new() { Text = "添加密钥" };
-    private readonly FlatButton _btnDelKey = new() { Text = "删除密钥", Kind = FlatButton.ButtonKind.Danger };
+    private readonly FlatButton _btnCopyKey = new() { Text = "复制", Kind = FlatButton.ButtonKind.Copy };
+    private readonly FlatButton _btnAddKey = new() { Text = "＋ 添加密钥", Small = true };
     private readonly UiLabel _keyHint = new();
+    private bool _showPlain;
 
     // ---------- 底栏 ----------
     private readonly UiLabel _footHint = new();
@@ -110,12 +123,15 @@ public sealed class SettingsForm : Form
     private KeyConfig? CurrentKey =>
         CurrentGroup is { } g && _keyIdx >= 0 && _keyIdx < g.Keys.Count ? g.Keys[_keyIdx] : null;
 
-    public SettingsForm(AppState state, Action<AppState> onSaved, Action<string>? onThemeChanged = null)
+    public SettingsForm(AppState state, Action<AppState> onSaved, Action<string>? onThemeChanged = null,
+        Action<string>? onTrayIconChanged = null, bool focusSecret = false)
     {
         _draft = Storage.Clone(state);
         Storage.Normalize(_draft);
         _onSaved = onSaved;
         _onThemeChanged = onThemeChanged;
+        _onTrayIconChanged = onTrayIconChanged;
+        _focusSecret = focusSecret;
         _wheelRouter = new WheelRouter(this);
         _pal = Palette.Current();
 
@@ -138,7 +154,16 @@ public sealed class SettingsForm : Form
 
         // 初始数据绑定
         _themeSeg.SetSelected(ThemeIndex(_draft.Settings.Theme));
-        _autoStartToggle.Checked = Startup.IsEnabled();
+        _trayIconSeg.SetSelected(TrayIconStyles.Normalize(_draft.Settings.TrayIconStyle) == TrayIconStyles.Ring ? 1 : 0);
+        _widgetToggle.Checked = _draft.Settings.ShowWidget;
+        UpdateWidgetUi();
+        UpdateAutoStartUi();
+        _toastTimer.Tick += (_, __) =>
+        {
+            _toastTimer.Stop();
+            _toastText = null;
+            RefreshFooterHint();
+        };
         var ivIdx = Array.IndexOf(Storage.Intervals, _draft.Settings.IntervalMin);
         _intervalSelect.SetItems(IntervalLabels(), ivIdx >= 0 ? ivIdx : 1);
         UpdateIntervalHint();
@@ -174,6 +199,13 @@ public sealed class SettingsForm : Form
         ApplyTheme();
     }
 
+    /// <summary>托盘菜单或外部切换托盘图标样式时同步设置窗：更新草稿与分段选中</summary>
+    public void SyncTrayIcon(string style)
+    {
+        _draft.Settings.TrayIconStyle = TrayIconStyles.Normalize(style);
+        _trayIconSeg.SetSelected(_draft.Settings.TrayIconStyle == TrayIconStyles.Ring ? 1 : 0);
+    }
+
     protected override CreateParams CreateParams
     {
         get
@@ -205,6 +237,12 @@ public sealed class SettingsForm : Form
         SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
     }
 
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        if (_focusSecret && _ksecretInput.Enabled) _ksecretInput.FocusInput();
+    }
+
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
@@ -215,11 +253,12 @@ public sealed class SettingsForm : Form
     {
         var g = e.Graphics;
         DrawUtil.InitGraphics(g);
-        g.Clear(_pal.Panel);
+        DrawUtil.DrawWindowFrame(g, WinW, WinH, 12f, _pal.WinBorder, _pal.Panel, _pal.WinGlow);
         DrawTitleBar(g);
         using var sep = new Pen(_pal.Line, 1f);
-        g.DrawLine(sep, 0, TitleH, Width, TitleH);
-        g.DrawLine(sep, 0, Height - FooterH, Width, Height - FooterH);
+        // 整数坐标的 1px 线会被抗锯齿摊到两行，偏移半像素保证与原型一致的清晰分隔线
+        g.DrawLine(sep, 0, TitleH + 0.5f, Width, TitleH + 0.5f);
+        g.DrawLine(sep, 0, FooterTop + 0.5f, Width, FooterTop + 0.5f);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -234,14 +273,19 @@ public sealed class SettingsForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _tip.Dispose();
+        if (disposing)
+        {
+            _toastTimer.Stop();
+            _toastTimer.Dispose();
+            _tip.Dispose();
+        }
         base.Dispose(disposing);
     }
 
     // ---------- 构建界面 ----------
     private void BuildUi()
     {
-        _btnClose.SetBounds(WinW - 14 - 32, 10, 32, 32);
+        _btnClose.SetBounds(WinW - 1 - 14 - 32, 11, 32, 32);
         _btnClose.Click += (_, __) => Close();
         Controls.Add(_btnClose);
 
@@ -258,17 +302,19 @@ public sealed class SettingsForm : Form
 
         const int labelX = CardPadX;
         const int labelW = 78;
-        const int controlX = labelX + labelW + 8; // 102
-        const int rightEdge = CardPadX + CardInnerW; // 748
+        const int controlX = labelX + labelW + 8; // 103
+        const int rightEdge = CardPadX + CardInnerW; // 745
         var y1 = CardContentTop;
         var y2 = y1 + RowH + RowGap;
         var y3 = y2 + RowH + RowGap;
+        var y4 = y3 + RowH + RowGap;
+        var y5 = y4 + RowH + RowGap;
 
         var lblInterval = MakeLabel("采样周期");
         lblInterval.SetBounds(labelX, y1, labelW, RowH);
         _intervalSelect.SetBounds(controlX, y1, 190, RowH);
         _intervalHint.FontSize = 12.5f;
-        _intervalHint.SetBounds(controlX + 190 + 10, y1, rightEdge - (controlX + 190 + 10), RowH);
+        _intervalHint.SetBounds(controlX + 190 + 8, y1, rightEdge - (controlX + 190 + 8), RowH);
 
         var lblTheme = MakeLabel("主题");
         lblTheme.SetBounds(labelX, y2, labelW, RowH);
@@ -276,20 +322,51 @@ public sealed class SettingsForm : Form
         _themeSeg.SetBounds(controlX, y2, 240, RowH);
         _themeHint.Text = "点选立即生效，同步应用到面板 / 任务栏组件 / 菜单";
         _themeHint.FontSize = 12.5f;
-        _themeHint.SetBounds(controlX + 240 + 10, y2, rightEdge - (controlX + 240 + 10), RowH);
+        _themeHint.SetBounds(controlX + 240 + 8, y2, rightEdge - (controlX + 240 + 8), RowH);
+
+        var lblTrayIcon = MakeLabel("托盘图标");
+        lblTrayIcon.SetBounds(labelX, y3, labelW, RowH);
+        _trayIconSeg.Items = TrayIconLabels;
+        _trayIconSeg.Icons = BuildTrayIconSegIcons();
+        _trayIconSeg.SetBounds(controlX, y3, 300, RowH);
+        _trayIconHint.Text = "应用图标 / 与扩展同款的动态圆环百分比";
+        _trayIconHint.FontSize = 12.5f;
+        _trayIconHint.SetBounds(controlX + 300 + 8, y3, rightEdge - (controlX + 300 + 8), RowH);
+
+        var lblWidget = MakeLabel("任务栏组件");
+        lblWidget.SetBounds(labelX, y4, labelW, RowH);
+        _widgetToggle.SetBounds(controlX, y4 + (RowH - 24) / 2, 44, 24);
+        _widgetState.FontSize = 13f;
+        _widgetState.Bold = true;
+        _widgetState.SetBounds(controlX + 44 + 8, y4, 54, RowH);
+        _widgetHint.Text = "在任务栏显示剩余额度组件（默认开启）；关闭后只保留托盘图标";
+        _widgetHint.FontSize = 12.5f;
+        _widgetHint.SetBounds(controlX + 44 + 8 + 54 + 8, y4, rightEdge - (controlX + 44 + 8 + 54 + 8), RowH);
+        lblWidget.Click += (_, __) => _widgetToggle.Toggle();
+        _widgetState.Click += (_, __) => _widgetToggle.Toggle();
+        _widgetHint.Click += (_, __) => _widgetToggle.Toggle();
 
         var lblStartup = MakeLabel("开机自启");
-        lblStartup.SetBounds(labelX, y3, labelW, RowH);
-        _autoStartToggle.SetBounds(controlX, y3 + (RowH - 24) / 2, 44, 24);
+        lblStartup.SetBounds(labelX, y5, labelW, RowH);
+        _autoStartToggle.SetBounds(controlX, y5 + (RowH - 24) / 2, 44, 24);
+        _autoStartState.FontSize = 13f;
+        _autoStartState.Bold = true;
+        _autoStartState.SetBounds(controlX + 44 + 8, y5, 54, RowH);
         _autoStartHint.Text = "登录 Windows 后自动启动托盘与任务栏组件";
         _autoStartHint.FontSize = 12.5f;
-        _autoStartHint.SetBounds(controlX + 44 + 10, y3, rightEdge - (controlX + 44 + 10), RowH);
+        _autoStartHint.SetBounds(controlX + 44 + 8 + 54 + 8, y5, rightEdge - (controlX + 44 + 8 + 54 + 8), RowH);
+        // 整行（标签 / 状态 / 提示）都可点击切换，避免只点小开关不生效的困惑
+        lblStartup.Click += (_, __) => _autoStartToggle.Toggle();
+        _autoStartState.Click += (_, __) => _autoStartToggle.Toggle();
+        _autoStartHint.Click += (_, __) => _autoStartToggle.Toggle();
 
         _cardGeneral.Controls.AddRange(new Control[]
         {
             lblInterval, _intervalSelect, _intervalHint,
             lblTheme, _themeSeg, _themeHint,
-            lblStartup, _autoStartToggle, _autoStartHint,
+            lblTrayIcon, _trayIconSeg, _trayIconHint,
+            lblWidget, _widgetToggle, _widgetState, _widgetHint,
+            lblStartup, _autoStartToggle, _autoStartState, _autoStartHint,
         });
 
         _intervalSelect.SelectedIndexChanged += idx =>
@@ -309,14 +386,53 @@ public sealed class SettingsForm : Form
             ApplyTheme();
         };
 
+        _trayIconSeg.SelectionChanged += idx =>
+        {
+            if (_loading) return;
+            var style = idx == 1 ? TrayIconStyles.Ring : TrayIconStyles.App;
+            _draft.Settings.TrayIconStyle = style;
+            _onTrayIconChanged?.Invoke(style);
+        };
+
+        _widgetToggle.CheckedChanged += (_, __) =>
+        {
+            _draft.Settings.ShowWidget = _widgetToggle.Checked;
+            UpdateWidgetUi();
+        };
+
         _autoStartToggle.CheckedChanged += (_, __) =>
         {
-            Startup.SetEnabled(_autoStartToggle.Checked);
+            var target = _autoStartToggle.Checked;
+            var ok = Startup.SetEnabled(target, out var error);
             var actual = Startup.IsEnabled();
-            if (actual == _autoStartToggle.Checked) return;
-            _autoStartToggle.Checked = actual;
-            _autoStartToggle.Invalidate();
+            UpdateAutoStartUi();
+            if (!ok || actual != target)
+            {
+                ShowFooterError("开机自启设置失败：" + (string.IsNullOrEmpty(error) ? "未知原因" : error));
+                return;
+            }
+            ShowFooterToast(actual ? "已开启开机自启" : "已关闭开机自启");
         };
+    }
+
+    private void UpdateWidgetUi()
+    {
+        var on = _draft.Settings.ShowWidget;
+        _widgetToggle.Checked = on;
+        _widgetToggle.Invalidate();
+        _widgetState.Text = on ? "已开启" : "已关闭";
+        _widgetState.Kind = on ? UiLabel.Tone.Green : UiLabel.Tone.Muted;
+        _widgetState.ApplyPalette(_pal);
+    }
+
+    private void UpdateAutoStartUi()
+    {
+        var on = Startup.IsEnabled();
+        _autoStartToggle.Checked = on;
+        _autoStartToggle.Invalidate();
+        _autoStartState.Text = on ? "已开启" : "已关闭";
+        _autoStartState.Kind = on ? UiLabel.Tone.Green : UiLabel.Tone.Muted;
+        _autoStartState.ApplyPalette(_pal);
     }
 
     private void BuildGroupCard()
@@ -326,8 +442,8 @@ public sealed class SettingsForm : Form
 
         const int labelX = CardPadX;
         const int labelW = 78;
-        const int controlX = labelX + labelW + 8; // 102
-        const int rightEdge = CardPadX + CardInnerW; // 748
+        const int controlX = labelX + labelW + 8; // 103
+        const int rightEdge = CardPadX + CardInnerW; // 745
         var rowY = CardContentTop;
         var gridY = rowY + RowH + RowGap;
         var inputY = gridY + FieldLabelH + FieldLabelGap;
@@ -338,8 +454,8 @@ public sealed class SettingsForm : Form
         var lblGroup = MakeLabel("当前分组");
         lblGroup.SetBounds(labelX, rowY, labelW, RowH);
         _groupSelect.SetBounds(controlX, rowY, 220, RowH);
-        const int addW = 96;
-        var btnAddX = controlX + 220 + 10;
+        const int addW = 82;
+        var btnAddX = controlX + 220 + 8;
         var btnDelX = btnAddX + addW + 8;
         _btnAddGroup.SetBounds(btnAddX, rowY, addW, RowH);
         _btnDelGroup.SetBounds(btnDelX, rowY, addW, RowH);
@@ -350,17 +466,18 @@ public sealed class SettingsForm : Form
         var lblGurl = MakeLabel("Base URL", 13f);
         lblGurl.SetBounds(col2X, gridY, colW, FieldLabelH);
         _gurlInput.SetBounds(col2X, inputY, colW, RowH);
+        _gurlInput.Mono = true;
 
         var lblAdapter = MakeLabel("适配器");
         lblAdapter.SetBounds(labelX, adapterY, labelW, AdapterRowH);
-        const int chipW = 64;
+        const int chipW = 58;
         const int chipH = 26;
         _adapterChip.SetBounds(controlX, adapterY + (AdapterRowH - chipH) / 2, chipW, chipH);
         _adapterChip.BackColor = Color.Transparent;
         _adapterChip.Cursor = Cursors.Default;
         _adapterHint.Text = "只读（后续可扩展其它适配器）";
         _adapterHint.FontSize = 12.5f;
-        _adapterHint.SetBounds(controlX + chipW + 10, adapterY, rightEdge - (controlX + chipW + 10), AdapterRowH);
+        _adapterHint.SetBounds(controlX + chipW + 8, adapterY, rightEdge - (controlX + chipW + 8), AdapterRowH);
 
         _cardGroup.Controls.AddRange(new Control[]
         {
@@ -402,41 +519,48 @@ public sealed class SettingsForm : Form
         Controls.Add(_cardKeys);
 
         const int leftW = 300;
-        var rightX = CardPadX + leftW + 14; // 330
-        var rightW = CardInnerW - (leftW + 14); // 418
-        const int nameW = 170;
-        var secretX = rightX + nameW + 10; // 510
-        var secretW = rightW - (nameW + 10); // 238
-        var labelY = CardContentTop;
-        var inputY = labelY + FieldLabelH + FieldLabelGap;
-        var checkY = inputY + RowH + RowGap;
-        var actionsY = checkY + 22 + RowGap;
-        var hintY = actionsY + RowH + RowGap;
+        var rightX = CardPadX + leftW + 14; // 331
+        var rightW = CardInnerW - (leftW + 14); // 414
+        const int copyW = 54;
+        const int secGap = 8; // 原型 .set-sec-row gap 8px
+        var secretW = rightW - copyW - secGap; // 352
+        var copyX = rightX + secretW + secGap; // 691
+
+        // 右侧表单：密钥名称独占一行，Secret 独占一行（输入框内嵌眼睛按钮，右侧紧邻复制按钮）
+        var labelY = KeysContentTop;
+        var inputY = labelY + FieldLabelH + FieldLabelGap; // 64
+        var secretLabelY = inputY + RowH + RowGap; // 110
+        var secretInputY = secretLabelY + FieldLabelH + FieldLabelGap; // 134
+        var hintY = secretInputY + RowH + RowGap; // 180
+
+        // 卡片标题行右上角小按钮（原型 .set-btn.sm：高 28 / 圆角 5），与 RoundCard 标题垂直居中对齐
+        const int addW = 88;
+        const int addH = 28;
+        _btnAddKey.SetBounds(CardPadX + CardInnerW - addW, 7, addW, addH);
 
         _keyList.SetBounds(CardPadX, labelY, leftW, KeyListH);
 
         var lblKname = MakeLabel("密钥名称", 13f);
-        lblKname.SetBounds(rightX, labelY, nameW, FieldLabelH);
-        _knameInput.SetBounds(rightX, inputY, nameW, RowH);
-        var lblKsecret = MakeLabel("Secret", 13f);
-        lblKsecret.SetBounds(secretX, labelY, secretW, FieldLabelH);
-        _ksecretInput.SetBounds(secretX, inputY, secretW, RowH);
-        _ksecretInput.PasswordChar = '•';
+        lblKname.SetBounds(rightX, labelY, rightW, FieldLabelH);
+        _knameInput.SetBounds(rightX, inputY, rightW / 2, RowH);
 
-        _showSecretCheck.SetBounds(rightX, checkY, 100, 22);
-        const int actionW = 96;
-        _btnAddKey.SetBounds(rightX, actionsY, actionW, RowH);
-        _btnDelKey.SetBounds(rightX + actionW + 8, actionsY, actionW, RowH);
+        var lblKsecret = MakeLabel("Secret", 13f);
+        lblKsecret.SetBounds(rightX, secretLabelY, rightW, FieldLabelH);
+        _ksecretInput.SetBounds(rightX, secretInputY, secretW, RowH);
+        _ksecretInput.Mono = true;
+        _ksecretInput.PasswordChar = '•';
+        _ksecretInput.EyeVisible = true;
+        _btnCopyKey.SetBounds(copyX, secretInputY, copyW, RowH);
 
         _keyHint.Text = @"密钥仅保存在本机 %APPDATA%\BloodBarTray\state.json";
         _keyHint.FontSize = 12f;
-        _keyHint.SetBounds(rightX, hintY, rightW, 18);
+        _keyHint.SetBounds(rightX, hintY, rightW, 19);
 
         _cardKeys.Controls.AddRange(new Control[]
         {
             _keyList,
-            lblKname, _knameInput, lblKsecret, _ksecretInput,
-            _showSecretCheck, _btnAddKey, _btnDelKey, _keyHint,
+            lblKname, _knameInput, lblKsecret, _ksecretInput, _btnCopyKey,
+            _btnAddKey, _keyHint,
         });
 
         _keyList.SelectedIndexChanged += idx =>
@@ -445,6 +569,7 @@ public sealed class SettingsForm : Form
             _keyIdx = idx;
             LoadKey();
         };
+        _keyList.DeleteRequested += DeleteKeyAt;
 
         _knameInput.ValueChanged += (_, __) =>
         {
@@ -464,22 +589,29 @@ public sealed class SettingsForm : Form
             SyncKeyList();
         };
 
-        _showSecretCheck.CheckedChanged += (_, __) =>
-        {
-            _ksecretInput.PasswordChar = _showSecretCheck.Checked ? '\0' : '•';
-        };
+        _ksecretInput.EyeClicked += (_, __) => ToggleSecretPlain();
 
+        _btnCopyKey.Click += (_, __) => CopyCurrentSecret();
         _btnAddKey.Click += (_, __) => AddKey();
-        _btnDelKey.Click += (_, __) => DeleteKey();
+    }
+
+    /// <summary>眼睛按钮切换 Secret 明文 / 掩码（替代原「显示明文」复选框）</summary>
+    private void ToggleSecretPlain()
+    {
+        _showPlain = !_showPlain;
+        _ksecretInput.PasswordChar = _showPlain ? '\0' : '•';
+        _ksecretInput.SetMaskPreview(!_showPlain);
+        _ksecretInput.EyeRevealed = _showPlain;
     }
 
     private void BuildFooter()
     {
         _footHint.FontSize = 13f;
-        const int saveW = 96;
-        const int cancelW = 80;
-        var cancelX = WinW - BodyPadX - saveW - 8 - cancelW;
-        _footHint.SetBounds(BodyPadX, FooterTop + (FooterH - 24) / 2, cancelX - 12 - BodyPadX, 24);
+        const int saveW = 74;
+        const int cancelW = 54;
+        const int btnGap = 8;
+        var cancelX = WinW - BodyPadX - saveW - btnGap - cancelW;
+        _footHint.SetBounds(BodyPadX, FooterTop + (FooterH - 24) / 2, cancelX - btnGap - BodyPadX, 24);
         _btnCancel.SetBounds(cancelX, FooterTop + (FooterH - RowH) / 2, cancelW, RowH);
         _btnSave.SetBounds(WinW - BodyPadX - saveW, FooterTop + (FooterH - RowH) / 2, saveW, RowH);
         _btnCancel.Click += (_, __) => Close();
@@ -493,6 +625,10 @@ public sealed class SettingsForm : Form
         return new UiLabel { Text = text, FontSize = fontSize };
     }
 
+    /// <summary>等宽字体（对齐原型 .mono：Consolas）</summary>
+    private static Font MonoFont(float sizePx, FontStyle style = FontStyle.Regular) =>
+        new("Consolas", sizePx, style, GraphicsUnit.Pixel);
+
     // ---------- 主题 ----------
     private void ApplyPaletteTree(Control root)
     {
@@ -505,24 +641,46 @@ public sealed class SettingsForm : Form
 
     private void DrawTitleBar(Graphics g)
     {
-        const float cx = 22f, r = 6.5f;
+        // 原型 .mini-ring：20×20 视口，viewBox 22（cx/cy=11, r=7, stroke 2.6）
+        const float ringLeft = 16f;
+        const float ringSize = 20f;
+        const float svgScale = ringSize / 22f;
+        var cx = ringLeft + 11f * svgScale;
         var cy = TitleH / 2f;
-        using (var track = new Pen(_pal.LineStrong, 2.4f))
+        var r = 7f * svgScale;
+        var stroke = 2.6f * svgScale;
+        using (var track = new Pen(_pal.LineStrong, stroke))
             g.DrawEllipse(track, cx - r, cy - r, r * 2, r * 2);
-        using (var arc = new Pen(_pal.Green, 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-            g.DrawArc(arc, cx - r, cy - r, r * 2, r * 2, -90f, 226.8f);
+        // 进度 27.7 / 44 ≈ 63%，对应 226.6°
+        using (var arc = new Pen(_pal.Green, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            g.DrawArc(arc, cx - r, cy - r, r * 2, r * 2, -90f, 226.6f);
         using var font = DrawUtil.Font(15.5f, FontStyle.Bold);
         using var brush = new SolidBrush(_pal.Text);
         using var sf = DrawUtil.Typo();
         sf.LineAlignment = StringAlignment.Center;
-        g.DrawString(WindowTitle, font, brush, new RectangleF(36, 0, 300, TitleH), sf);
+        // 圆环宽 20 + 间距 9；+2 补偿字形左留白，使标题墨迹与原型对齐
+        g.DrawString(WindowTitle, font, brush, new RectangleF(ringLeft + ringSize + 11f, 0, 320, TitleH), sf);
     }
 
     private void RefreshFooterHint()
     {
         var hasError = !string.IsNullOrEmpty(_errorText);
-        _footHint.Text = hasError ? _errorText! : FooterHintText;
-        _footHint.Kind = hasError ? UiLabel.Tone.Red : UiLabel.Tone.Muted;
+        var hasToast = !string.IsNullOrEmpty(_toastText);
+        if (hasError)
+        {
+            _footHint.Text = _errorText!;
+            _footHint.Kind = UiLabel.Tone.Red;
+        }
+        else if (hasToast)
+        {
+            _footHint.Text = _toastText!;
+            _footHint.Kind = UiLabel.Tone.Green;
+        }
+        else
+        {
+            _footHint.Text = FooterHintText;
+            _footHint.Kind = UiLabel.Tone.Muted;
+        }
         _footHint.ApplyPalette(_pal);
         _tip.SetToolTip(_footHint, hasError ? _errorText : "");
     }
@@ -530,7 +688,40 @@ public sealed class SettingsForm : Form
     private void ShowFooterError(string? error)
     {
         _errorText = error;
+        if (!string.IsNullOrEmpty(error))
+        {
+            _toastText = null;
+            _toastTimer.Stop();
+        }
         RefreshFooterHint();
+    }
+
+    private void ShowFooterToast(string message)
+    {
+        _errorText = null;
+        _toastText = message;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+        RefreshFooterHint();
+    }
+
+    private void CopyCurrentSecret()
+    {
+        var key = CurrentKey;
+        if (key == null || string.IsNullOrEmpty(key.Secret))
+        {
+            ShowFooterError("当前密钥为空，无法复制");
+            return;
+        }
+        try
+        {
+            Clipboard.SetDataObject(key.Secret, true);
+            ShowFooterToast("已复制密钥");
+        }
+        catch (Exception ex)
+        {
+            ShowFooterError("复制失败：" + ex.Message);
+        }
     }
 
     private void UpdateRoundRegion()
@@ -563,6 +754,18 @@ public sealed class SettingsForm : Form
         var labels = new string[Storage.Intervals.Length];
         for (var i = 0; i < labels.Length; i++) labels[i] = IntervalText(i);
         return labels;
+    }
+
+    /// <summary>托盘图标分段按钮的 16px 预览图标：应用图标取嵌入资源，环形百分比复用托盘同款画法</summary>
+    private static Bitmap?[] BuildTrayIconSegIcons()
+    {
+        var sample = new ActionState(IconKind.Ok, "63", 63, 63, 315.6, "ok");
+        Bitmap? appIcon = null;
+        using (var stream = typeof(IconPainter).Assembly.GetManifestResourceStream("BloodBarTray.icon32.png"))
+        {
+            if (stream != null) appIcon = new Bitmap(stream);
+        }
+        return new[] { appIcon, IconPainter.DrawRingBitmap(sample, 16) };
     }
 
     private void UpdateIntervalHint()
@@ -626,12 +829,12 @@ public sealed class SettingsForm : Form
         var has = k != null;
         _knameInput.Value = has ? k!.Name : "";
         _ksecretInput.Value = has ? k!.Secret : "";
-        _showSecretCheck.Checked = false;
+        _showPlain = false;
         _ksecretInput.PasswordChar = '•';
+        _ksecretInput.SetMaskPreview(true);
+        _ksecretInput.EyeRevealed = false;
         _knameInput.Enabled = has;
         _ksecretInput.Enabled = has;
-        _showSecretCheck.Enabled = has;
-        _btnDelKey.Enabled = has;
         _loading = false;
         _keyList.SetSelected(_keyIdx);
     }
@@ -675,7 +878,7 @@ public sealed class SettingsForm : Form
         if (idx < 0 || idx >= _draft.Groups.Count) return;
         var g = _draft.Groups[idx];
         var label = string.IsNullOrWhiteSpace(g.Name) ? "未命名分组" : g.Name;
-        if (MessageBox.Show(this, "确定删除分组「" + label + "」吗？", "血条余额",
+        if (MessageBox.Show(this, "确定删除分组「" + label + "」吗？", "Genius Battery",
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         _draft.Groups.RemoveAt(idx);
         BindGroups(Math.Min(idx, _draft.Groups.Count - 1));
@@ -690,17 +893,20 @@ public sealed class SettingsForm : Form
         _knameInput.FocusInput();
     }
 
-    private void DeleteKey()
+    private void DeleteKeyAt(int index)
     {
         var g = CurrentGroup;
-        var k = CurrentKey;
-        if (g == null || k == null) return;
+        if (g == null || index < 0 || index >= g.Keys.Count) return;
+        var k = g.Keys[index];
         var label = string.IsNullOrWhiteSpace(k.Name) ? "未命名" : k.Name;
-        if (MessageBox.Show(this, "确定删除密钥「" + label + "」吗？", "血条余额",
+        if (MessageBox.Show(this, "确定删除密钥「" + label + "」吗？", "Genius Battery",
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
-        var idx = _keyIdx;
-        g.Keys.RemoveAt(idx);
-        BindKeys(Math.Min(idx, g.Keys.Count - 1));
+        g.Keys.RemoveAt(index);
+        // 删除选中项之前的密钥时保持原选中项不跳变；删除当前项则选中同位置的后继（或前驱）
+        var select = _keyIdx;
+        if (index < _keyIdx) select = _keyIdx - 1;
+        else if (index == _keyIdx) select = Math.Min(index, g.Keys.Count - 1);
+        BindKeys(select);
     }
 
     // ---------- 保存 ----------
@@ -819,6 +1025,7 @@ public sealed class SettingsForm : Form
 
         public Tone Kind = Tone.Muted;
         public float FontSize = 14f;
+        public bool Bold;
         public bool Ellipsis = true;
         public StringAlignment Align = StringAlignment.Near;
 
@@ -827,7 +1034,7 @@ public sealed class SettingsForm : Form
             var g = e.Graphics;
             DrawUtil.InitGraphics(g);
             g.Clear(ParentBg(this, Pal.Panel));
-            using var font = DrawUtil.Font(FontSize);
+            using var font = DrawUtil.Font(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular);
             var fore = Kind switch
             {
                 Tone.Text => Pal.Text,
@@ -877,16 +1084,18 @@ public sealed class SettingsForm : Form
             using var brush = new SolidBrush(Pal.Muted);
             using var sf = DrawUtil.Typo();
             sf.LineAlignment = StringAlignment.Center;
-            g.DrawString(Title, font, brush, new RectangleF(16, 10, Width - 32, 20), sf);
+            g.DrawString(Title, font, brush, new RectangleF(CardPadX + 1, 10, Width - (CardPadX + 1) * 2, 21), sf);
         }
     }
 
     /// <summary>自绘按钮（普通 / 主按钮 / 危险 / 关闭）</summary>
     private sealed class FlatButton : ThemedControl
     {
-        public enum ButtonKind { Normal, Primary, Danger, Close }
+        public enum ButtonKind { Normal, Primary, Danger, Close, Copy }
 
         public ButtonKind Kind = ButtonKind.Normal;
+        /// <summary>小号按钮（原型 .set-btn.sm：高 28 / 圆角 5 / 12.5px 文字）</summary>
+        public bool Small;
         private bool _hover;
 
         public FlatButton()
@@ -934,15 +1143,20 @@ public sealed class SettingsForm : Form
                     bold = true;
                     break;
                 case ButtonKind.Danger:
-                    back = _hover ? Pal.ErrBg : Pal.Panel2;
-                    border = _hover ? Pal.ErrBorder : Pal.Line;
+                    back = _hover ? Color.FromArgb(31, Pal.Red) : Pal.Panel2;
+                    border = Pal.Line;
                     fore = Pal.Red;
                     break;
                 case ButtonKind.Close:
-                    back = _hover ? Pal.Red : Color.Transparent;
+                    back = _hover ? Color.FromArgb(61, Pal.Red) : Color.Transparent;
                     border = Color.Transparent;
                     fore = _hover ? Color.White : Pal.Muted;
                     fontSize = 15f;
+                    break;
+                case ButtonKind.Copy:
+                    back = _hover ? Color.FromArgb(28, Pal.Green) : Pal.Panel2;
+                    border = Pal.Green;
+                    fore = Pal.Green;
                     break;
                 default:
                     back = _hover ? Pal.PanelActive : Pal.Panel2;
@@ -951,12 +1165,14 @@ public sealed class SettingsForm : Form
                     break;
             }
             if (!Enabled) fore = Color.FromArgb(110, fore);
+            if (Small) fontSize = 12.5f;
+            var radius = Small ? 5f : 6f;
 
             var rect = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            if (back.A > 0) DrawUtil.FillRound(g, rect, 6, back);
+            if (back.A > 0) DrawUtil.FillRound(g, rect, radius, back);
             if (Kind == ButtonKind.Primary && _hover && Enabled)
-                DrawUtil.FillRound(g, rect, 6, Color.FromArgb(24, Color.White));
-            if (border.A > 0) DrawUtil.DrawRound(g, rect, 6, border, 1f);
+                DrawUtil.FillRound(g, rect, radius, Color.FromArgb(24, Color.White));
+            if (border.A > 0) DrawUtil.DrawRound(g, rect, radius, border, 1f);
 
             using var font = DrawUtil.Font(fontSize, bold ? FontStyle.Bold : FontStyle.Regular);
             using var brush = new SolidBrush(fore);
@@ -1087,9 +1303,10 @@ public sealed class SettingsForm : Form
             sf.LineAlignment = StringAlignment.Center;
             sf.Trimming = StringTrimming.EllipsisCharacter;
             sf.FormatFlags = StringFormatFlags.NoWrap;
-            g.DrawString(text, font, brush, new RectangleF(10, 0, Width - 30, Height), sf);
+            // 左边距 12px：对齐原型 1px 边框 + 10px 内边距 + 字形左留白
+            g.DrawString(text, font, brush, new RectangleF(12, 0, Width - 34, Height), sf);
 
-            using var caretFont = DrawUtil.Font(12f);
+            using var caretFont = DrawUtil.Font(11f);
             using var caretBrush = new SolidBrush(Pal.Muted);
             using var caretSf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             g.DrawString("▾", caretFont, caretBrush, new RectangleF(Width - 24, 0, 16, Height), caretSf);
@@ -1101,8 +1318,10 @@ public sealed class SettingsForm : Form
     {
         public event Action<int>? SelectionChanged;
         public string[] Items = Array.Empty<string>();
+        /// <summary>与 Items 对应的可选图标（16px，分段按钮内文字左侧）</summary>
+        public Bitmap?[]? Icons;
 
-        private const int Pad = 3;
+        private const int Pad = 4; // 1px 边框 + 原型 3px 内边距
         private const int Gap = 2;
 
         private int _selected = -1;
@@ -1164,13 +1383,24 @@ public sealed class SettingsForm : Form
             SelectionChanged?.Invoke(idx);
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && Icons != null)
+            {
+                foreach (var icon in Icons) icon?.Dispose();
+                Icons = null;
+            }
+            base.Dispose(disposing);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             DrawUtil.InitGraphics(g);
             g.Clear(ParentBg(this, Pal.Panel));
             var outer = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            DrawUtil.FillRound(g, outer, 8, Pal.Panel);
+            // 原型 .set-seg 底色为卡片色（card），不是窗口底色
+            DrawUtil.FillRound(g, outer, 8, Pal.Bg);
             DrawUtil.DrawRound(g, outer, 8, Pal.Line, 1f);
             if (Items.Length == 0) return;
 
@@ -1184,8 +1414,33 @@ public sealed class SettingsForm : Form
                 var selected = i == _selected;
                 using var font = DrawUtil.Font(13.5f, selected ? FontStyle.Bold : FontStyle.Regular);
                 using var brush = new SolidBrush(selected ? Pal.Text : Pal.Muted);
-                using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                g.DrawString(Items[i], font, brush, r, sf);
+                var icon = Icons != null && i < Icons.Length ? Icons[i] : null;
+                if (icon == null)
+                {
+                    using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                    g.DrawString(Items[i], font, brush, r, sf);
+                    continue;
+                }
+                // 图标 16px + 间距 5px 与文字整体居中（对应原型 .set-seg button gap 5px）
+                const float iconSize = 16f;
+                const float iconGap = 5f;
+                using var typo = DrawUtil.Typo();
+                var textW = g.MeasureString(Items[i], font, new PointF(0, 0), typo).Width;
+                var contentW = iconSize + iconGap + textW;
+                var startX = r.X + Math.Max(0f, (r.Width - contentW) / 2f);
+                var iconRect = new RectangleF(startX, r.Y + (r.Height - iconSize) / 2f, iconSize, iconSize);
+                using (var clip = DrawUtil.RoundRect(iconRect, 3f))
+                {
+                    var state = g.Save();
+                    g.SetClip(clip, CombineMode.Intersect);
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(icon, iconRect);
+                    g.Restore(state);
+                }
+                typo.LineAlignment = StringAlignment.Center;
+                var textRect = new RectangleF(startX + iconSize + iconGap, r.Y,
+                    Math.Max(1f, r.Right - (startX + iconSize + iconGap)), r.Height);
+                g.DrawString(Items[i], font, brush, textRect, typo);
             }
         }
     }
@@ -1217,13 +1472,19 @@ public sealed class SettingsForm : Form
             Invalidate();
         }
 
-        protected override void OnMouseClick(MouseEventArgs e)
+        public void Toggle()
         {
-            base.OnMouseClick(e);
-            if (e.Button != MouseButtons.Left || !Enabled) return;
+            if (!Enabled) return;
             Checked = !Checked;
             Invalidate();
             CheckedChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button != MouseButtons.Left) return;
+            Toggle();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -1242,76 +1503,6 @@ public sealed class SettingsForm : Form
         }
     }
 
-    /// <summary>自绘复选框（显示明文）</summary>
-    private sealed class CheckSquare : ThemedControl
-    {
-        public event EventHandler? CheckedChanged;
-        public bool Checked;
-
-        private bool _hover;
-
-        public CheckSquare()
-        {
-            Cursor = Cursors.Hand;
-        }
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            base.OnMouseEnter(e);
-            _hover = true;
-            Invalidate();
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            base.OnMouseLeave(e);
-            _hover = false;
-            Invalidate();
-        }
-
-        protected override void OnMouseClick(MouseEventArgs e)
-        {
-            base.OnMouseClick(e);
-            if (e.Button != MouseButtons.Left || !Enabled) return;
-            Checked = !Checked;
-            Invalidate();
-            CheckedChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            DrawUtil.InitGraphics(g);
-            g.Clear(ParentBg(this, Pal.Panel));
-            const float boxSize = 16f;
-            var box = new RectangleF(0.5f, (Height - boxSize) / 2f, boxSize, boxSize);
-            DrawUtil.FillRound(g, box, 3, Checked ? Pal.Blue : Pal.Panel2);
-            DrawUtil.DrawRound(g, box, 3, Checked ? Pal.Blue : Pal.LineStrong, 1f);
-            if (Checked)
-            {
-                using var pen = new Pen(Color.White, 1.8f)
-                {
-                    StartCap = LineCap.Round,
-                    EndCap = LineCap.Round,
-                    LineJoin = LineJoin.Round,
-                };
-                var cx = box.X + boxSize / 2f;
-                var cy = box.Y + boxSize / 2f;
-                g.DrawLines(pen, new[]
-                {
-                    new PointF(cx - 4.2f, cy + 0.2f),
-                    new PointF(cx - 1.2f, cy + 3.2f),
-                    new PointF(cx + 4.2f, cy - 3.2f),
-                });
-            }
-            using var font = DrawUtil.Font(13.5f);
-            var fore = Enabled ? (_hover ? Pal.Text : Pal.Muted) : Color.FromArgb(100, Pal.Muted);
-            using var brush = new SolidBrush(fore);
-            using var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
-            g.DrawString(Text, font, brush, new RectangleF(boxSize + 7, 0, Width - boxSize - 7, Height), sf);
-        }
-    }
-
     /// <summary>
     /// 圆角自绘输入框容器：内嵌原生 TextBox（BorderStyle=None），
     /// 负责圆角背景 / 焦点边框 / 主题配色同步。
@@ -1319,9 +1510,16 @@ public sealed class SettingsForm : Form
     private sealed class InputBox : ThemedControl
     {
         public event EventHandler? ValueChanged;
+        /// <summary>点击内嵌眼睛按钮（明文 / 掩码切换）</summary>
+        public event EventHandler? EyeClicked;
 
         private readonly TextBox _box = new();
+        private readonly EyeButton _eye = new() { Visible = false };
         private Color _boxBack = Color.White;
+        private bool _mono;
+        private bool _maskPreview;
+        private bool _previewShown;
+        private bool _eyeShown;
 
         public InputBox()
         {
@@ -1331,11 +1529,73 @@ public sealed class SettingsForm : Form
             _box.AutoSize = false;
             _box.Multiline = false;
             _box.Font = DrawUtil.Font(14f);
-            _box.TextChanged += (_, __) => ValueChanged?.Invoke(this, EventArgs.Empty);
-            _box.GotFocus += (_, __) => Invalidate();
-            _box.LostFocus += (_, __) => Invalidate();
+            _box.TextChanged += (_, __) =>
+            {
+                UpdateMaskOverlay();
+                ValueChanged?.Invoke(this, EventArgs.Empty);
+            };
+            _box.GotFocus += (_, __) =>
+            {
+                // 清除 TextBox 获得焦点时的默认全选，避免与原型静态态不一致
+                _box.Select(_box.TextLength, 0);
+                UpdateMaskOverlay();
+                Invalidate();
+            };
+            _box.LostFocus += (_, __) =>
+            {
+                UpdateMaskOverlay();
+                Invalidate();
+            };
+            _eye.MouseClick += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Left && _eye.Enabled) EyeClicked?.Invoke(this, EventArgs.Empty);
+            };
             Controls.Add(_box);
+            Controls.Add(_eye);
             ApplyPalette(Palette.Dark);
+        }
+
+        /// <summary>是否在输入框内右侧显示眼睛按钮（原型 .set-eye：28×28，距右 4px 垂直居中）</summary>
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool EyeVisible
+        {
+            get => _eyeShown;
+            set
+            {
+                if (_eyeShown == value) return;
+                _eyeShown = value;
+                _eye.Visible = value;
+                if (value) _eye.BringToFront();
+                LayoutBox();
+                UpdateMaskOverlay();
+                Invalidate();
+            }
+        }
+
+        /// <summary>眼睛按钮当前是否处于明文状态（显示斜杠 + 高亮色）</summary>
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool EyeRevealed
+        {
+            get => _eye.Revealed;
+            set
+            {
+                if (_eye.Revealed == value) return;
+                _eye.Revealed = value;
+                _eye.Invalidate();
+            }
+        }
+
+        /// <summary>使用等宽字体（Base URL / Secret）</summary>
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool Mono
+        {
+            get => _mono;
+            set
+            {
+                _mono = value;
+                _box.Font = _mono ? MonoFont(14f) : DrawUtil.Font(14f);
+                LayoutBox();
+            }
         }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -1358,8 +1618,35 @@ public sealed class SettingsForm : Form
 
         public void FocusInput()
         {
+            // 失焦掩码预览会隐藏原生 TextBox，先恢复可见再聚焦，否则 Focus() 无效
+            if (!_box.Visible) _box.Visible = true;
             _box.Focus();
             _box.SelectAll();
+            UpdateMaskOverlay();
+        }
+
+        /// <summary>
+        /// 开启/关闭失焦掩码预览：未聚焦且未显示明文时，
+        /// 以「前 6 位 + 圆点 + 后 4 位」显示（对齐原型静态态），聚焦后回到可编辑输入框。
+        /// </summary>
+        public void SetMaskPreview(bool enabled)
+        {
+            _maskPreview = enabled;
+            UpdateMaskOverlay();
+        }
+
+        private void UpdateMaskOverlay()
+        {
+            // 未聚焦且未显示明文时：隐藏原生 TextBox，由 InputBox 自绘「前 6 位 + 圆点 + 后 4 位」掩码文本
+            var show = _maskPreview && Enabled && !_box.Focused;
+            _previewShown = show;
+            if (_box.Visible == show)
+            {
+                _box.Visible = !show;
+                if (!show && _eyeShown) _eye.BringToFront();
+            }
+            if (show && _eyeShown) _eye.BringToFront();
+            Invalidate();
         }
 
         public override void ApplyPalette(Palette pal)
@@ -1368,6 +1655,7 @@ public sealed class SettingsForm : Form
             _boxBack = pal.Panel2;
             _box.BackColor = _boxBack;
             _box.ForeColor = Enabled ? pal.Text : pal.Muted;
+            _eye.ApplyPalette(pal);
             LayoutBox();
             Invalidate();
         }
@@ -1378,13 +1666,22 @@ public sealed class SettingsForm : Form
             // 用 ReadOnly 代替禁用原生 TextBox，避免系统禁用底色破坏深色主题
             _box.ReadOnly = !Enabled;
             _box.TabStop = Enabled;
+            _eye.Enabled = Enabled;
             ApplyPalette(Pal);
+            UpdateMaskOverlay();
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             LayoutBox();
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            // 父容器由不可见变为可见时重新应用掩码预览层显隐
+            if (Visible) UpdateMaskOverlay();
         }
 
         protected override void OnResize(EventArgs e)
@@ -1396,14 +1693,21 @@ public sealed class SettingsForm : Form
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (Enabled) _box.Focus();
+            if (!Enabled) return;
+            if (!_box.Visible) _box.Visible = true;
+            _box.Focus();
+            UpdateMaskOverlay();
         }
 
         private void LayoutBox()
         {
             var h = _box.PreferredHeight;
-            var y = Math.Max(1, (Height - h) / 2);
-            _box.SetBounds(9, y, Math.Max(10, Width - 18), h);
+            // 原型 input 文字垂直居中；TextBox 的 PreferredHeight 含底部余量，上移 2px 对齐
+            var y = Math.Max(1, (Height - h) / 2 - 2);
+            // 左右各 11px：对齐原型 1px 边框 + 10px 内边距；内嵌眼睛按钮时右侧再预留 30px
+            var rightReserve = _eyeShown ? 30 : 0;
+            _box.SetBounds(11, y, Math.Max(10, Width - 22 - rightReserve), h);
+            _eye.SetBounds(Width - 4 - 28, (Height - 28) / 2, 28, 28);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -1415,21 +1719,111 @@ public sealed class SettingsForm : Form
             DrawUtil.FillRound(g, rect, 6, _boxBack);
             var border = Enabled && _box.Focused ? Pal.Blue : Pal.Line;
             DrawUtil.DrawRound(g, rect, 6, border, 1f);
+            if (!_previewShown) return;
+            // 失焦掩码预览：前 6 位 + 圆点 + 后 4 位（长度不足 10 全圆点）
+            var masked = Storage.MaskSecret(_box.Text);
+            var rightReserve = _eyeShown ? 30 : 0;
+            using var font = _mono ? MonoFont(14f) : DrawUtil.Font(14f);
+            using var brush = new SolidBrush(masked.Length == 0 ? Pal.Muted : Pal.Text);
+            using var sf = DrawUtil.Typo();
+            sf.LineAlignment = StringAlignment.Center;
+            g.DrawString(masked, font, brush, new RectangleF(11, 0, Math.Max(1, Width - 22 - rightReserve), Height), sf);
         }
+
+        /// <summary>输入框内嵌眼睛按钮：透明底 + 悬停浅底，点击切换明文 / 掩码</summary>
+        private sealed class EyeButton : ThemedControl
+        {
+            public bool Revealed;
+            private bool _hover;
+
+            public EyeButton()
+            {
+                Cursor = Cursors.Hand;
+            }
+
+            protected override void OnMouseEnter(EventArgs e)
+            {
+                base.OnMouseEnter(e);
+                _hover = true;
+                Invalidate();
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                _hover = false;
+                Invalidate();
+            }
+
+            protected override void OnEnabledChanged(EventArgs e)
+            {
+                base.OnEnabledChanged(e);
+                Invalidate();
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                DrawUtil.InitGraphics(g);
+                // 眼睛位于输入框内部，清屏用输入框底色（Panel2），避免露出窗口底色方块
+                g.Clear(Pal.Panel2);
+                if (_hover && Enabled)
+                    DrawUtil.FillRound(g, new RectangleF(0, 0, Width, Height), 5, Color.FromArgb(16, Pal.Text));
+                var fore = !Enabled
+                    ? Color.FromArgb(110, Pal.Muted)
+                    : _hover || Revealed ? Pal.Text : Pal.Muted;
+                var box = new RectangleF((Width - 16) / 2f, (Height - 16) / 2f, 16, 16);
+                DrawEye(g, box, fore, Revealed);
+            }
+
+            /// <summary>按原型 24×24 SVG 坐标绘制眼睛轮廓 + 瞳孔，明文状态叠加斜杠</summary>
+            private static void DrawEye(Graphics g, RectangleF box, Color color, bool slashed)
+            {
+                var s = box.Width / 24f;
+                float X(float x) => box.X + x * s;
+                float Y(float y) => box.Y + y * s;
+                using var pen = new Pen(color, 1.9f * s)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                    LineJoin = LineJoin.Round,
+                };
+                // 眼轮廓：M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z
+                using var eye = new GraphicsPath();
+                eye.AddBezier(X(2.5f), Y(12f), X(2.5f), Y(12f), X(6f), Y(5.5f), X(12f), Y(5.5f));
+                eye.AddBezier(X(12f), Y(5.5f), X(18f), Y(5.5f), X(21.5f), Y(12f), X(21.5f), Y(12f));
+                eye.AddBezier(X(21.5f), Y(12f), X(21.5f), Y(12f), X(18f), Y(18.5f), X(12f), Y(18.5f));
+                eye.AddBezier(X(12f), Y(18.5f), X(6f), Y(18.5f), X(2.5f), Y(12f), X(2.5f), Y(12f));
+                eye.CloseFigure();
+                g.DrawPath(pen, eye);
+                // 瞳孔（原型 circle r=2.7）
+                var r = 2.7f * s;
+                g.DrawEllipse(pen, X(12f) - r, Y(12f) - r, r * 2, r * 2);
+                if (slashed) g.DrawLine(pen, X(4f), Y(4f), X(20f), Y(20f));
+            }
+        }
+
     }
 
-    /// <summary>自绘密钥列表：圆点 + 名称 + 掩码，支持点击选中与滚轮滚动</summary>
+    /// <summary>自绘密钥列表：圆点 + 名称 + 掩码 + 行尾回收站删除图标，支持点击选中与滚轮滚动</summary>
     private sealed class KeyListBox : ThemedControl
     {
         public sealed record Item(string Name, string Mask, Color Dot);
         public event Action<int>? SelectedIndexChanged;
+        /// <summary>点击某行回收站图标请求删除（不改变当前选中项）</summary>
+        public event Action<int>? DeleteRequested;
 
-        private const int ItemH = 54;
-        private const int Pad = 4;
+        private const int ItemH = 46; // 原型 .set-kitem 46px
+        private const int Pad = 5;    // 1px 边框 + 原型 .set-klist 4px 内边距
+        private const int ItemPadX = 9; // 原型 .set-kitem 左右内边距 9px
+        private const int DelSize = 24; // 原型 .set-kitem .kdel 24×24
+        private const int DelGap = 9;   // 原型 .set-kitem gap 9px
 
         private List<Item> _items = new();
         private int _selected = -1;
         private int _hover = -1;
+        private int _delHover = -1;
+        private int _pressedDel = -1;
         private int _scroll;
 
         public KeyListBox()
@@ -1444,6 +1838,9 @@ public sealed class SettingsForm : Form
             Pal = pal;
             _items = items.ToList();
             _selected = selected >= 0 && selected < _items.Count ? selected : -1;
+            if (_hover >= _items.Count) _hover = -1;
+            if (_delHover >= _items.Count) _delHover = -1;
+            _pressedDel = -1;
             EnsureVisible();
             Invalidate();
         }
@@ -1484,6 +1881,18 @@ public sealed class SettingsForm : Form
             ClampScroll();
         }
 
+        private bool HasScroll => Pad * 2 + _items.Count * ItemH > Height;
+
+        private RectangleF ItemRect(int index)
+        {
+            var rightReserve = HasScroll ? 8f : 0f;
+            var y = Pad + index * ItemH - _scroll;
+            return new RectangleF(Pad, y, Width - Pad * 2 - rightReserve, ItemH);
+        }
+
+        private RectangleF DelRect(RectangleF itemRect) =>
+            new(itemRect.Right - ItemPadX - DelSize, itemRect.Y + (ItemH - DelSize) / 2f, DelSize, DelSize);
+
         private int HitTest(int y)
         {
             if (_items.Count == 0) return -1;
@@ -1493,20 +1902,31 @@ public sealed class SettingsForm : Form
             return idx >= 0 && idx < _items.Count ? idx : -1;
         }
 
+        private int DelHitTest(Point p)
+        {
+            var idx = HitTest(p.Y);
+            if (idx < 0) return -1;
+            return DelRect(ItemRect(idx)).Contains(p) ? idx : -1;
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
             var idx = HitTest(e.Y);
-            if (idx == _hover) return;
+            var del = DelHitTest(e.Location);
+            if (idx == _hover && del == _delHover) return;
             _hover = idx;
+            _delHover = del;
             Invalidate();
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (_hover == -1) return;
+            _pressedDel = -1;
+            if (_hover == -1 && _delHover == -1) return;
             _hover = -1;
+            _delHover = -1;
             Invalidate();
         }
 
@@ -1515,11 +1935,27 @@ public sealed class SettingsForm : Form
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
             Focus();
+            // 回收站图标独立响应删除，不触发该行的选中切换
+            var del = DelHitTest(e.Location);
+            if (del >= 0)
+            {
+                _pressedDel = del;
+                return;
+            }
             var idx = HitTest(e.Y);
             if (idx < 0 || idx == _selected) return;
             _selected = idx;
             Invalidate();
             SelectedIndexChanged?.Invoke(idx);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left || _pressedDel < 0) return;
+            var pressed = _pressedDel;
+            _pressedDel = -1;
+            if (DelHitTest(e.Location) == pressed) DeleteRequested?.Invoke(pressed);
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
@@ -1561,9 +1997,8 @@ public sealed class SettingsForm : Form
         {
             var contentH = Pad * 2 + _items.Count * ItemH;
             var hasScroll = contentH > Height;
-            var rightReserve = hasScroll ? 8f : 0f;
             using var nameFont = DrawUtil.Font(14.5f, FontStyle.Bold);
-            using var maskFont = DrawUtil.Font(12f);
+            using var maskFont = MonoFont(12f);
             using var textBrush = new SolidBrush(Pal.Text);
             using var mutedBrush = new SolidBrush(Pal.Muted);
             using var sf = DrawUtil.Typo();
@@ -1572,30 +2007,79 @@ public sealed class SettingsForm : Form
 
             for (var i = 0; i < _items.Count; i++)
             {
-                var y = Pad + i * ItemH - _scroll;
-                if (y + ItemH < 0 || y > Height) continue;
+                var itemRect = ItemRect(i);
+                if (itemRect.Bottom < 0 || itemRect.Y > Height) continue;
                 var item = _items[i];
-                var itemRect = new RectangleF(4, y, Width - 8 - rightReserve, ItemH - 2);
                 if (i == _selected) DrawUtil.FillRound(g, itemRect, 6, Pal.PanelActive);
                 else if (i == _hover) DrawUtil.FillRound(g, itemRect, 6, Color.FromArgb(16, Pal.Text));
 
+                // 圆点 9px：item 内左侧 9px，垂直居中
                 using (var dot = new SolidBrush(item.Dot))
-                    g.FillEllipse(dot, 14, y + (ItemH - 9) / 2f, 9, 9);
+                    g.FillEllipse(dot, itemRect.X + ItemPadX, itemRect.Y + (ItemH - 9) / 2f, 9, 9);
 
-                var textX = 32f;
-                var textW = itemRect.Right - textX - 4;
+                // 圆点 9 + 间距 9 后开始文字；右侧为回收站按钮留出空间
+                var textX = itemRect.X + ItemPadX + 9 + 9;
+                var delRect = DelRect(itemRect);
+                var textW = Math.Max(0, delRect.X - DelGap - textX);
                 sf.LineAlignment = StringAlignment.Near;
-                g.DrawString(item.Name, nameFont, textBrush, new RectangleF(textX, y + 7, textW, 20), sf);
-                g.DrawString(item.Mask, maskFont, mutedBrush, new RectangleF(textX, y + 29, textW, 17), sf);
+                g.DrawString(item.Name, nameFont, textBrush, new RectangleF(textX, itemRect.Y + 4, textW, 18), sf);
+                g.DrawString(item.Mask, maskFont, mutedBrush, new RectangleF(textX, itemRect.Y + 23, textW, 16), sf);
+
+                // 回收站：悬停 24×24 浅红圆角底 + 图标完全不透明（默认 75% 不透明）
+                if (i == _delHover) DrawUtil.FillRound(g, delRect, 5, Color.FromArgb(36, Pal.Red));
+                var iconColor = Color.FromArgb(i == _delHover ? 255 : 191, Pal.Red);
+                const float iconSize = 15f;
+                var iconRect = new RectangleF(
+                    delRect.X + (DelSize - iconSize) / 2f,
+                    delRect.Y + (DelSize - iconSize) / 2f,
+                    iconSize,
+                    iconSize);
+                DrawTrash(g, iconRect, iconColor);
             }
 
             if (!hasScroll) return;
-            var trackY = 6f;
-            var trackH = Height - 12f;
+            var trackY = Pad + 1f;
+            var trackH = Height - Pad * 2 - 2f;
             var thumbH = Math.Max(24f, trackH * Height / (float)contentH);
             var maxScroll = Math.Max(1, MaxScroll);
             var thumbY = trackY + (trackH - thumbH) * (_scroll / (float)maxScroll);
             DrawUtil.FillRound(g, new RectangleF(Width - 7, thumbY, 3, thumbH), 1.5f, Pal.LineStrong);
+        }
+
+        /// <summary>按原型 24×24 SVG 坐标绘制垃圾桶轮廓（顶部横线 + 盖、桶身、两条竖线）</summary>
+        private static void DrawTrash(Graphics g, RectangleF box, Color color)
+        {
+            var s = box.Width / 24f;
+            float X(float x) => box.X + x * s;
+            float Y(float y) => box.Y + y * s;
+            using var pen = new Pen(color, 1.9f * s)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+                LineJoin = LineJoin.Round,
+            };
+            // 顶部横线 + 盖子：M4 7h16 / M9 7V4h6v3
+            g.DrawLine(pen, X(4f), Y(7f), X(20f), Y(7f));
+            g.DrawLines(pen, new[]
+            {
+                new PointF(X(9f), Y(7f)),
+                new PointF(X(9f), Y(4f)),
+                new PointF(X(15f), Y(4f)),
+                new PointF(X(15f), Y(7f)),
+            });
+            // 桶身：M6.5 7l.8 12.2A1.5 1.5 0 0 0 8.8 20.5h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7
+            g.DrawLines(pen, new[]
+            {
+                new PointF(X(6.5f), Y(7f)),
+                new PointF(X(7.3f), Y(19.2f)),
+                new PointF(X(8.8f), Y(20.5f)),
+                new PointF(X(15.2f), Y(20.5f)),
+                new PointF(X(16.7f), Y(19.2f)),
+                new PointF(X(17.5f), Y(7f)),
+            });
+            // 两条竖线：M10 11v5 / M14 11v5
+            g.DrawLine(pen, X(10f), Y(11f), X(10f), Y(16f));
+            g.DrawLine(pen, X(14f), Y(11f), X(14f), Y(16f));
         }
     }
 

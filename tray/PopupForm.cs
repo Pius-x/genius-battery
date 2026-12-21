@@ -3,111 +3,52 @@ using System.Drawing.Drawing2D;
 
 namespace BloodBarTray;
 
-/// <summary>错误 / 提示条（圆角背景 + 自动换行）</summary>
-public sealed class BannerLabel : Control
-{
-    public Palette Pal = Palette.Dark;
-    public Color Bg, Border, Fore;
-    public string Message = "";
-
-    public BannerLabel()
-    {
-        DoubleBuffered = true;
-        TabStop = false;
-        Visible = false;
-    }
-
-    public int MeasureHeight(int width)
-    {
-        using var font = DrawUtil.Font(11f);
-        var sz = TextRenderer.MeasureText(Message, font, new Size(Math.Max(40, width - 18), 0),
-            TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
-        return Math.Max(26, sz.Height + 12);
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        DrawUtil.InitGraphics(g);
-        g.Clear(Parent?.BackColor ?? Pal.Panel);
-        var rect = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-        DrawUtil.FillRound(g, rect, 8, Bg);
-        DrawUtil.DrawRound(g, rect, 7, Border, 1f);
-        using var font = DrawUtil.Font(11f);
-        TextRenderer.DrawText(g, Message, font, new Rectangle(9, 6, Width - 18, Height - 12), Fore,
-            TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding);
-    }
-}
-
 /// <summary>
-/// 点击托盘图标后弹出的面板（Argus 风格：大号白色数字 + 细 sparkline + 三列指标 + 分隔线 +
-/// 密钥列表（细进度条，可点击切换）+ 底栏文字按钮）
+/// 悬停任务栏组件展开的小面板（对齐 prototype/tray-v4.html 第 1 节：逻辑 420×464，按 DPI 等比缩放）。
+/// 顶栏圆环 + 标题 + 关闭；余额卡片（86/88px 圆环 + 剩余 + 2×2 指标 + 右上角刷新）；
+/// 图表卡片（tab + 日期 / 区间导航 + 图表，无底部汇总行）；底栏 34 高、设置按钮 26×26 仅图标。
+/// 不含「全部密钥」列表。
 /// </summary>
 public sealed class PopupForm : Form
 {
     private const int MaxOff = 29;
-    private const int WinW = 380;
-    private const int PadX = 18;
-    private const int RowHeight = 38;
-    private const int ListMax = 4;
+    private const int WinW = 420;
+    private const int WinH = 464;
+    private const int PadX = 14;
+    private const int HeadH = 46;
+    private const int CardGap = 10;
+    private const int SummaryH = 150;
+    private const int FooterH = 34;
+    private const int ChartCardH = WinH - HeadH - CardGap - SummaryH - CardGap - FooterH;
 
     private readonly TrayContext _ctx;
     private Palette _pal = Palette.Dark;
     private AppState? _state;
-    private readonly List<(string Id, string GroupName, string KeyName)> _entries = new();
-    private readonly List<(string Id, string GroupName, string KeyName, LatestRecord? Rec)> _listItems = new();
-    private readonly List<(RectangleF Rect, string KeyId)> _rows = new();
     private string? _selectedKeyId;
     private string _tab = "curve";
     private int _dayOffset;
     private int _range = 7;
-    private int _hoverRow = -1;
+    private float _scale = 1f;
     private enum RefreshState { Idle, Busy, Done }
     private RefreshState _refreshState = RefreshState.Idle;
-
-    private readonly System.Windows.Forms.Timer _doneTimer = new() { Interval = 3000 };
-
-    // 布局坐标
-    private int _yHero = 40;
-    private int _yMetrics = 132;
-    private int _ySep1 = 184;
-    private int _yTabs = 187;
-    private int _yChart = 221;
-    private int _ySep2 = 396;
-    private int _yListTitle = 408;
-    private int _listTop = 428;
-    private int _ySep3 = 0;
-    private int _yFoot = 0;
-    private bool _listVisible;
-    private int _restCount;
-    private string _restText = "";
-
-    // 顶栏
-    private readonly ChipLabel _keyBtn = new();
-    private ContextMenuStrip? _keyMenu;
-    private bool _keyMenuOpen;
+    private float _spinAngle;
     private bool _noActivate;
 
-    // 提示条
-    private readonly BannerLabel _banner = new();
+    private readonly System.Windows.Forms.Timer _spinTimer = new() { Interval = 30 };
+    private readonly System.Windows.Forms.Timer _doneTimer = new() { Interval = 3000 };
 
-    // tab
-    private readonly ChipLabel _tabCurve = new(), _tabStats = new();
+    private enum Hit { None, Close, Refresh, Settings, TabCurve, TabStats, Prev, Next, Today, Range7, Range14, Range30 }
+    private Hit _hover = Hit.None;
 
-    // 当日曲线
-    private readonly ChipLabel _btnPrev = new(), _btnNext = new();
-    private readonly Label _dayCur = new();
-    private readonly ChipLabel _btnToday = new();
     private readonly ChartPanel _curveChart = new();
-
-    // 每日统计
-    private readonly ChipLabel[] _rangeBtns = new ChipLabel[3];
     private readonly ChartPanel _barChart = new();
 
-    // 底栏
-    private readonly ChipLabel _btnSettings = new();
-    private readonly ChipLabel _refresh = new();
-    private readonly Label _footTime = new();
+    // 布局矩形（逻辑像素；绘制前 g.ScaleTransform(_scale)，命中检测把鼠标坐标除以 _scale）
+    private RectangleF _summaryRect, _chartCardRect;
+    private RectangleF _closeRect, _refreshRect, _settingsRect;
+    private RectangleF _tabCurveRect, _tabStatsRect;
+    private RectangleF _prevRect, _nextRect, _todayRect, _dayRect;
+    private RectangleF _range7Rect, _range14Rect, _range30Rect;
 
     public event Action? Hidden;
 
@@ -131,84 +72,40 @@ public sealed class PopupForm : Form
         AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = true;
         KeyPreview = true;
-        Text = "血条余额";
+        Text = "Genius Battery";
+        ClientSize = new Size(WinW, WinH);
 
-        // ---- 顶栏 ----
-        _keyBtn.Align = StringAlignment.Far;
-        _keyBtn.Ellipsis = true;
-        _keyBtn.FontSize = 12f;
-        _keyBtn.Click += (_, __) => ShowKeyMenu();
-
-        // ---- 提示条 ----
-        _banner.Visible = false;
-
-        // ---- tab ----
-        _tabCurve.Text = "当日曲线";
-        _tabStats.Text = "每日统计";
-        _tabCurve.Click += (_, __) => { _tab = "curve"; Render(); };
-        _tabStats.Click += (_, __) => { _tab = "stats"; Render(); };
-
-        // ---- 当日曲线导航 ----
-        _btnPrev.Text = "‹";
-        _btnNext.Text = "›";
-        _btnPrev.Click += (_, __) => { if (_dayOffset < MaxOff) { _dayOffset++; Render(); } };
-        _btnNext.Click += (_, __) => { if (_dayOffset > 0) { _dayOffset--; Render(); } };
-        _dayCur.TextAlign = ContentAlignment.MiddleCenter;
-        _dayCur.Font = DrawUtil.Font(12.5f, FontStyle.Bold);
-        _btnToday.Text = "回到今天";
-        _btnToday.Click += (_, __) => { _dayOffset = 0; Render(); };
         _curveChart.BarClicked += _ => { };
-
-        // ---- 每日统计 ----
-        var vals = new[] { 7, 14, 30 };
-        for (var i = 0; i < 3; i++)
-        {
-            var val = vals[i];
-            var b = new ChipLabel { Text = "近 " + val + " 天", FontSize = 11.5f };
-            b.Click += (_, __) => { _range = val; Render(); };
-            _rangeBtns[i] = b;
-        }
         _barChart.BarClicked += off =>
         {
             _dayOffset = Math.Clamp(off, 0, MaxOff);
             _tab = "curve";
             Render();
         };
+        Controls.Add(_curveChart);
+        Controls.Add(_barChart);
 
-        // ---- 底栏 ----
-        _btnSettings.Text = "⚙ 设置";
-        _btnSettings.Align = StringAlignment.Near;
-        _btnSettings.FontSize = 12f;
-        _btnSettings.Click += (_, __) => { Hide(); _ctx.ShowSettings(); };
-        _refresh.FontSize = 12f;
-        _refresh.Click += async (_, __) => await DoRefreshAsync();
-        _footTime.TextAlign = ContentAlignment.MiddleRight;
-        _footTime.AutoSize = false;
-        _footTime.AutoEllipsis = true;
-        _footTime.Font = DrawUtil.Font(11.5f);
-
-        Controls.AddRange(new Control[]
+        _spinTimer.Tick += (_, __) =>
         {
-            _keyBtn, _banner, _tabCurve, _tabStats,
-            _btnPrev, _dayCur, _btnNext, _btnToday, _curveChart,
-            _barChart, _btnSettings, _refresh, _footTime,
-        });
-        foreach (var b in _rangeBtns) Controls.Add(b);
-
+            _spinAngle = (_spinAngle + 24) % 360;
+            Invalidate();
+        };
         _doneTimer.Tick += (_, __) =>
         {
             _doneTimer.Stop();
             _refreshState = RefreshState.Idle;
-            StyleRefresh();
+            Invalidate();
         };
+        LayoutAll();
     }
 
     public void Bind(AppState state)
     {
         _state = state;
         _pal = Palette.Current();
-        ApplyPalette();
-        RebuildEntries();
+        BackColor = _pal.Panel;
+        ForeColor = _pal.Text;
+        RebuildSelection();
         Render();
     }
 
@@ -223,111 +120,45 @@ public sealed class PopupForm : Form
         _noActivate = false;
     }
 
+    /// <summary>供原型截图使用：切换 tab / 偏移日期</summary>
+    public void SetTab(string tab)
+    {
+        _tab = tab == "stats" ? "stats" : "curve";
+        Render();
+    }
+
+    public void SetDayOffset(int off)
+    {
+        _dayOffset = Math.Clamp(off, 0, MaxOff);
+        Render();
+    }
+
     // ================= 数据 =================
 
-    private void RebuildEntries()
+    private void RebuildSelection()
     {
         if (_state == null) return;
-        _entries.Clear();
-        foreach (var g in _state.Groups)
-            foreach (var k in g.Keys)
-                _entries.Add((k.Id, g.Name, k.Name));
-
-        var ids = _entries.Select(e => e.Id).ToHashSet();
-        if (string.IsNullOrEmpty(_selectedKeyId) || !ids.Contains(_selectedKeyId))
-        {
-            var prefer = _state.Settings.IconKeyId;
-            _selectedKeyId = !string.IsNullOrEmpty(prefer) && ids.Contains(prefer)
-                ? prefer
-                : _entries.Count > 0 ? _entries[0].Id : null;
-        }
-        UpdateKeyBtnText();
-    }
-
-    private void UpdateKeyBtnText()
-    {
-        var text = "未配置密钥";
-        var cur = _entries.FindIndex(e => e.Id == _selectedKeyId);
-        if (cur >= 0) text = _entries[cur].GroupName + " / " + _entries[cur].KeyName;
-        _keyBtn.Text = text + " ▾";
-    }
-
-    private void BuildListItems()
-    {
-        _listItems.Clear();
-        if (_state == null) return;
-        var all = new List<(string Id, string GroupName, string KeyName, LatestRecord? Rec)>();
-        foreach (var g in _state.Groups)
-            foreach (var k in g.Keys)
-            {
-                _state.Latest.TryGetValue(k.Id, out var rec);
-                all.Add((k.Id, g.Name, k.Name, rec));
-            }
-        var sorted = all
-            .OrderBy(x => x.Id == _selectedKeyId ? 0 : 1)
-            .ThenBy(x => SortPct(x.Rec))
-            .ToList();
-        _listItems.AddRange(sorted);
-    }
-
-    private static int SortPct(LatestRecord? rec)
-    {
-        if (rec == null || !rec.Ok) return 101;
-        if (rec.Exhausted) return 0;
-        return Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
-    }
-
-    private void ShowKeyMenu()
-    {
-        if (_state == null || _entries.Count == 0) return;
-        // 复用同一个菜单实例：不在 Closed 回调里 Dispose（WinForms 在菜单项点击后续处理中会再访问句柄，
-        // 同步 Dispose 会抛 ObjectDisposedException 并导致切换密钥失败 / 进程崩溃）
-        if (_keyMenu == null)
-        {
-            _keyMenu = new ContextMenuStrip
-            {
-                ShowImageMargin = false,
-                ShowCheckMargin = false,
-                Font = DrawUtil.Font(12f),
-            };
-            _keyMenu.Closed += (_, __) => _keyMenuOpen = false;
-        }
-        var menu = _keyMenu;
-        menu.Renderer = new MenuPaletteRenderer(_pal);
-        menu.BackColor = _pal.Panel2;
-        menu.ForeColor = _pal.Text;
-        menu.Items.Clear();
-        foreach (var e in _entries)
-        {
-            var id = e.Id;
-            var item = new ToolStripMenuItem((id == _selectedKeyId ? "✓ " : "   ") + e.GroupName + " / " + e.KeyName)
-            {
-                ForeColor = _pal.Text,
-                BackColor = _pal.Panel2,
-            };
-            item.Click += (_, __) =>
-            {
-                if (_selectedKeyId == id) return;
-                SelectKey(id);
-            };
-            menu.Items.Add(item);
-        }
-        _keyMenuOpen = true;
-        menu.Show(_keyBtn, new Point(_keyBtn.Width - 4, _keyBtn.Height));
-    }
-
-    private void SelectKey(string id)
-    {
-        if (id == _selectedKeyId) return;
-        _selectedKeyId = id;
-        _hoverRow = -1;
-        _ctx.SetIconKey(id);
+        var ids = _state.Groups.SelectMany(g => g.Keys).Select(k => k.Id).ToHashSet();
+        if (!string.IsNullOrEmpty(_selectedKeyId) && ids.Contains(_selectedKeyId)) return;
+        var prefer = _state.Settings.IconKeyId;
+        _selectedKeyId = !string.IsNullOrEmpty(prefer) && ids.Contains(prefer)
+            ? prefer
+            : ids.Count > 0 ? _state.Groups.SelectMany(g => g.Keys).First().Id : null;
     }
 
     private LatestRecord? CurrentRecord()
     {
         if (_state == null || string.IsNullOrEmpty(_selectedKeyId)) return null;
         return _state.Latest.TryGetValue(_selectedKeyId, out var rec) ? rec : null;
+    }
+
+    private string CurrentKeyLabel()
+    {
+        if (_state == null || string.IsNullOrEmpty(_selectedKeyId)) return "未配置密钥";
+        foreach (var g in _state.Groups)
+            foreach (var k in g.Keys)
+                if (k.Id == _selectedKeyId) return g.Name + " / " + k.Name;
+        return "未配置密钥";
     }
 
     private static DateTime DateOfOffset(int off) => DateTime.Today.AddDays(-off);
@@ -389,28 +220,63 @@ public sealed class PopupForm : Form
 
     private Color TierColor(int pct) => pct >= 50 ? _pal.Green : pct >= 20 ? _pal.Orange : _pal.Red;
 
-    // ================= 事件 =================
+    private static string FmtTotal(double n)
+    {
+        if (double.IsNaN(n) || double.IsInfinity(n)) return "0";
+        return n == Math.Floor(n) ? n.ToString("0") : Algorithms.FmtMoney(n);
+    }
+
+    private static string FmtYuan(double v) => v == 0 ? "¥0" : "¥" + Algorithms.FmtMoney(v);
+
+    // ================= 刷新 =================
 
     private async Task DoRefreshAsync()
     {
         if (_refreshState != RefreshState.Idle || _state == null) return;
         _refreshState = RefreshState.Busy;
-        StyleRefresh();
+        _spinTimer.Start();
+        Invalidate();
         var sw = Stopwatch.StartNew();
         try { await _ctx.SampleNowAsync(); } catch { /* 保持可用 */ }
         var remain = 800 - (int)sw.ElapsedMilliseconds;
         if (remain > 0) await Task.Delay(remain);
+        if (IsDisposed) return;
+        _spinTimer.Stop();
         _refreshState = RefreshState.Done;
-        StyleRefresh();
+        Invalidate();
         _doneTimer.Stop();
         _doneTimer.Start();
+    }
+
+    // ================= 窗口事件 =================
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ApplyDpi();
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        ApplyDpi();
+    }
+
+    /// <summary>按当前显示器 DPI 缩放：逻辑尺寸 × scale 作为物理客户区，绘制与命中检测统一使用逻辑坐标</summary>
+    private void ApplyDpi()
+    {
+        var s = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        if (s <= 0) s = 1f;
+        _scale = s;
+        ClientSize = new Size((int)Math.Round(WinW * s), (int)Math.Round(WinH * s));
+        UpdateRoundRegion();
+        LayoutAll();
+        Invalidate();
     }
 
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
-        // 密钥下拉菜单展开时面板失焦不隐藏
-        if (_keyMenuOpen) return;
         if (Visible) Hide();
     }
 
@@ -426,43 +292,6 @@ public sealed class PopupForm : Form
         if (e.KeyCode == Keys.Escape) Hide();
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
-    {
-        base.OnMouseMove(e);
-        var idx = -1;
-        for (var i = 0; i < _rows.Count; i++)
-        {
-            if (_rows[i].Rect.Contains(e.Location)) { idx = i; break; }
-        }
-        if (idx != _hoverRow)
-        {
-            _hoverRow = idx;
-            Invalidate();
-        }
-    }
-
-    protected override void OnMouseLeave(EventArgs e)
-    {
-        base.OnMouseLeave(e);
-        if (_hoverRow != -1)
-        {
-            _hoverRow = -1;
-            Invalidate();
-        }
-    }
-
-    protected override void OnMouseClick(MouseEventArgs e)
-    {
-        base.OnMouseClick(e);
-        if (e.Button != MouseButtons.Left) return;
-        foreach (var row in _rows)
-        {
-            if (!row.Rect.Contains(e.Location)) continue;
-            SelectKey(row.KeyId);
-            return;
-        }
-    }
-
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
@@ -473,8 +302,10 @@ public sealed class PopupForm : Form
     {
         if (disposing)
         {
-            _keyMenu?.Dispose();
-            _keyMenu = null;
+            _spinTimer.Stop();
+            _spinTimer.Dispose();
+            _doneTimer.Stop();
+            _doneTimer.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -482,145 +313,95 @@ public sealed class PopupForm : Form
     private void UpdateRoundRegion()
     {
         if (Width <= 0 || Height <= 0) return;
-        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 12f);
+        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 12f * _scale);
         var old = Region;
         Region = new Region(path);
         old?.Dispose();
     }
 
-    // ================= 主题 / 样式 =================
-
-    private void ApplyPalette()
+    private Hit HitTest(Point p)
     {
-        BackColor = _pal.Panel;
-        ForeColor = _pal.Text;
-
-        _keyBtn.Pal = _pal;
-        _keyBtn.Back = Color.Transparent;
-        _keyBtn.HoverBack = _pal.Panel2;
-        _keyBtn.Border = Color.Transparent;
-        _keyBtn.Fore = _pal.Muted;
-        _keyBtn.BackColor = Color.Transparent;
-        _keyBtn.Invalidate();
-
-        _banner.Pal = _pal;
-        _dayCur.BackColor = _pal.Panel;
-        _dayCur.ForeColor = _pal.Text;
-        _footTime.BackColor = _pal.Panel;
-        _footTime.ForeColor = _pal.Muted;
-
-        _btnSettings.Pal = _pal;
-        _btnSettings.Back = Color.Transparent;
-        _btnSettings.HoverBack = _pal.Panel2;
-        _btnSettings.Fore = _pal.Muted;
-        _btnSettings.BackColor = Color.Transparent;
-        _btnSettings.Invalidate();
-
-        _tabCurve.BackColor = Color.Transparent;
-        _tabStats.BackColor = Color.Transparent;
-        _btnPrev.BackColor = Color.Transparent;
-        _btnNext.BackColor = Color.Transparent;
-        _btnToday.BackColor = Color.Transparent;
-        _refresh.BackColor = Color.Transparent;
-        foreach (var b in _rangeBtns) b.BackColor = Color.Transparent;
-
-        StyleRefresh();
-        StyleTabs();
-        StyleRangeButtons();
-        Invalidate(true);
-    }
-
-    private void StyleRefresh()
-    {
-        _refresh.Pal = _pal;
-        _refresh.Back = Color.Transparent;
-        _refresh.HoverBack = _pal.Panel2;
-        _refresh.Border = Color.Transparent;
-        _refresh.Radius = 6f;
-        _refresh.Bold = false;
-        if (_refreshState == RefreshState.Busy)
+        var x = p.X / _scale;
+        var y = p.Y / _scale;
+        var isCurve = _tab == "curve";
+        if (_closeRect.Contains(x, y)) return Hit.Close;
+        if (_refreshRect.Contains(x, y)) return Hit.Refresh;
+        if (_settingsRect.Contains(x, y)) return Hit.Settings;
+        if (_tabCurveRect.Contains(x, y)) return Hit.TabCurve;
+        if (_tabStatsRect.Contains(x, y)) return Hit.TabStats;
+        if (isCurve)
         {
-            _refresh.Enabled = false;
-            _refresh.Text = "↻ 刷新中…";
-            _refresh.Fore = _pal.Muted;
-        }
-        else if (_refreshState == RefreshState.Done)
-        {
-            _refresh.Enabled = false;
-            _refresh.Text = "✓ 已刷新";
-            _refresh.Fore = _pal.Green;
+            if (_prevRect.Contains(x, y)) return Hit.Prev;
+            if (_nextRect.Contains(x, y)) return Hit.Next;
+            if (_todayRect.Contains(x, y)) return Hit.Today;
         }
         else
         {
-            _refresh.Enabled = true;
-            _refresh.Text = "↻ 刷新";
-            _refresh.Fore = _pal.Muted;
+            if (_range7Rect.Contains(x, y)) return Hit.Range7;
+            if (_range14Rect.Contains(x, y)) return Hit.Range14;
+            if (_range30Rect.Contains(x, y)) return Hit.Range30;
         }
-        _refresh.Invalidate();
+        return Hit.None;
     }
 
-    private void StyleTabs()
+    protected override void OnMouseMove(MouseEventArgs e)
     {
-        foreach (var (chip, name) in new[] { (_tabCurve, "curve"), (_tabStats, "stats") })
-        {
-            var active = _tab == name;
-            chip.Pal = _pal;
-            chip.Back = Color.Transparent;
-            chip.HoverBack = _pal.Panel2;
-            chip.Border = Color.Transparent;
-            chip.Fore = active ? _pal.Text : _pal.Muted;
-            chip.Bold = active;
-            chip.Underline = active;
-            chip.UnderlineColor = _pal.Text;
-            chip.Radius = 6f;
-            chip.FontSize = 12.5f;
-            chip.Invalidate();
-        }
+        base.OnMouseMove(e);
+        var hit = HitTest(e.Location);
+        if (hit == _hover) return;
+        _hover = hit;
+        Invalidate();
     }
 
-    private void StyleRangeButtons()
+    protected override void OnMouseLeave(EventArgs e)
     {
-        var vals = new[] { 7, 14, 30 };
-        for (var i = 0; i < 3; i++)
-        {
-            var active = vals[i] == _range;
-            var b = _rangeBtns[i];
-            b.Pal = _pal;
-            b.Back = Color.Transparent;
-            b.HoverBack = _pal.Panel2;
-            b.Border = Color.Transparent;
-            b.Fore = active ? _pal.Text : _pal.Muted;
-            b.Bold = active;
-            b.Underline = false;
-            b.Radius = 6f;
-            b.FontSize = 11.5f;
-            b.Invalidate();
-        }
+        base.OnMouseLeave(e);
+        if (_hover == Hit.None) return;
+        _hover = Hit.None;
+        Invalidate();
     }
 
-    private void StyleNavButtons()
+    protected override void OnMouseClick(MouseEventArgs e)
     {
-        foreach (var chip in new[] { _btnPrev, _btnNext })
+        base.OnMouseClick(e);
+        if (e.Button != MouseButtons.Left) return;
+        switch (HitTest(e.Location))
         {
-            chip.Pal = _pal;
-            chip.Back = Color.Transparent;
-            chip.HoverBack = _pal.Panel2;
-            chip.Border = Color.Transparent;
-            chip.Fore = chip.Enabled ? _pal.Muted : Color.FromArgb(56, _pal.Muted);
-            chip.FontSize = 15f;
-            chip.Radius = 6f;
-            chip.Underline = false;
-            chip.Invalidate();
+            case Hit.Close:
+                Hide();
+                break;
+            case Hit.Refresh:
+                _ = DoRefreshAsync();
+                break;
+            case Hit.Settings:
+                Hide();
+                _ctx.ShowSettings();
+                break;
+            case Hit.TabCurve:
+                if (_tab != "curve") { _tab = "curve"; Render(); }
+                break;
+            case Hit.TabStats:
+                if (_tab != "stats") { _tab = "stats"; Render(); }
+                break;
+            case Hit.Prev:
+                if (_dayOffset < MaxOff) { _dayOffset++; Render(); }
+                break;
+            case Hit.Next:
+                if (_dayOffset > 0) { _dayOffset--; Render(); }
+                break;
+            case Hit.Today:
+                if (_dayOffset != 0) { _dayOffset = 0; Render(); }
+                break;
+            case Hit.Range7:
+                if (_range != 7) { _range = 7; Render(); }
+                break;
+            case Hit.Range14:
+                if (_range != 14) { _range = 14; Render(); }
+                break;
+            case Hit.Range30:
+                if (_range != 30) { _range = 30; Render(); }
+                break;
         }
-        _btnToday.Pal = _pal;
-        _btnToday.Back = Color.Transparent;
-        _btnToday.HoverBack = _pal.Panel2;
-        _btnToday.Border = Color.Transparent;
-        _btnToday.Fore = _pal.Muted;
-        _btnToday.FontSize = 11f;
-        _btnToday.Radius = 6f;
-        _btnToday.Underline = false;
-        _btnToday.Invalidate();
     }
 
     // ================= 渲染 =================
@@ -629,155 +410,89 @@ public sealed class PopupForm : Form
     {
         if (_state == null) return;
         var rec = CurrentRecord();
-
-        _keyBtn.Enabled = _entries.Count > 0;
-
-        // 提示条
-        var failed = rec != null && !rec.Ok;
-        var exhausted = rec != null && rec.Ok && rec.Exhausted;
-        if (failed)
-        {
-            _banner.Message = "该密钥采样失败：" + (string.IsNullOrEmpty(rec!.Err) ? "未知错误" : rec.Err);
-            _banner.Bg = _pal.ErrBg;
-            _banner.Border = _pal.ErrBorder;
-            _banner.Fore = _pal.ErrText;
-            _banner.Visible = true;
-        }
-        else if (exhausted)
-        {
-            _banner.Message = "该令牌额度已用尽，充值或额度重置后会自动恢复";
-            _banner.Bg = _pal.WarnBg;
-            _banner.Border = _pal.WarnBorder;
-            _banner.Fore = _pal.WarnText;
-            _banner.Visible = true;
-        }
-        else
-        {
-            _banner.Visible = false;
-        }
-        _banner.Invalidate();
-
-        // tab 高亮与控件显隐
-        StyleTabs();
-        var isCurve = _tab == "curve";
-        _curveChart.Visible = isCurve;
-        _barChart.Visible = !isCurve;
-        _btnPrev.Visible = isCurve;
-        _btnNext.Visible = isCurve;
-        _dayCur.Visible = isCurve;
-        foreach (var b in _rangeBtns) b.Visible = !isCurve;
-
-        // 底栏文案
-        var interval = _state.Settings.IntervalMin <= 0 ? 10 : _state.Settings.IntervalMin;
-        var atText = rec != null && rec.At > 0 ? "更新于 " + Algorithms.HmFromTs(rec.At) : "尚未采样";
-        _footTime.Text = atText + " · 每 " + interval + " 分钟";
-
-        // 密钥列表
-        BuildListItems();
-        _restCount = Math.Max(0, _listItems.Count - ListMax);
-        _restText = "";
-        if (_restCount > 0)
-        {
-            double sum = 0;
-            for (var i = ListMax; i < _listItems.Count; i++)
-            {
-                var r = _listItems[i].Rec;
-                if (r == null || !r.Ok) continue;
-                sum += r.Exhausted ? 0 : r.Remain ?? Math.Max(0, (r.Total ?? 0) - (r.Used ?? 0));
-            }
-            _restText = "合计剩余 " + FmtYuan(sum);
-        }
-
-        if (isCurve) RenderCurve(rec);
-        else RenderStats(rec);
-
+        RenderChart(rec);
         LayoutAll();
+        _curveChart.Visible = _tab == "curve";
+        _barChart.Visible = _tab == "stats";
         Invalidate();
     }
 
-    private static string FmtTotal(double n)
+    private void RenderChart(LatestRecord? rec)
     {
-        if (double.IsNaN(n) || double.IsInfinity(n)) return "0";
-        return n == Math.Floor(n) ? n.ToString("0") : Algorithms.FmtMoney(n);
-    }
-
-    private static string FmtYuan(double v) => v == 0 ? "¥0" : "¥" + Algorithms.FmtMoney(v);
-
-    private void RenderCurve(LatestRecord? rec)
-    {
-        _dayCur.Text = ShortDay(_dayOffset) + "  " + DayLabel(_dayOffset);
-        _btnPrev.Enabled = _dayOffset < MaxOff;
-        _btnNext.Enabled = _dayOffset > 0;
-        _btnToday.Visible = _dayOffset > 0;
-        StyleNavButtons();
+        var isCurve = _tab == "curve";
+        if (isCurve)
+        {
+            if (string.IsNullOrEmpty(_selectedKeyId))
+            {
+                _curveChart.ShowEmpty("尚未配置密钥", _pal, _pal.Bg);
+                return;
+            }
+            if (rec != null && !rec.Ok)
+            {
+                _curveChart.ShowEmpty("采样失败，暂无曲线", _pal, _pal.Bg);
+                return;
+            }
+            var series = SeriesFor(_dayOffset);
+            if (series.Count == 0)
+            {
+                _curveChart.ShowEmpty("当日暂无采样", _pal, _pal.Bg);
+                return;
+            }
+            var maxV = series.Max(p => p.Today);
+            var step = Algorithms.NiceStep(maxV);
+            var ymax = Math.Ceiling(maxV / step) * step;
+            if (ymax <= 0) ymax = step;
+            var expected = _dayOffset == 0 ? Algorithms.VisibleExpectedDaily(rec, ymax, DateTime.Now) : null;
+            var pct = rec != null && rec.Ok ? (int)Math.Round(rec.Pct ?? 50) : 50;
+            _curveChart.SetCurve(series, TierColor(pct), expected, _pal, _pal.Bg);
+            return;
+        }
 
         if (string.IsNullOrEmpty(_selectedKeyId))
         {
-            _curveChart.ShowEmpty("尚未配置密钥", _pal);
+            _barChart.ShowEmpty("尚未配置密钥", _pal, _pal.Bg);
             return;
         }
         if (rec != null && !rec.Ok)
         {
-            _curveChart.ShowEmpty("采样失败，暂无曲线", _pal);
+            _barChart.ShowEmpty("采样失败，暂无历史数据", _pal, _pal.Bg);
             return;
         }
-        var series = SeriesFor(_dayOffset);
-        if (series.Count == 0)
+        if (rec == null)
         {
-            _curveChart.ShowEmpty("当日暂无采样", _pal);
+            _barChart.ShowEmpty("暂无历史数据", _pal, _pal.Bg);
             return;
         }
-
-        var maxV = series.Max(p => p.Today);
-        var step = Algorithms.NiceStep(maxV);
-        var ymax = Math.Ceiling(maxV / step) * step;
-        if (ymax <= 0) ymax = step;
-        var expected = _dayOffset == 0 ? Algorithms.VisibleExpectedDaily(rec, ymax, DateTime.Now) : null;
-        var pct = rec != null && rec.Ok ? rec.Pct ?? 50 : 50;
-        var color = TierColor((int)Math.Round(pct));
-        _curveChart.SetCurve(series, color, expected, _pal, _pal.Panel);
-    }
-
-    private void RenderStats(LatestRecord? rec)
-    {
-        StyleRangeButtons();
-
-        void Empty(string msg)
-        {
-            foreach (var b in _rangeBtns) b.Visible = false;
-            _barChart.ShowEmpty(msg, _pal);
-        }
-
-        if (string.IsNullOrEmpty(_selectedKeyId)) { Empty("尚未配置密钥"); return; }
-        if (rec != null && !rec.Ok) { Empty("采样失败，暂无历史数据"); return; }
-        if (rec == null) { Empty("暂无历史数据"); return; }
-
-        foreach (var b in _rangeBtns) b.Visible = true;
-
         var items = BuildBars(_range, out var hasRecord);
-        if (!hasRecord) { Empty("暂无历史数据"); return; }
-        _barChart.SetBars(items, _pal, _pal.Panel);
+        if (!hasRecord)
+        {
+            _barChart.ShowEmpty("暂无历史数据", _pal, _pal.Bg);
+            return;
+        }
+        _barChart.SetBars(items, _pal, _pal.Bg);
     }
 
-    // ================= 自绘 =================
+    // ================= 自绘（逻辑坐标） =================
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
-        DrawUtil.InitGraphics(g);
-        g.Clear(_pal.Panel);
-
-        DrawHead(g);
-        DrawHero(g);
-        DrawSparkline(g);
-        DrawMetrics(g);
-        using (var sep = new Pen(_pal.Line, 1f))
+        try
         {
-            g.DrawLine(sep, PadX, _ySep1, WinW - PadX, _ySep1);
-            g.DrawLine(sep, PadX, _ySep2, WinW - PadX, _ySep2);
-            if (_ySep3 > 0) g.DrawLine(sep, PadX, _ySep3, WinW - PadX, _ySep3);
+            var g = e.Graphics;
+            DrawUtil.InitGraphics(g);
+            g.ScaleTransform(_scale, _scale);
+            // 方案 A：整窗铺边框色 → 内缩 1px 圆角面板（圆角处描边连续）
+            DrawUtil.DrawWindowFrame(g, WinW, WinH, 12f, _pal.WinBorder, _pal.Panel, _pal.WinGlow);
+
+            DrawHead(g);
+            DrawSummaryCard(g);
+            DrawChartCardChrome(g);
+            DrawFooter(g);
         }
-        DrawKeyList(g);
+        catch (Exception ex)
+        {
+            CrashLog.Write("Popup", ex);
+        }
     }
 
     private void DrawHead(Graphics g)
@@ -785,347 +500,355 @@ public sealed class PopupForm : Form
         var rec = CurrentRecord();
         var hasRec = rec != null && rec.Ok;
         var pct = hasRec ? (rec!.Exhausted ? 0 : Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : 0;
-        var color = hasRec ? (rec!.Exhausted ? _pal.Red : TierColor(pct)) : _pal.LineStrong;
+        var ringColor = hasRec ? (rec!.Exhausted ? _pal.Red : TierColor(pct)) : _pal.LineStrong;
 
-        const float cx = PadX + 7, cy = 22, r = 6.5f;
-        using (var track = new Pen(_pal.LineStrong, 2.4f))
+        // 小圆环 22px（原型 .mini-ring）
+        const float cx = 27f, r = 7f;
+        var cy = HeadH / 2f;
+        using (var track = new Pen(_pal.LineStrong, 2.6f))
             g.DrawEllipse(track, cx - r, cy - r, r * 2, r * 2);
         if (pct > 0)
         {
-            using var arcPen = new Pen(color, 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawArc(arcPen, cx - r, cy - r, r * 2, r * 2, -90f, pct / 100f * 360f);
+            using var arc = new Pen(ringColor, 2.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawArc(arc, cx - r, cy - r, r * 2, r * 2, -90f, pct / 100f * 360f);
         }
 
-        using var f = DrawUtil.Font(15f, FontStyle.Bold);
-        using var b = new SolidBrush(_pal.Text);
-        using var sf = DrawUtil.Typo();
-        sf.LineAlignment = StringAlignment.Center;
-        g.DrawString("血条余额", f, b, new RectangleF(PadX + 22, 8, 150, 28), sf);
+        using (var f = DrawUtil.Font(16f, FontStyle.Bold))
+        using (var b = new SolidBrush(_pal.Text))
+        using (var sf = DrawUtil.Typo())
+        {
+            sf.LineAlignment = StringAlignment.Center;
+            g.DrawString("Genius Battery", f, b, new RectangleF(46f, 0, 260f, HeadH), sf);
+        }
+
+        // 关闭按钮（28×28 线性 ✕）
+        var closeHover = _hover == Hit.Close;
+        if (closeHover)
+            DrawUtil.FillRound(g, _closeRect, 7f, Color.FromArgb(64, _pal.Red));
+        UiIcons.DrawClose(g, _closeRect.X + _closeRect.Width / 2f, _closeRect.Y + _closeRect.Height / 2f, 16f,
+            closeHover ? Color.White : _pal.Muted);
+
+        using var sep = new Pen(_pal.Line, 1f);
+        g.DrawLine(sep, 0, HeadH - 0.5f, WinW, HeadH - 0.5f);
     }
 
-    private void DrawHero(Graphics g)
+    private void DrawSummaryCard(Graphics g)
     {
+        var r = _summaryRect;
+        DrawUtil.FillRound(g, r, 10f, _pal.Bg);
+        DrawUtil.DrawRound(g, new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f), 10f, _pal.Line, 1f);
+
         var rec = CurrentRecord();
         var hasKey = !string.IsNullOrEmpty(_selectedKeyId);
 
-        var big = "—";
-        var unit = "";
-        var sub = "尚未配置密钥";
+        // ---- 圆环图 88px ----
+        var ringCx = r.X + 16 + 44f;
+        var ringCy = r.Y + r.Height / 2f;
+        const float ringR = 36f, ringLw = 6.4f;
+
+        int? pct = null;
+        var bigText = "—";
         var bigColor = _pal.Muted;
+        var remainText = "—";
+        var remainUnit = "";
+        var remainColor = _pal.Text;
+        var usedText = "—";
+        var todayText = "—";
+        var limitText = "—";
+        var limitSub = "";
 
         if (hasKey && rec != null && rec.Ok && rec.Exhausted)
         {
-            big = "0";
-            unit = "% 剩余";
+            pct = 0;
+            bigText = "0%";
             bigColor = _pal.Red;
-            sub = "¥0" + (rec.Total is double t && t > 0 ? " / " + FmtTotal(t) + " 元" : "");
+            var total = rec.Total is double t && t > 0 ? FmtTotal(t) : "0";
+            remainText = "¥0";
+            remainUnit = " / " + total + " 元";
+            remainColor = _pal.Red;
         }
         else if (hasKey && rec != null && rec.Ok)
         {
-            var pct = Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
-            big = pct.ToString();
-            unit = "% 剩余";
-            bigColor = _pal.Text;
+            var v = Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
+            pct = v;
+            bigText = v + "%";
+            bigColor = TierColor(v);
             var remain = rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0));
-            sub = "剩余 " + FmtYuan(remain) + " / " + FmtTotal(rec.Total ?? 0) + " 元";
+            remainText = FmtYuan(remain);
+            remainUnit = " / " + FmtTotal(rec.Total ?? 0) + " 元";
         }
         else if (hasKey && rec != null)
         {
-            sub = "采样失败";
-        }
-        else if (hasKey)
-        {
-            sub = "暂无采样数据";
+            bigText = "!";
+            bigColor = _pal.Red;
         }
 
-        using var fBig = DrawUtil.NumFont(44f, FontStyle.Bold);
-        using var bBig = new SolidBrush(bigColor);
+        if (hasKey && rec != null && rec.Ok)
+        {
+            usedText = rec.Used is double u ? FmtYuan(u) : "—";
+            todayText = rec.Today is double td ? "+" + FmtYuan(td) : "—";
+            var exp = Algorithms.ExpectedDaily(rec, DateTime.Now);
+            if (exp is { } ex)
+            {
+                limitText = "¥" + Algorithms.FmtMoney(ex.Daily);
+                limitSub = "剩 " + ex.WorkdaysLeft + " 天";
+            }
+        }
+
+        // 轨道
+        using (var track = new Pen(_pal.LineStrong, ringLw))
+            g.DrawEllipse(track, ringCx - ringR, ringCy - ringR, ringR * 2, ringR * 2);
+        if (pct is > 0)
+        {
+            using var arc = new Pen(bigColor, ringLw) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawArc(arc, ringCx - ringR, ringCy - ringR, ringR * 2, ringR * 2, -90f, pct.Value / 100f * 360f);
+        }
+
+        using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        {
+            using var fPct = DrawUtil.NumFont(21f, FontStyle.Bold);
+            using var bPct = new SolidBrush(bigColor);
+            g.DrawString(bigText, fPct, bPct, new RectangleF(ringCx - 38, ringCy - 22, 76, 26), sf);
+            using var fLab = DrawUtil.Font(11f);
+            using var bLab = new SolidBrush(_pal.Muted);
+            g.DrawString("剩余", fLab, bLab, new RectangleF(ringCx - 38, ringCy + 3, 76, 15), sf);
+        }
+
+        // ---- 右侧文字 ----
+        var mainX = r.X + 16 + 88 + 14;
+        var mainW = r.Right - 14 - 26 - mainX;
         using var typo = DrawUtil.Typo();
-        var bigW = g.MeasureString(big, fBig, 1000, typo).Width;
-        g.DrawString(big, fBig, bBig, PadX - 2, _yHero, typo);
 
-        if (unit.Length > 0)
+        using (var fKey = DrawUtil.Font(12.5f))
+        using (var bKey = new SolidBrush(_pal.Muted))
         {
-            using var fUnit = DrawUtil.Font(12.5f);
-            using var bUnit = new SolidBrush(_pal.Muted);
-            g.DrawString(unit, fUnit, bUnit, PadX - 2 + bigW + 4, _yHero + 41, typo);
+            var sfKey = DrawUtil.Typo();
+            sfKey.Trimming = StringTrimming.EllipsisCharacter;
+            g.DrawString(CurrentKeyLabel(), fKey, bKey, new RectangleF(mainX, r.Y + 8, mainW, 18), sfKey);
         }
 
-        using var fSub = DrawUtil.Font(12.5f);
-        using var bSub = new SolidBrush(_pal.Muted);
-        g.DrawString(sub, fSub, bSub, PadX - 2, _yHero + 62, typo);
+        using (var fRemain = DrawUtil.NumFont(23f, FontStyle.Bold))
+        using (var bRemain = new SolidBrush(remainColor))
+        using (var fUnit = DrawUtil.Font(13f))
+        using (var bUnit = new SolidBrush(_pal.Muted))
+        {
+            var y = r.Y + 25;
+            var w1 = g.MeasureString(remainText, fRemain, 1000, typo).Width;
+            g.DrawString(remainText, fRemain, bRemain, mainX - 1, y, typo);
+            if (remainUnit.Length > 0)
+                g.DrawString(remainUnit, fUnit, bUnit, mainX - 1 + w1, y + 12, typo);
+        }
+
+        // ---- 2×2 指标 ----
+        var metricGap = 14f;
+        var metricW = (mainW - metricGap) / 2f;
+        // 两行指标间距按「标签行高 + 数值行高」留足，避免上一行数值压到下一行标签
+        var m1 = r.Y + 61;
+        var m2 = r.Y + 106;
+        using var fLbl = DrawUtil.Font(12f);
+        using var fVal = DrawUtil.NumFont(16.5f, FontStyle.Bold);
+        using var fSmall = DrawUtil.Font(10.5f);
+        using var bLbl = new SolidBrush(_pal.Muted);
+        using var bVal = new SolidBrush(_pal.Text);
+        DrawMetric(g, typo, fLbl, fVal, fSmall, bLbl, bVal, mainX, m1, metricW, "剩余",
+            hasKey && rec != null && rec.Ok ? FmtYuan(rec.Exhausted ? 0 : rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0))) : "—", "");
+        DrawMetric(g, typo, fLbl, fVal, fSmall, bLbl, bVal, mainX + metricW + metricGap, m1, metricW, "已用", usedText, "");
+        DrawMetric(g, typo, fLbl, fVal, fSmall, bLbl, bVal, mainX, m2, metricW, "今日消耗", todayText, "");
+        DrawMetric(g, typo, fLbl, fVal, fSmall, bLbl, bVal, mainX + metricW + metricGap, m2, metricW, "今日上限", limitText, limitSub);
+
+        // ---- 右上角刷新按钮（28×28，270° 圆弧 + 折角箭头） ----
+        var refreshHover = _hover == Hit.Refresh;
+        DrawUtil.FillRound(g, _refreshRect, 7f, refreshHover ? _pal.PanelActive : _pal.Panel2);
+        DrawUtil.DrawRound(g, new RectangleF(_refreshRect.X + 0.5f, _refreshRect.Y + 0.5f, _refreshRect.Width - 1f, _refreshRect.Height - 1f), 7f, _pal.Line, 1f);
+        DrawRefreshGlyph(g, _refreshRect);
     }
 
-    private void DrawMetrics(Graphics g)
+    private static void DrawMetric(Graphics g, StringFormat typo, Font fLbl, Font fVal, Font fSmall,
+        SolidBrush bLbl, SolidBrush bVal, float x, float y, float w, string label, string value, string sub)
     {
+        g.DrawString(label, fLbl, bLbl, x, y, typo);
+        g.DrawString(value, fVal, bVal, x, y + 16.5f, typo);
+        if (sub.Length == 0) return;
+        var vw = g.MeasureString(value, fVal, 1000, typo).Width;
+        g.DrawString(sub, fSmall, bLbl, x + vw + 3f, y + 23f, typo);
+    }
+
+    private void DrawRefreshGlyph(Graphics g, RectangleF rect)
+    {
+        var cx = rect.X + rect.Width / 2f;
+        var cy = rect.Y + rect.Height / 2f;
+        if (_refreshState == RefreshState.Busy)
+        {
+            UiIcons.DrawSpinner(g, cx, cy, 16f, _pal.Text, _spinAngle);
+            return;
+        }
+        if (_refreshState == RefreshState.Done)
+        {
+            UiIcons.DrawCheck(g, cx, cy, 16f, _pal.Green);
+            return;
+        }
+        UiIcons.DrawRefresh(g, cx, cy, 16f, _pal.Text);
+    }
+
+    private void DrawChartCardChrome(Graphics g)
+    {
+        // 卡片背景
+        DrawUtil.FillRound(g, _chartCardRect, 10f, _pal.Bg);
+        DrawUtil.DrawRound(g, new RectangleF(_chartCardRect.X + 0.5f, _chartCardRect.Y + 0.5f, _chartCardRect.Width - 1f, _chartCardRect.Height - 1f), 10f, _pal.Line, 1f);
+
+        // tabs
+        DrawTab(g, _tabCurveRect, "当日曲线", _tab == "curve", _hover == Hit.TabCurve);
+        DrawTab(g, _tabStatsRect, "每日统计", _tab == "stats", _hover == Hit.TabStats);
+
+        if (_tab == "curve")
+        {
+            DrawNavButton(g, _prevRect, "‹", _dayOffset < MaxOff, _hover == Hit.Prev);
+            DrawNavButton(g, _nextRect, "›", _dayOffset > 0, _hover == Hit.Next);
+            using var fDay = DrawUtil.Font(13.5f, FontStyle.Bold);
+            using var bDay = new SolidBrush(_pal.Text);
+            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString(ShortDay(_dayOffset) + " " + DayLabel(_dayOffset), fDay, bDay, _dayRect, sf);
+            if (_dayOffset > 0)
+                DrawTodayButton(g, _todayRect, _hover == Hit.Today);
+        }
+        else
+        {
+            DrawRange(g, _range7Rect, "近 7 天", _range == 7, _hover == Hit.Range7);
+            DrawRange(g, _range14Rect, "近 14 天", _range == 14, _hover == Hit.Range14);
+            DrawRange(g, _range30Rect, "近 30 天", _range == 30, _hover == Hit.Range30);
+        }
+    }
+
+    private void DrawTab(Graphics g, RectangleF rect, string text, bool active, bool hover)
+    {
+        if (hover && !active)
+            DrawUtil.FillRound(g, new RectangleF(rect.X, rect.Y + 2, rect.Width, rect.Height - 2), 6f, _pal.Panel2);
+        using var f = DrawUtil.Font(14f, active ? FontStyle.Bold : FontStyle.Regular);
+        using var b = new SolidBrush(active ? _pal.Text : _pal.Muted);
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(text, f, b, rect, sf);
+        if (!active) return;
+        var tw = Measure(text, f);
+        var x1 = rect.X + (rect.Width - tw) / 2f;
+        using var pen = new Pen(_pal.Text, 2f);
+        g.DrawLine(pen, x1, rect.Bottom - 5f, x1 + tw, rect.Bottom - 5f);
+    }
+
+    private void DrawNavButton(Graphics g, RectangleF rect, string text, bool enabled, bool hover)
+    {
+        if (hover && enabled)
+            DrawUtil.FillRound(g, rect, 6f, _pal.Panel2);
+        using var f = DrawUtil.Font(17f);
+        using var b = new SolidBrush(enabled ? _pal.Muted : Color.FromArgb(56, _pal.Muted));
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(text, f, b, rect, sf);
+    }
+
+    private void DrawTodayButton(Graphics g, RectangleF rect, bool hover)
+    {
+        DrawUtil.FillRound(g, rect, 5f, hover ? _pal.PanelActive : _pal.Panel2);
+        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 5f, _pal.Line, 1f);
+        using var f = DrawUtil.Font(11.5f);
+        using var b = new SolidBrush(_pal.Text);
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString("今天", f, b, rect, sf);
+    }
+
+    private void DrawRange(Graphics g, RectangleF rect, string text, bool active, bool hover)
+    {
+        if (hover && !active)
+            DrawUtil.FillRound(g, rect, 6f, _pal.Panel2);
+        using var f = DrawUtil.Font(13f, active ? FontStyle.Bold : FontStyle.Regular);
+        using var b = new SolidBrush(active ? _pal.Text : _pal.Muted);
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(text, f, b, rect, sf);
+    }
+
+    private void DrawFooter(Graphics g)
+    {
+        // 设置齿轮图标按钮（26×26，仅图标）
+        var hover = _hover == Hit.Settings;
+        DrawUtil.FillRound(g, _settingsRect, 6f, hover ? _pal.PanelActive : _pal.Panel2);
+        DrawUtil.DrawRound(g, new RectangleF(_settingsRect.X + 0.5f, _settingsRect.Y + 0.5f, _settingsRect.Width - 1f, _settingsRect.Height - 1f), 6f, _pal.Line, 1f);
+        UiIcons.DrawGear(g, _settingsRect.X + _settingsRect.Width / 2f, _settingsRect.Y + _settingsRect.Height / 2f, 15f, _pal.Text);
+
+        // 更新时间
         var rec = CurrentRecord();
-        var hasKey = !string.IsNullOrEmpty(_selectedKeyId);
-        var ok = hasKey && rec != null && rec.Ok;
-
-        var remain = "—";
-        var used = "—";
-        var today = "—";
-        if (ok)
-        {
-            var rv = rec!.Exhausted ? 0 : rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0));
-            remain = FmtYuan(rv);
-            used = rec.Used is double u ? FmtYuan(u) : "—";
-            today = rec.Today is double td ? "+" + FmtYuan(td) : "—";
-        }
-
-        var labels = new[] { "剩余", "已用", "今日消耗" };
-        var values = new[] { remain, used, today };
-        var colW = (WinW - PadX * 2) / 3f;
-        using var fLabel = DrawUtil.Font(11.5f);
-        using var fValue = DrawUtil.NumFont(16.5f, FontStyle.Bold);
-        using var bLabel = new SolidBrush(_pal.Muted);
-        using var bValue = new SolidBrush(_pal.Text);
-        using var left = DrawUtil.Typo();
-        for (var i = 0; i < 3; i++)
-        {
-            var x = PadX + colW * i;
-            g.DrawString(labels[i], fLabel, bLabel, new RectangleF(x, _yMetrics, colW, 16), left);
-            g.DrawString(values[i], fValue, bValue, new RectangleF(x, _yMetrics + 16, colW, 22), left);
-        }
-    }
-
-    private void DrawSparkline(Graphics g)
-    {
-        var rec = CurrentRecord();
-        if (rec == null || !rec.Ok) return;
-        var series = SeriesFor(0);
-        if (series.Count < 2) return;
-
-        var rect = new RectangleF(WinW - PadX - 126, _yHero + 10, 126, 42);
-        var maxV = series.Max(p => p.Today);
-        if (maxV <= 0) maxV = 1;
-        var pts = new PointF[series.Count];
-        for (var i = 0; i < series.Count; i++)
-        {
-            pts[i] = new PointF(
-                rect.Left + (float)(series[i].H / 24.0 * rect.Width),
-                rect.Bottom - (float)(series[i].Today / maxV * rect.Height));
-        }
-        var color = rec.Exhausted ? _pal.Red : TierColor((int)Math.Round(rec.Pct ?? 0));
-
-        using (var path = new GraphicsPath())
-        {
-            path.AddLines(pts);
-            path.AddLine(pts[^1], new PointF(pts[^1].X, rect.Bottom));
-            path.AddLine(new PointF(pts[^1].X, rect.Bottom), new PointF(pts[0].X, rect.Bottom));
-            path.CloseFigure();
-            using var grad = new LinearGradientBrush(
-                new PointF(0, rect.Top), new PointF(0, rect.Bottom),
-                Color.FromArgb(36, color), Color.FromArgb(0, color));
-            g.FillPath(grad, path);
-        }
-        using (var pen = new Pen(color, 1.6f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-            g.DrawLines(pen, pts);
-        using var dot = new SolidBrush(color);
-        g.FillEllipse(dot, pts[^1].X - 2.2f, pts[^1].Y - 2.2f, 4.4f, 4.4f);
-    }
-
-    private void DrawKeyList(Graphics g)
-    {
-        if (!_listVisible) return;
-
-        using var fTitle = DrawUtil.Font(12f);
-        using var bMuted = new SolidBrush(_pal.Muted);
-        using var sfLeft = DrawUtil.Typo();
-        using var sfRight = DrawUtil.Typo(StringAlignment.Far);
-        g.DrawString("全部密钥", fTitle, bMuted, PadX, _yListTitle + 2, sfLeft);
-        g.DrawString("剩余", fTitle, bMuted, new RectangleF(PadX, _yListTitle + 2, WinW - PadX * 2, 18), sfRight);
-
-        using var fName = DrawUtil.Font(12.5f);
-        using var fNameBold = DrawUtil.Font(12.5f, FontStyle.Bold);
-        using var fVal = DrawUtil.NumFont(12.5f, FontStyle.Bold);
-        using var fSmall = DrawUtil.Font(11.5f);
-        using var bText = new SolidBrush(_pal.Text);
-        using var bPanel2 = new SolidBrush(_pal.Panel2);
-        using var sfEll = DrawUtil.Typo();
-        sfEll.Trimming = StringTrimming.EllipsisCharacter;
-        var multiGroup = _state != null && _state.Groups.Count > 1;
-
-        for (var i = 0; i < _rows.Count && i < _listItems.Count; i++)
-        {
-            var (rect, _) = _rows[i];
-            var (id, gname, kname, rec) = _listItems[i];
-            var selected = id == _selectedKeyId;
-            if (i == _hoverRow)
-            {
-                using var path = DrawUtil.RoundRect(rect, 6);
-                g.FillPath(bPanel2, path);
-            }
-
-            var yRow = rect.Y;
-            var pct = rec != null && rec.Ok ? (rec.Exhausted ? 0 : Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : -1;
-            var dotColor = pct >= 0 ? TierColor(pct) : _pal.LineStrong;
-            using (var bDot = new SolidBrush(dotColor))
-                g.FillEllipse(bDot, PadX, yRow + 10, 7, 7);
-
-            var val = "—";
-            if (rec != null && rec.Ok)
-            {
-                var rv = rec.Exhausted ? 0 : rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0));
-                val = FmtYuan(rv);
-            }
-            else if (rec != null)
-            {
-                val = "失败";
-            }
-
-            var valFont = rec != null && rec.Ok ? fVal : fSmall;
-            var valW = TextRenderer.MeasureText(val, valFont, new Size(1000, 100), TextFormatFlags.NoPadding).Width;
-            g.DrawString(val, valFont, bText, new RectangleF(PadX, yRow + 6, WinW - PadX * 2, 18), sfRight);
-
-            var name = multiGroup ? gname + " / " + kname : kname;
-            var nameRect = new RectangleF(PadX + 14, yRow + 6, WinW - PadX * 2 - 14 - valW - 10, 18);
-            g.DrawString(name, selected ? fNameBold : fName, bText, nameRect, sfEll);
-
-            // 进度条（余额方向）
-            var bx = PadX;
-            var by = yRow + 28;
-            var bw = WinW - PadX * 2;
-            const float bh = 2.5f;
-            DrawUtil.FillRound(g, new RectangleF(bx, by, bw, bh), bh / 2f, _pal.Line);
-            if (pct > 0)
-            {
-                var fillW = Math.Max(2f, bw * pct / 100f);
-                DrawUtil.FillRound(g, new RectangleF(bx, by, fillW, bh), bh / 2f, dotColor);
-            }
-        }
-
-        if (_restCount > 0)
-        {
-            var ry = _listTop + _rows.Count * RowHeight;
-            g.DrawString("其余 " + _restCount + " 个密钥", fSmall, bMuted, PadX + 2, ry + 4, sfLeft);
-            g.DrawString(_restText, fSmall, bMuted, new RectangleF(PadX, ry + 4, WinW - PadX * 2, 16), sfRight);
-        }
+        var interval = _state?.Settings.IntervalMin ?? 10;
+        if (interval <= 0) interval = 10;
+        var atText = rec != null && rec.At > 0 ? "更新于 " + Algorithms.HmFromTs(rec.At) : "尚未采样";
+        using var fTime = DrawUtil.Font(12f);
+        using var bTime = new SolidBrush(_pal.Muted);
+        using var sfTime = DrawUtil.Typo(StringAlignment.Far);
+        sfTime.LineAlignment = StringAlignment.Center;
+        g.DrawString(atText + " · 每 " + interval + " 分钟", fTime, bTime,
+            new RectangleF(PadX, WinH - FooterH, WinW - PadX * 2, FooterH), sfTime);
     }
 
     // ================= 布局 =================
 
-    private static int Measure(string text, Font font) =>
+    private static float Measure(string text, Font font) =>
         TextRenderer.MeasureText(text, font, new Size(1000, 100), TextFormatFlags.NoPadding).Width;
-
-    private int KeyBtnWidth()
-    {
-        using var f = _keyBtn.MakeFont();
-        return Math.Clamp(Measure(_keyBtn.Text, f) + 18, 84, 236);
-    }
 
     private void LayoutAll()
     {
-        var kw = KeyBtnWidth();
-        _keyBtn.SetBounds(WinW - PadX - kw, 9, kw, 26);
+        // 顶栏按钮
+        _closeRect = new RectangleF(WinW - PadX - 28, (HeadH - 28) / 2f, 28, 28);
 
-        _yHero = 40;
-        _yMetrics = 132;
-        var y = 184;
-        if (_banner.Visible)
+        // 余额卡片
+        _summaryRect = new RectangleF(PadX, HeadH + CardGap, WinW - PadX * 2, SummaryH);
+        _refreshRect = new RectangleF(_summaryRect.Right - 10 - 28, _summaryRect.Y + 10, 28, 28);
+
+        // 图表卡片
+        _chartCardRect = new RectangleF(PadX, _summaryRect.Bottom + CardGap, WinW - PadX * 2, ChartCardH);
+        var cardX = _chartCardRect.X + 10;
+        var tabY = _chartCardRect.Y + 1 + 6;
+
+        using (var fBold = DrawUtil.Font(14f, FontStyle.Bold))
         {
-            var h = _banner.MeasureHeight(WinW - PadX * 2);
-            _banner.SetBounds(PadX, y, WinW - PadX * 2, h);
-            y += h + 8;
+            var w1 = Measure("当日曲线", fBold) + 16;
+            var w2 = Measure("每日统计", fBold) + 16;
+            _tabCurveRect = new RectangleF(cardX, tabY, w1, 32);
+            _tabStatsRect = new RectangleF(cardX + w1 + 2, tabY, w2, 32);
         }
 
-        _ySep1 = y;
-        y = _ySep1 + 11;
-        _yTabs = y;
-        y += 28 + 6;
-
-        _yChart = y;
-        var cw = WinW - PadX * 2;
-        var ch = (int)Math.Round(cw * 140.0 / 300.0);
-        _curveChart.SetBounds(PadX, _yChart, cw, ch);
-        _barChart.SetBounds(PadX, _yChart, cw, ch);
-        y += ch + 14;
-
-        _ySep2 = y;
-        y = _ySep2 + 1 + 12;
-
-        _listVisible = _listItems.Count > 1;
-        _rows.Clear();
-        if (_listVisible)
-        {
-            _yListTitle = y;
-            y += 20;
-            _listTop = y;
-            var show = Math.Min(_listItems.Count, ListMax);
-            for (var i = 0; i < show; i++)
-            {
-                _rows.Add((new RectangleF(PadX - 8, y, cw + 16, RowHeight), _listItems[i].Id));
-                y += RowHeight;
-            }
-            if (_restCount > 0) y += 24;
-            y += 10;
-            _ySep3 = y;
-            y = _ySep3 + 1 + 8;
-        }
-        else
-        {
-            y += 4;
-            _ySep3 = y;
-            y = _ySep3 + 1 + 8;
-        }
-
-        _yFoot = y;
-        _btnSettings.SetBounds(PadX - 4, _yFoot, 66, 32);
-        _refresh.SetBounds(PadX + 58, _yFoot, 96, 32);
-        _footTime.SetBounds(WinW - PadX - 190, _yFoot, 190, 32);
-        y += 32 + 8;
-
-        if (ClientSize.Width != WinW || ClientSize.Height != y)
-            ClientSize = new Size(WinW, y);
-
-        LayoutTabRow();
-    }
-
-    private void LayoutTabRow()
-    {
-        var y = _yTabs;
-        using (var fBold = DrawUtil.Font(12.5f, FontStyle.Bold))
-        {
-            var w1 = Measure(_tabCurve.Text, fBold) + 14;
-            var w2 = Measure(_tabStats.Text, fBold) + 14;
-            _tabCurve.SetBounds(PadX - 6, y, w1, 28);
-            _tabStats.SetBounds(PadX - 6 + w1, y, w2, 28);
-        }
-
-        var right = WinW - PadX;
+        var right = _chartCardRect.Right - 1 - 10;
+        _prevRect = _nextRect = _todayRect = _dayRect = RectangleF.Empty;
+        _range7Rect = _range14Rect = _range30Rect = RectangleF.Empty;
         if (_tab == "curve")
         {
-            if (_btnToday.Visible)
-            {
-                _btnToday.SetBounds(right - 54, y, 54, 28);
-                right -= 54 + 4;
-            }
-            _btnNext.SetBounds(right - 24, y, 24, 28);
-            _dayCur.SetBounds(right - 24 - 90, y, 90, 28);
-            _btnPrev.SetBounds(right - 24 - 90 - 24, y, 24, 28);
+            // 从右往左：› | 日期 96 宽 | ‹ |（仅历史日期）今天 52 宽
+            _nextRect = new RectangleF(right - 24, tabY + 4, 24, 24);
+            var dayX = _nextRect.X - 2 - 96;
+            _dayRect = new RectangleF(dayX, tabY + 4, 96, 24);
+            _prevRect = new RectangleF(dayX - 2 - 24, tabY + 4, 24, 24);
+            if (_dayOffset > 0)
+                _todayRect = new RectangleF(_prevRect.X - 4 - 52, tabY + 4, 52, 24);
         }
         else
         {
-            using var f = DrawUtil.Font(11.5f);
-            for (var i = 2; i >= 0; i--)
-            {
-                var w = Measure(_rangeBtns[i].Text, f) + 14;
-                _rangeBtns[i].SetBounds(right - w, y + 1, w, 26);
-                right -= w + 2;
-            }
+            using var f = DrawUtil.Font(13f);
+            var w30 = Measure("近 30 天", f) + 14;
+            var w14 = Measure("近 14 天", f) + 14;
+            var w7 = Measure("近 7 天", f) + 14;
+            var rangeY = tabY + 4;
+            _range30Rect = new RectangleF(right - w30, rangeY, w30, 24);
+            _range14Rect = new RectangleF(_range30Rect.X - w14 - 2, rangeY, w14, 24);
+            _range7Rect = new RectangleF(_range14Rect.X - w7 - 2, rangeY, w7, 24);
         }
-    }
 
-    /// <summary>供原型截图使用：切换 tab / 偏移日期</summary>
-    public void SetTab(string tab)
-    {
-        _tab = tab == "stats" ? "stats" : "curve";
-        Render();
-    }
+        // 图表区域：370 宽，按 360:160 取高 164
+        var chartX = _chartCardRect.X + 1 + 10;
+        var chartY = tabY + 32 + 2;
+        var chartW = _chartCardRect.Width - 2 - 20;
+        var chartH = (float)Math.Floor(chartW * 160.0 / 360.0);
+        var bounds = new Rectangle(
+            (int)Math.Round(chartX * _scale), (int)Math.Round(chartY * _scale),
+            (int)Math.Round(chartW * _scale), (int)Math.Round(chartH * _scale));
+        _curveChart.SetBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        _barChart.SetBounds(bounds.X, bounds.Y, bounds.Width, bounds.Height);
 
-    public void SetDayOffset(int off)
-    {
-        _dayOffset = Math.Clamp(off, 0, MaxOff);
-        Render();
+        // 底栏
+        _settingsRect = new RectangleF(PadX, WinH - FooterH + (FooterH - 26) / 2f, 26, 26);
     }
 }

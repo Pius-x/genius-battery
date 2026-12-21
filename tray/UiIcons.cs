@@ -1,0 +1,84 @@
+using System.Drawing.Drawing2D;
+
+namespace BloodBarTray;
+
+/// <summary>
+/// 线性图标绘制（24 视口 SVG path 的 GDI+ 近似），大面板 / 小面板 / 设置页共用：
+/// 刷新（270° 圆弧 + 折角箭头）、关闭、齿轮、对勾。调用方完成 DPI 缩放，参数为逻辑像素。
+/// </summary>
+public static class UiIcons
+{
+    /// <summary>刷新图标：270° 圆弧（缺口 90°）+ 右上折角箭头，不再像整圆</summary>
+    public static void DrawRefresh(Graphics g, float cx, float cy, float size, Color color)
+    {
+        var k = size / 24f;
+        using var pen = new Pen(color, 1.9f * k)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round,
+        };
+        g.DrawArc(pen, cx - 8f * k, cy - 8f * k, 16f * k, 16f * k, 0f, 315f);
+        g.DrawLines(pen, new[]
+        {
+            new PointF(cx + 8f * k, cy - 8f * k),
+            new PointF(cx + 8f * k, cy - 3.8f * k),
+            new PointF(cx + 3.8f * k, cy - 3.8f * k),
+        });
+    }
+
+    /// <summary>刷新进行中：270° 圆弧按角度旋转</summary>
+    public static void DrawSpinner(Graphics g, float cx, float cy, float size, Color color, float angle)
+    {
+        var k = size / 24f;
+        using var pen = new Pen(color, 1.9f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawArc(pen, cx - 8f * k, cy - 8f * k, 16f * k, 16f * k, angle, 270f);
+    }
+
+    /// <summary>完成态绿色对勾</summary>
+    public static void DrawCheck(Graphics g, float cx, float cy, float size, Color color)
+    {
+        var k = size / 24f;
+        using var pen = new Pen(color, 2.1f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.DrawLines(pen, new[]
+        {
+            new PointF(cx - 5.5f * k, cy + 0.4f * k),
+            new PointF(cx - 1.6f * k, cy + 4.4f * k),
+            new PointF(cx + 5.8f * k, cy - 4.4f * k),
+        });
+    }
+
+    /// <summary>关闭 ✕（SVG: M6 6l12 12M18 6L6 18）</summary>
+    public static void DrawClose(Graphics g, float cx, float cy, float size, Color color)
+    {
+        var k = size / 24f;
+        using var pen = new Pen(color, 2f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(pen, cx - 6f * k, cy - 6f * k, cx + 6f * k, cy + 6f * k);
+        g.DrawLine(pen, cx + 6f * k, cy - 6f * k, cx - 6f * k, cy + 6f * k);
+    }
+
+    /// <summary>齿轮（24 视口：中心孔 + 内环 + 8 个圆头齿）</summary>
+    public static void DrawGear(Graphics g, float cx, float cy, float size, Color color)
+    {
+        var k = size / 24f;
+        using var pen = new Pen(color, 1.9f * k)
+        {
+            LineJoin = LineJoin.Round,
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+        };
+        var holeR = 3.2f * k;
+        g.DrawEllipse(pen, cx - holeR, cy - holeR, holeR * 2f, holeR * 2f);
+        var ringR = 6.5f * k;
+        g.DrawEllipse(pen, cx - ringR, cy - ringR, ringR * 2f, ringR * 2f);
+        var r1 = 6.0f * k;
+        var r2 = 9.2f * k;
+        for (var i = 0; i < 8; i++)
+        {
+            var a = i * MathF.PI / 4f;
+            var dx = MathF.Cos(a);
+            var dy = MathF.Sin(a);
+            g.DrawLine(pen, cx + dx * r1, cy + dy * r1, cx + dx * r2, cy + dy * r2);
+        }
+    }
+}

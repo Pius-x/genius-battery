@@ -342,7 +342,7 @@ test('computeActionState: 圆环三档颜色 / 自绘数字 / title（方案 C�
   assert.equal(st.color, '#34d399');
   assert.equal(st.iconText, '63');
   assert.equal(st.arcPct, 63);
-  assert.equal(st.title, '血条余额 · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）');
+  assert.equal(st.title, 'Genius Battery · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）');
 
   st = computeActionState({ ...base, latest: { k1: { ok: true, used: 330.9, total: 501, remain: 170.1, pct: 34 } } });
   assert.equal(st.color, '#f5a524');
@@ -367,7 +367,7 @@ test('computeActionState: 圆环三档颜色 / 自绘数字 / title（方案 C�
   assert.equal(st.iconKind, 'ok');
   assert.equal(st.iconText, '63');
   assert.equal(st.color, '#34d399');
-  assert.equal(st.title, '血条余额 · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）');
+  assert.equal(st.title, 'Genius Battery · Packy 主账号/令牌 A · 剩余 ¥315.6 / ¥501.0（63%）');
 
   // 「图标展示」密钥失败（此前有成功数据）→ 红环 + '!'，圆弧沿用上次成功 pct，title 追加失败提示
   st = computeActionState({
@@ -395,7 +395,7 @@ test('computeActionState: 圆环三档颜色 / 自绘数字 / title（方案 C�
   assert.equal(st.iconText, '!');
   assert.equal(st.arcPct, 0);
   assert.equal(st.color, '#f04d4d');
-  assert.equal(st.title, '血条余额 · Packy 主账号/令牌 A · ⚠ 采样失败');
+  assert.equal(st.title, 'Genius Battery · Packy 主账号/令牌 A · ⚠ 采样失败');
 
   // 「图标展示」密钥额度已用尽（正常状态）→ 红环 0，非失败，title 已用尽
   st = computeActionState({
@@ -418,7 +418,7 @@ test('computeActionState: 圆环三档颜色 / 自绘数字 / title（方案 C�
   assert.equal(st.iconKind, 'exhausted');
   assert.equal(st.iconText, '0');
   assert.equal(st.arcPct, 0);
-  assert.equal(st.title, '血条余额 · Packy 主账号/令牌 A · 已用尽');
+  assert.equal(st.title, 'Genius Battery · Packy 主账号/令牌 A · 已用尽');
 
   // 未配置 → 灰色空环，无数字
   st = computeActionState({ settings: { iconKeyId: null }, groups: [], latest: {} });
@@ -426,12 +426,12 @@ test('computeActionState: 圆环三档颜色 / 自绘数字 / title（方案 C�
   assert.equal(st.iconKind, 'unconfigured');
   assert.equal(st.iconText, '');
   assert.equal(st.color, null);
-  assert.equal(st.title, '血条余额');
+  assert.equal(st.title, 'Genius Battery');
 
   // 已配置但无 latest
   st = computeActionState({ ...base, latest: {} });
   assert.equal(st.hasData, false);
   assert.equal(st.iconKind, 'unconfigured');
   assert.equal(st.iconText, '');
-  assert.equal(st.title, '血条余额');
+  assert.equal(st.title, 'Genius Battery');
 });

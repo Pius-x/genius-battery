@@ -26,6 +26,25 @@ public static class DrawUtil
         return path;
     }
 
+    /// <summary>仅左侧两角为圆角的矩形路径（右侧为直边，用于贴右缘的「半边」控件）</summary>
+    public static GraphicsPath LeftRoundRect(RectangleF r, float radius)
+    {
+        var path = new GraphicsPath();
+        var d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+        if (d <= 0.01f)
+        {
+            path.AddRectangle(r);
+            return path;
+        }
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddLine(r.X + d / 2f, r.Y, r.Right, r.Y);
+        path.AddLine(r.Right, r.Y, r.Right, r.Bottom);
+        path.AddLine(r.Right, r.Bottom, r.X + d / 2f, r.Bottom);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
     public static void FillRound(Graphics g, RectangleF r, float radius, Color color)
     {
         using var path = RoundRect(r, radius);
@@ -62,13 +81,35 @@ public static class DrawUtil
             LineAlignment = StringAlignment.Near,
             FormatFlags = StringFormatFlags.NoWrap,
         };
+
+    /// <summary>
+    /// 窗口外框（方案 A：完整 1px 包边）：整窗先铺边框色，再内缩 1px 以 radius-1 的圆角填充面板底色，
+    /// 圆角处描边连续均匀，不再出现「Region 硬裁剪把描边切半」的割裂。调用方需已完成 DPI 缩放，
+    /// 坐标为逻辑像素；窗口 Region 应使用同一 radius 的圆角矩形。
+    /// </summary>
+    public static void DrawWindowFrame(Graphics g, float w, float h, float radius, Color border, Color panel, Color? glow = null)
+    {
+        g.Clear(border);
+        FillRound(g, new RectangleF(1f, 1f, w - 2f, h - 2f), Math.Max(0f, radius - 1f), panel);
+        if (glow is { A: > 0 } inner)
+            DrawRound(g, new RectangleF(2f, 2f, w - 4f, h - 4f), Math.Max(0f, radius - 2f), inner, 1f);
+    }
 }
 
-/// <summary>当日曲线 / 每日统计柱状图（自绘，支持 hover 浮层、点击柱子）</summary>
+/// <summary>
+/// 当日曲线 / 每日统计柱状图（自绘，支持 hover 浮层、点击柱子）。
+/// 直接按控件逻辑尺寸（物理尺寸 / DPI 缩放）绘制，不再缩放到固定 300 宽画布；
+/// Y 轴刻度带 ¥ 单位（不再单独画「元」），四边距 30/6/8/20。
+/// </summary>
 public sealed class ChartPanel : Control
 {
     public readonly record struct CurvePoint(double H, double Today, bool Reset);
     public readonly record struct BarItem(int Off, string Short, double Total, bool Reset);
+
+    private const float PadL = 30f;
+    private const float PadR = 6f;
+    private const float PadT = 8f;
+    private const float PadB = 20f;
 
     private Palette _pal = Palette.Dark;
     private bool _isBars;
@@ -78,6 +119,7 @@ public sealed class ChartPanel : Control
     private Color _seriesColor = Color.Gray;
     private (double Daily, int WorkdaysLeft)? _expected;
     private int _hover = -1;
+    private float _plotLeft = PadL;
 
     public event Action<int>? BarClicked;
 
@@ -129,177 +171,202 @@ public sealed class ChartPanel : Control
         Invalidate();
     }
 
+    private float DpiScale => DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        var scale = Width / 300f;
-        if (scale <= 0) return;
-        var sx = e.X / scale;
+        var s = DpiScale;
+        if (s <= 0) return;
+        var sx = e.X / s;
+        var w = Width / s;
         var idx = -1;
-        if (_empty != null)
+        if (_empty == null && _isBars)
         {
-            idx = -1;
-        }
-        else if (_isBars)
-        {
-            const float L = 32, R = 8;
             var n = _bars.Count;
             if (n > 0)
             {
-                var slot = (300f - L - R) / n;
-                var i = (int)Math.Floor((sx - L) / slot);
+                var slot = (w - _plotLeft - PadR) / n;
+                var i = (int)Math.Floor((sx - _plotLeft) / slot);
                 if (i >= 0 && i < n && _bars[i].Total > 0) idx = i;
             }
         }
-        else if (_curve.Count > 0)
+        else if (_empty == null && _curve.Count > 0)
         {
-            const float L = 32, R = 8;
-            var plotW = 300f - L - R;
+            var plotW = w - _plotLeft - PadR;
             var bestD = double.MaxValue;
             for (var i = 0; i < _curve.Count; i++)
             {
-                var px = L + _curve[i].H / 24.0 * plotW;
+                var px = _plotLeft + _curve[i].H / 24.0 * plotW;
                 var d = Math.Abs(px - sx);
                 if (d < bestD) { bestD = d; idx = i; }
             }
         }
-        if (idx != _hover)
-        {
-            _hover = idx;
-            Invalidate();
-        }
+        if (idx == _hover) return;
+        _hover = idx;
+        Invalidate();
     }
 
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_hover != -1)
-        {
-            _hover = -1;
-            Invalidate();
-        }
+        if (_hover == -1) return;
+        _hover = -1;
+        Invalidate();
     }
 
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e);
         if (e.Button == MouseButtons.Left && _isBars && _hover >= 0 && _hover < _bars.Count)
-        {
             BarClicked?.Invoke(_bars[_hover].Off);
-        }
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
+        try
+        {
+            PaintChart(e.Graphics);
+        }
+        catch (Exception ex)
+        {
+            // 绘制异常记日志并保持控件可用（避免 WinForms 红叉占位）
+            CrashLog.Write("ChartPanel", ex);
+        }
+    }
+
+    private void PaintChart(Graphics g)
+    {
+        var s = DpiScale;
+        if (s <= 0) return;
         DrawUtil.InitGraphics(g);
-        g.Clear(Parent?.BackColor ?? _pal.Panel);
+        g.Clear(BackColor);
 
-        var scale = Width / 300f;
-        if (scale <= 0) return;
+        var w = Width / s;
+        var h = Height / s;
+        if (w <= 0 || h <= 0) return;
 
+        g.ScaleTransform(s, s);
         if (_empty != null)
         {
             using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            using var f = DrawUtil.Font(11.5f);
+            using var f = DrawUtil.Font(12f);
             using var b = new SolidBrush(_pal.Muted);
-            g.DrawString(_empty, f, b, new RectangleF(0, 0, Width, Height), sf);
+            g.DrawString(_empty, f, b, new RectangleF(0, 0, w, h), sf);
             return;
         }
-
-        g.ScaleTransform(scale, scale);
-        if (_isBars) DrawBars(g);
-        else DrawCurve(g);
+        if (_isBars) DrawBars(g, w, h);
+        else DrawCurve(g, w, h);
     }
 
-    private static void DrawYAxis(Graphics g, Palette pal, float L, float R, float T, float B, double ymax, double step, Func<double, float> y)
+    /// <summary>按最大刻度文本（如 ¥1500）实测宽度动态扩左边距，避免大金额时左侧刻度被裁切</summary>
+    private static float ComputePlotLeft(Graphics g, float w, double ymax, double step)
+    {
+        var tickSize = w >= 600f ? 11.5f : 10.5f;
+        using var font = DrawUtil.NumFont(tickSize);
+        using var sf = DrawUtil.Typo();
+        var maxW = 0f;
+        for (var v = 0.0; v <= ymax + 1e-9; v += step)
+        {
+            var tw = g.MeasureString("¥" + Algorithms.FmtTick(v), font, 1000, sf).Width;
+            if (tw > maxW) maxW = tw;
+        }
+        return Math.Max(PadL, (float)Math.Ceiling(maxW) + 8f);
+    }
+
+    /// <summary>Y 轴：刻度带 ¥ 单位（如 ¥40），不再单独画「元」；右侧对齐到动态绘图区左边距</summary>
+    private static void DrawYAxis(Graphics g, Palette pal, float w, float left, double ymax, double step, Func<double, float> y)
     {
         using var gridPen = new Pen(Color.FromArgb(150, pal.Grid), 0.6f) { DashPattern = new[] { 2f, 2f } };
         using var axisPen = new Pen(pal.Grid, 1f);
         using var tickBrush = new SolidBrush(pal.Tick);
-        using var unitBrush = new SolidBrush(pal.Unit);
-        using var tickFont = DrawUtil.NumFont(8.5f);
-        using var unitFont = DrawUtil.Font(7.5f);
+        var tickSize = w >= 600f ? 11.5f : 10.5f;
+        using var tickFont = DrawUtil.NumFont(tickSize);
         using var sfRight = DrawUtil.Typo(StringAlignment.Far);
-        using var sfLeft = DrawUtil.Typo(StringAlignment.Near);
         sfRight.LineAlignment = StringAlignment.Center;
-        sfLeft.LineAlignment = StringAlignment.Center;
+        sfRight.FormatFlags = StringFormatFlags.NoWrap;
 
         for (var v = 0.0; v <= ymax + 1e-9; v += step)
         {
             var yy = y(v);
-            g.DrawLine(v == 0 ? axisPen : gridPen, L, yy, 300 - R, yy);
-            g.DrawString(Algorithms.FmtTick(v), tickFont, tickBrush, new RectangleF(L - 42, yy - 6, 36, 12), sfRight);
+            g.DrawLine(v == 0 ? axisPen : gridPen, left, yy, w - PadR, yy);
+            g.DrawString("¥" + Algorithms.FmtTick(v), tickFont, tickBrush,
+                new RectangleF(0, yy - 8f, left - 4f, 16f), sfRight);
         }
-        g.DrawString("元", unitFont, unitBrush, new RectangleF(0, 0, 20, 11), sfLeft);
     }
 
-    private void DrawCurve(Graphics g)
+    private void DrawCurve(Graphics g, float w, float h)
     {
-        const float W = 300, H = 140, L = 32, R = 8, T = 10, B = 22;
-        var plotW = W - L - R;
-        var plotH = H - T - B;
+        var plotH = h - PadT - PadB;
         var series = _curve;
-        if (series.Count == 0) return;
+        if (series.Count == 0 || w - PadL - PadR <= 0 || plotH <= 0) return;
 
         var maxV = series.Max(d => d.Today);
         var step = Algorithms.NiceStep(maxV);
         var ymax = Math.Ceiling(maxV / step) * step;
         if (ymax <= 0) ymax = step;
-        float X(double h) => (float)(L + h / 24.0 * plotW);
-        float Y(double v) => (float)(T + (1 - v / ymax) * plotH);
+        var left = ComputePlotLeft(g, w, ymax, step);
+        _plotLeft = left;
+        var plotW = w - left - PadR;
+        float X(double hv) => (float)(left + hv / 24.0 * plotW);
+        float Y(double v) => (float)(PadT + (1 - v / ymax) * plotH);
 
-        DrawYAxis(g, _pal, L, R, T, B, ymax, step, Y);
+        DrawYAxis(g, _pal, w, left, ymax, step, Y);
 
         using (var tickBrush = new SolidBrush(_pal.Tick))
-        using (var xFont = DrawUtil.NumFont(8.5f))
+        using (var xFont = DrawUtil.NumFont(w >= 600f ? 11.5f : 10.5f))
         using (var sf = DrawUtil.Typo(StringAlignment.Center))
         {
             sf.LineAlignment = StringAlignment.Near;
-            foreach (var h in new[] { 0, 6, 12, 18, 24 })
-                g.DrawString(h + "点", xFont, tickBrush, new RectangleF(X(h) - 20, H - 15, 40, 12), sf);
+            foreach (var hv in new[] { 0, 6, 12, 18, 24 })
+                g.DrawString(hv + "点", xFont, tickBrush, new RectangleF(X(hv) - 20f, h - 17f, 40f, 14f), sf);
         }
 
-        // 面积 + 折线（Argus 风格：极细线 + 很淡的渐变面积）
-        using (var area = new GraphicsPath())
+        var pts = series.Select(p => new PointF(X(p.H), Y(p.Today))).ToArray();
+        // 单点数据（刚采样一次 / 刚过零点）不能走 AddLines / DrawLines（至少需要 2 个点，否则抛异常导致红叉空白）
+        if (pts.Length >= 2)
         {
-            area.AddLines(series.Select(p => new PointF(X(p.H), Y(p.Today))).ToArray());
-            area.AddLine(X(series[^1].H), Y(series[^1].Today), X(series[^1].H), Y(0));
-            area.AddLine(X(series[^1].H), Y(0), X(series[0].H), Y(0));
-            area.CloseFigure();
-            using var grad = new LinearGradientBrush(new PointF(0, T), new PointF(0, H),
-                Color.FromArgb(48, _seriesColor), Color.FromArgb(0, _seriesColor));
-            g.FillPath(grad, area);
-        }
-        using (var linePen = new Pen(_seriesColor, 1.8f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-        {
-            g.DrawLines(linePen, series.Select(p => new PointF(X(p.H), Y(p.Today))).ToArray());
+            using (var area = new GraphicsPath())
+            {
+                area.AddLines(pts);
+                area.AddLine(pts[^1].X, pts[^1].Y, pts[^1].X, Y(0));
+                area.AddLine(pts[^1].X, Y(0), pts[0].X, Y(0));
+                area.CloseFigure();
+                using var grad = new LinearGradientBrush(new PointF(0, PadT), new PointF(0, h),
+                    Color.FromArgb(48, _seriesColor), Color.FromArgb(0, _seriesColor));
+                g.FillPath(grad, area);
+            }
+            using var linePen = new Pen(_seriesColor, 2f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLines(linePen, pts);
         }
 
         // 额度重置点
         using (var orange = new SolidBrush(_pal.Orange))
         using (var orangePen = new Pen(_pal.Orange, 0.8f) { DashPattern = new[] { 2f, 2f } })
         using (var orangeRing = new Pen(_pal.Orange, 1.4f))
-        using (var bgBrush = new SolidBrush(_pal.ChartBg))
-        using (var resetFont = DrawUtil.Font(7.5f))
+        using (var bgBrush = new SolidBrush(BackColor))
+        using (var resetFont = DrawUtil.Font(w >= 600f ? 10.5f : 9.5f))
+        {
             foreach (var p in series.Where(p => p.Reset))
             {
                 var px = X(p.H);
                 var py = Y(p.Today);
-                g.DrawLine(orangePen, px, T, px, T + plotH);
+                g.DrawLine(orangePen, px, PadT, px, PadT + plotH);
                 g.FillEllipse(bgBrush, px - 2.4f, py - 2.4f, 4.8f, 4.8f);
                 g.DrawEllipse(orangeRing, px - 2.4f, py - 2.4f, 4.8f, 4.8f);
-                var anchorRight = px > L + plotW * 0.75;
+                var anchorRight = px > left + plotW * 0.75;
                 using var sf = new StringFormat { Alignment = anchorRight ? StringAlignment.Far : StringAlignment.Near };
                 var tx = anchorRight ? px - 3 : px + 3;
-                g.DrawString("额度重置", resetFont, orange, new RectangleF(anchorRight ? tx - 60 : tx, T - 3, 60, 12), sf);
+                g.DrawString("额度重置", resetFont, orange, new RectangleF(anchorRight ? tx - 60 : tx, PadT - 3, 60, 14), sf);
             }
+        }
 
-        // 末点实心圆
+        // 末点实心圆（单点数据也画，确保有可见数据点）
         if (!series[^1].Reset)
         {
             using var endBrush = new SolidBrush(_seriesColor);
-            g.FillEllipse(endBrush, X(series[^1].H) - 3, Y(series[^1].Today) - 3, 6, 6);
+            var r = pts.Length == 1 ? 3.6f : 3.2f;
+            g.FillEllipse(endBrush, X(series[^1].H) - r, Y(series[^1].Today) - r, r * 2, r * 2);
         }
 
         // 今日上限参考线（最上层，底色描边标签）
@@ -307,10 +374,10 @@ public sealed class ChartPanel : Control
         {
             var ey = Y(exp.Daily);
             using (var bluePen = new Pen(_pal.Blue, 1.2f) { DashPattern = new[] { 3f, 2f } })
-                g.DrawLine(bluePen, L, ey, W - R, ey);
+                g.DrawLine(bluePen, left, ey, w - PadR, ey);
             var lbl = "今日上限 ¥" + Algorithms.FmtMoney(exp.Daily) + " · 剩 " + exp.WorkdaysLeft + " 工作日";
-            var ly = ey < T + 12 ? ey + 10 : ey - 3;
-            DrawLabelWithHalo(g, lbl, L + 3, ly, _pal.Blue, _pal.ChartBg, 8.5f);
+            var ly = ey < PadT + 14 ? ey + 12 : ey - 4;
+            DrawLabelWithHalo(g, lbl, left + 3, ly, _pal.Blue, _pal.Bg, w >= 600f ? 10.5f : 9.5f);
         }
 
         // hover 十字线 + 点 + 浮层
@@ -320,7 +387,7 @@ public sealed class ChartPanel : Control
             var px = X(d.H);
             var py = Y(d.Today);
             using (var axisPen = new Pen(_pal.Muted, 1f) { DashPattern = new[] { 2f, 2f } })
-                g.DrawLine(axisPen, px, T, px, T + plotH);
+                g.DrawLine(axisPen, px, PadT, px, PadT + plotH);
             using (var dotFill = new SolidBrush(Color.White))
             using (var dotPen = new Pen(_seriesColor, 2f))
             {
@@ -328,28 +395,29 @@ public sealed class ChartPanel : Control
                 g.DrawEllipse(dotPen, px - 3.2f, py - 3.2f, 6.4f, 6.4f);
             }
             var text = Algorithms.Hm(d.H) + (d.Reset ? " · 额度重置" : "") + " · 累计消耗 ¥" + d.Today.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
-            DrawTip(g, text, px, py, W, T, plotH);
+            DrawTip(g, text, px, py, w, PadT, plotH);
         }
     }
 
-    private void DrawBars(Graphics g)
+    private void DrawBars(Graphics g, float w, float h)
     {
-        const float W = 300, H = 140, L = 32, R = 8, T = 10, B = 20;
-        var plotW = W - L - R;
-        var plotH = H - T - B;
+        var plotH = h - PadT - PadB;
         var items = _bars;
-        if (items.Count == 0) return;
+        if (items.Count == 0 || w - PadL - PadR <= 0 || plotH <= 0) return;
 
         var maxV = items.Max(d => d.Total);
         var step = Algorithms.NiceStep(maxV > 0 ? maxV : 1);
         var ymax = Math.Ceiling((maxV > 0 ? maxV : 0.0001) / step) * step;
         if (ymax <= 0) ymax = step;
+        var left = ComputePlotLeft(g, w, ymax, step);
+        _plotLeft = left;
+        var plotW = w - left - PadR;
         var n = items.Count;
         var slot = plotW / n;
-        var bw = (float)Math.Max(2, Math.Min(22, slot * 0.62));
-        float Y(double v) => (float)(T + (1 - v / ymax) * plotH);
+        var bw = (float)Math.Max(2, Math.Min(30, slot * 0.62));
+        float Y(double v) => (float)(PadT + (1 - v / ymax) * plotH);
 
-        DrawYAxis(g, _pal, L, R, T, B, ymax, step, Y);
+        DrawYAxis(g, _pal, w, left, ymax, step, Y);
 
         var labelStep = n <= 8 ? 1 : (int)Math.Ceiling(n / 6.0);
         var labelIdx = new List<int>();
@@ -360,39 +428,37 @@ public sealed class ChartPanel : Control
             else labelIdx[^1] = n - 1;
         }
 
-        using var labelFont = DrawUtil.Font(8f);
+        using var labelFont = DrawUtil.NumFont(w >= 600f ? 10.5f : 9.5f);
         using var tickBrush = new SolidBrush(_pal.Tick);
         using var sf = new StringFormat { Alignment = StringAlignment.Center };
-        using var green = new SolidBrush(_pal.Green);
-        using var dim = new SolidBrush(_pal.BarDim);
         using var orange = new SolidBrush(_pal.Orange);
 
         for (var i = 0; i < n; i++)
         {
             var d = items[i];
-            var cx = (float)(L + slot * (i + 0.5));
-            var h = d.Total > 0 ? (float)Math.Max(d.Total / ymax * plotH, 1.5) : 0;
-            var top = T + plotH - h;
-            if (h > 0)
+            var cx = (float)(left + slot * (i + 0.5));
+            var bh = d.Total > 0 ? (float)Math.Max(d.Total / ymax * plotH, 1.5) : 0;
+            var top = PadT + plotH - bh;
+            if (bh > 0)
             {
                 var r = Math.Min(2.5f, bw / 2);
-                DrawUtil.FillRound(g, new RectangleF(cx - bw / 2, top, bw, h), r, i == n - 1 ? _pal.Green : _pal.BarDim);
+                DrawUtil.FillRound(g, new RectangleF(cx - bw / 2, top, bw, bh), r, i == n - 1 ? _pal.Green : _pal.BarDim);
                 if (d.Reset)
-                    g.FillEllipse(orange, cx - 1.6f, Math.Max(T - 1, top - 3) - 1.6f, 3.2f, 3.2f);
+                    g.FillEllipse(orange, cx - 1.8f, Math.Max(PadT - 1, top - 3) - 1.8f, 3.6f, 3.6f);
             }
             if (labelIdx.Contains(i))
-                g.DrawString(d.Short, labelFont, tickBrush, new RectangleF(cx - 20, H - 13, 40, 12), sf);
+                g.DrawString(d.Short, labelFont, tickBrush, new RectangleF(cx - 20f, h - 17f, 40f, 14f), sf);
         }
 
         // hover 浮层
         if (_hover >= 0 && _hover < n)
         {
             var d = items[_hover];
-            var cx = (float)(L + slot * (_hover + 0.5));
-            var h = d.Total > 0 ? (float)Math.Max(d.Total / ymax * plotH, 1.5) : 0;
-            var top = T + plotH - h;
+            var cx = (float)(left + slot * (_hover + 0.5));
+            var bh = d.Total > 0 ? (float)Math.Max(d.Total / ymax * plotH, 1.5) : 0;
+            var top = PadT + plotH - bh;
             var text = (d.Off == 0 ? "今天" : d.Short) + " · 消耗 ¥" + Algorithms.FmtMoney(d.Total) + (d.Reset ? " · 含额度重置" : "");
-            DrawTip(g, text, cx, top, W, T, plotH);
+            DrawTip(g, text, cx, top, w, PadT, plotH);
         }
     }
 
@@ -407,21 +473,21 @@ public sealed class ChartPanel : Control
         g.FillPath(brush, path);
     }
 
-    /// <summary>浮层：px/py 为 300x140 坐标系中的锚点</summary>
-    private void DrawTip(Graphics g, string text, float px, float py, float W, float T, float plotH)
+    /// <summary>浮层：px/py 为绘图区逻辑坐标系中的锚点</summary>
+    private void DrawTip(Graphics g, string text, float px, float py, float w, float topT, float plotH)
     {
-        using var font = DrawUtil.Font(10f);
+        using var font = DrawUtil.Font(11f);
         var sz = g.MeasureString(text, font);
-        var w = sz.Width + 6;
-        var h = sz.Height + 4;
-        var left = px - w / 2;
-        left = Math.Max(2, Math.Min(W - 2 - w, left));
-        var top = py - h - 10;
-        if (top < 2) top = Math.Min(Math.Max(2, T + plotH - h), py + 12);
-        if (top < 2) top = 2;
-        var rect = new RectangleF(left, top, w, h);
-        DrawUtil.FillRound(g, rect, 5, _pal.TipBg);
-        DrawUtil.DrawRound(g, rect, 5, _pal.TipBorder, 1f);
+        var tw = sz.Width + 8f;
+        var th = sz.Height + 4f;
+        var left = px - tw / 2f;
+        left = Math.Max(2f, Math.Min(w - 2f - tw, left));
+        var top = py - th - 10f;
+        if (top < 2f) top = Math.Min(Math.Max(2f, topT + plotH - th), py + 12f);
+        if (top < 2f) top = 2f;
+        var rect = new RectangleF(left, top, tw, th);
+        DrawUtil.FillRound(g, rect, 5f, _pal.TipBg);
+        DrawUtil.DrawRound(g, rect, 5f, _pal.TipBorder, 1f);
         using var brush = new SolidBrush(_pal.Text);
         using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.DrawString(text, font, brush, rect, sf);

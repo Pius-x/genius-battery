@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "血条余额",
+  "name": "Genius Battery",
   "version": "0.2.0",
   "description": "在工具栏用圆环图标显示 API 额度余量，点击查看当日消耗曲线与每日统计",
   "permissions": ["storage", "alarms", "clipboardWrite"],
@@ -8,7 +8,7 @@
   "background": { "service_worker": "background.js", "type": "module" },
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "血条余额",
+    "default_title": "Genius Battery",
     "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
   },
   "options_page": "options/options.html",

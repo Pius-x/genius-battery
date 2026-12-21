@@ -85,5 +85,5 @@ jobs:
           cp artifacts/tray-exe/BloodBarTray.exe "release/BloodBarTray-${GITHUB_REF_NAME}-win-x64.exe"
           gh release create "$GITHUB_REF_NAME" release/* \
             --repo "${{ github.repository }}" \
-            --title "血条余额 ${GITHUB_REF_NAME}" \
+            --title "Genius Battery ${GITHUB_REF_NAME}" \
             --generate-notes

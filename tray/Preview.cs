@@ -10,6 +10,26 @@ internal static class Preview
     private static long Ts(int off, int h, int m = 0) =>
         new DateTimeOffset(DateTime.Today.AddDays(-off).AddHours(h).AddMinutes(m)).ToUnixTimeMilliseconds();
 
+    /// <summary>距现在若干分钟前的时间戳（任务栏组件曲线为「最近 4 小时」滑窗，演示数据需落在窗口内）</summary>
+    private static long Ago(int minutes) =>
+        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - minutes * 60000L;
+
+    private static void AddPoint(AppState state, string keyId, long ts, double today, bool? reset = null)
+    {
+        if (!state.History.TryGetValue(keyId, out var byDay))
+        {
+            byDay = new Dictionary<string, List<HistoryPoint>>();
+            state.History[keyId] = byDay;
+        }
+        var day = Algorithms.LocalDayKey(ts);
+        if (!byDay.TryGetValue(day, out var list))
+        {
+            list = new List<HistoryPoint>();
+            byDay[day] = list;
+        }
+        list.Add(new HistoryPoint { T = ts, Today = today, Reset = reset });
+    }
+
     public static AppState DemoState()
     {
         var state = new AppState
@@ -41,23 +61,19 @@ internal static class Preview
         state.Latest["k4"] = new LatestRecord { Ok = true, Used = 100, Total = 500, Remain = 400, Pct = 80, Today = 8.8, Day = Key(0), At = Ts(0, 11, 30), Err = null };
         state.Latest["k5"] = new LatestRecord { Ok = true, Used = 180, Total = 200, Remain = 20, Pct = 10, Today = 2.1, Day = Key(0), At = Ts(0, 11, 30), Err = null };
 
-        state.History["k1"] = new Dictionary<string, List<HistoryPoint>>
-        {
-            [Key(0)] = new()
-            {
-                new() { T = Ts(0, 0, 0), Today = 0.567 },
-                new() { T = Ts(0, 9, 0), Today = 25.2 },
-                new() { T = Ts(0, 11, 30), Today = 36.4 },
-            },
-            [Key(1)] = new() { new() { T = Ts(1, 23, 0), Today = 20.0 } },
-            [Key(2)] = new() { new() { T = Ts(2, 23, 0), Today = 12.0 } },
-            [Key(3)] = new()
-            {
-                new() { T = Ts(3, 8, 0), Today = 3.2 },
-                new() { T = Ts(3, 15, 0), Today = 5.6, Reset = true },
-                new() { T = Ts(3, 23, 0), Today = 9.7 },
-            },
-        };
+        // k1 当日曲线：最近 4 小时窗口内有连续点（任务栏组件 4 小时滑窗预览需要），另保留更早与历史日
+        AddPoint(state, "k1", Ago(400), 12.4);
+        AddPoint(state, "k1", Ago(230), 24.8);
+        AddPoint(state, "k1", Ago(165), 29.6);
+        AddPoint(state, "k1", Ago(100), 32.7);
+        AddPoint(state, "k1", Ago(45), 34.9);
+        AddPoint(state, "k1", Ago(4), 36.4);
+        // 历史日（用 2~4 天前，避开「昨天」——刚过零点时昨天的点会落进 4 小时滑窗、且覆盖 AddPoint 写入的当日列表）
+        AddPoint(state, "k1", Ts(2, 23, 0), 20.0);
+        AddPoint(state, "k1", Ts(3, 23, 0), 12.0);
+        AddPoint(state, "k1", Ts(4, 8, 0), 3.2);
+        AddPoint(state, "k1", Ts(4, 15, 0), 5.6, true);
+        AddPoint(state, "k1", Ts(4, 23, 0), 9.7);
         state.History["k2"] = new() { [Key(0)] = new() { new() { T = Ts(0, 11, 30), Today = 3.2 } } };
         state.History["k3"] = new() { [Key(0)] = new() { new() { T = Ts(0, 11, 30), Today = 12.0 } } };
         return state;
@@ -70,38 +86,109 @@ internal static class Preview
         Application.SetCompatibleTextRenderingDefault(false);
     }
 
-    public static int Run(string outPng, string tab, bool light)
+    /// <summary>按预览场景名构造状态：支持 long（长名称/大金额）/ empty（无采样）/ single（单密钥）/ many（密钥多）/ failed / exhausted</summary>
+    private static AppState BuildState(string tab)
     {
-        if (tab == "icons") return RunIcons(outPng, light);
-        if (tab == "settings") return RunSettings(outPng, light);
-        if (tab == "widget-h") return RunWidget(outPng, false, light);
-        if (tab == "widget-v") return RunWidget(outPng, true, light);
-
-        // 临时把演示状态写入 state.json，结束后恢复
-        var path = Storage.StatePath;
-        var backup = path + ".preview-bak";
-        var hadState = File.Exists(path);
-        if (hadState) File.Copy(path, backup, true);
-
-        Palette.ForceLight = light;
+        if (tab.Contains("first")) return Storage.DefaultState();
+        if (tab.Contains("empty")) return EmptyState();
+        if (tab.Contains("single")) return SingleState();
+        if (tab.Contains("long")) return LongState();
+        if (tab.Contains("many")) return ManyState();
         var demo = DemoState();
-        if (tab.EndsWith("-exhausted"))
+        if (tab.Contains("exhausted"))
         {
             demo.Latest["k1"] = new LatestRecord { Ok = true, Exhausted = true, Used = 185.4, Total = 501, Remain = 0, Pct = 0, Today = 36.4, Day = Key(0), At = Ts(0, 11, 30) };
-            tab = tab[..^"-exhausted".Length];
         }
-        else if (tab.EndsWith("-failed"))
+        else if (tab.Contains("failed"))
         {
             demo.Latest["k1"] = new LatestRecord { Ok = false, Used = 185.4, Total = 501, Remain = 315.6, Pct = 63, Today = 36.4, Day = Key(0), At = Ts(0, 11, 30), Err = "HTTP 401 无效的令牌" };
-            tab = tab[..^"-failed".Length];
         }
-        Storage.Save(demo);
+        return demo;
+    }
+
+    /// <summary>首次配置后尚未采样：有密钥但无 latest / history</summary>
+    private static AppState EmptyState()
+    {
+        var state = DemoState();
+        state.Latest.Clear();
+        state.History.Clear();
+        // 预览里用「刚采样过」避免 TrayContext 在 DoEvents 期间发起后台采样（界面仍无 latest → 显示无采样态）
+        state.LastSampleAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return state;
+    }
+
+    /// <summary>只有一个密钥（验证大面板隐藏顶栏密钥切换按钮、主体全宽）</summary>
+    private static AppState SingleState()
+    {
+        var state = DemoState();
+        state.Groups[0].Keys = new List<KeyConfig> { new() { Id = "k1", Name = "令牌 A", Secret = "sk-demo-0000000000000000" } };
+        state.Latest = new Dictionary<string, LatestRecord> { ["k1"] = state.Latest["k1"] };
+        state.History = new Dictionary<string, Dictionary<string, List<HistoryPoint>>> { ["k1"] = state.History["k1"] };
+        return state;
+    }
+
+    /// <summary>超长名称 + 大金额（验证文本截断与 Y 轴大刻度）</summary>
+    private static AppState LongState()
+    {
+        var state = DemoState();
+        state.Groups[0].Name = "Packy 生产环境主账号（华东区）";
+        state.Groups[0].Keys[0].Name = "超长令牌名称用于检查文本截断与省略号显示是否正确";
+        state.Latest["k1"] = new LatestRecord { Ok = true, Used = 87654.4, Total = 100000, Remain = 12345.6, Pct = 12, Today = 1234.5, Day = Key(0), At = Ts(0, 11, 30), Err = null };
+        state.History["k1"] = new Dictionary<string, List<HistoryPoint>>();
+        AddPoint(state, "k1", Ago(210), 480.4);
+        AddPoint(state, "k1", Ago(140), 760.7);
+        AddPoint(state, "k1", Ago(80), 1020.2);
+        AddPoint(state, "k1", Ago(30), 1180.6);
+        AddPoint(state, "k1", Ago(4), 1234.5);
+        AddPoint(state, "k1", Ts(2, 23, 0), 850.0);
+        return state;
+    }
+
+    /// <summary>多密钥（14 条，验证浮窗滚动条与列表裁剪）</summary>
+    private static AppState ManyState()
+    {
+        var state = DemoState();
+        var keys = state.Groups[0].Keys;
+        for (var i = 6; i <= 14; i++)
+        {
+            var id = "k" + i;
+            keys.Add(new KeyConfig { Id = id, Name = "批量令牌 " + i, Secret = "sk-demo-0000000000000000" });
+            state.Latest[id] = new LatestRecord { Ok = true, Used = 100 + i * 10, Total = 500, Remain = 400 - i * 10, Pct = 80 - i * 2, Today = i * 0.7, Day = Key(0), At = Ts(0, 11, 30) };
+        }
+        return state;
+    }
+
+    public static int Run(string outPng, string tab, bool light)
+    {
+        // 预览使用独立临时数据目录：不读写用户真实的 %APPDATA%\BloodBarTray\state.json
+        // （防止异常退出 / 后台采样把真实配置覆盖成演示数据）
+        var previewDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "BloodBarTrayPreview");
+        try
+        {
+            if (Directory.Exists(previewDir)) Directory.Delete(previewDir, true);
+        }
+        catch { }
+        Directory.CreateDirectory(previewDir);
+        Storage.SetDataDirOverride(previewDir);
+
+        if (tab == "icons") return RunIcons(outPng, light);
+        if (tab.StartsWith("settings")) return RunSettings(outPng, tab, light);
+        if (tab.StartsWith("widget")) return RunWidget(outPng, tab, light);
+        if (tab.StartsWith("dashboard")) return RunDashboard(outPng, tab, light);
+        return RunPopup(outPng, tab, light);
+    }
+
+    private static int RunPopup(string outPng, string tab, bool light)
+    {
+        Palette.ForceLight = light;
+        Storage.Save(BuildState(tab));
 
         InitApp();
 
         var ctx = new TrayContext();
         var popup = ctx.ShowPopupAt(new Point(80, 80));
-        popup.SetTab(tab);
+        popup.SetTab(tab.Contains("stats") ? "stats" : "curve");
+        if (tab.Contains("prev")) popup.SetDayOffset(3);
         for (var i = 0; i < 30; i++)
         {
             Application.DoEvents();
@@ -115,24 +202,54 @@ internal static class Preview
         }
         Console.WriteLine("saved " + outPng + " size=" + popup.Width + "x" + popup.Height);
 
-        // 恢复真实状态
-        try
+        Environment.Exit(0);
+        return 0;
+    }
+
+    private static int RunDashboard(string outPng, string tab, bool light)
+    {
+        Palette.ForceLight = light;
+        Storage.Save(BuildState(tab));
+        InitApp();
+
+        var ctx = new TrayContext();
+        var dash = ctx.ShowDashboard();
+        dash.SetTab(tab.Contains("stats") ? "stats" : "curve");
+        if (tab.Contains("prev")) dash.SetDayOffset(3);
+        if (tab.Contains("flyout"))
         {
-            if (hadState) File.Copy(backup, path, true);
-            else if (File.Exists(path)) File.Delete(path);
-            if (File.Exists(backup)) File.Delete(backup);
+            for (var i = 0; i < 20; i++)
+            {
+                Application.DoEvents();
+                Thread.Sleep(20);
+            }
+            dash.SetFlyoutOpen(true);
         }
-        catch { }
+        if (tab.Contains("sidehover")) dash.SetSideHoverForPreview(true);
+        for (var i = 0; i < 30; i++)
+        {
+            Application.DoEvents();
+            Thread.Sleep(30);
+        }
+        using (var bmp = new Bitmap(dash.Width, dash.Height))
+        {
+            dash.DrawToBitmap(bmp, new Rectangle(0, 0, dash.Width, dash.Height));
+            // DrawToBitmap 不保证重叠子控件的 z-order：浮窗预览单独合成到主窗位图上
+            if (tab.Contains("flyout")) dash.DrawFlyoutForPreview(bmp);
+            bmp.Save(outPng, ImageFormat.Png);
+        }
+        Console.WriteLine("saved " + outPng + " size=" + dash.Width + "x" + dash.Height);
 
         Environment.Exit(0);
         return 0;
     }
 
-    private static int RunWidget(string outPng, bool vertical, bool light)
+    private static int RunWidget(string outPng, string tab, bool light)
     {
+        var vertical = tab.Contains("-v");
         Palette.ForceLight = light;
         InitApp();
-        var state = DemoState();
+        var state = BuildState(tab);
         using var widget = new TaskbarWidget(() => state);
         widget.StartPosition = FormStartPosition.Manual;
         widget.Location = new Point(60, 60);
@@ -140,8 +257,8 @@ internal static class Preview
         widget.Show();
         var scale = widget.DeviceDpi > 0 ? widget.DeviceDpi / 96.0 : 1.0;
         widget.Size = vertical
-            ? new Size((int)Math.Round(118 * scale), (int)Math.Round(68 * scale))
-            : new Size((int)Math.Round(124 * scale), (int)Math.Round(40 * scale));
+            ? new Size((int)Math.Round(148 * scale), (int)Math.Round(60 * scale))
+            : new Size((int)Math.Round(176 * scale), (int)Math.Round(40 * scale));
         widget.UpdateState(state);
         for (var i = 0; i < 10; i++)
         {
@@ -159,11 +276,11 @@ internal static class Preview
         return 0;
     }
 
-    private static int RunSettings(string outPng, bool light)
+    private static int RunSettings(string outPng, string tab, bool light)
     {
         Palette.ForceLight = light;
         InitApp();
-        using var form = new SettingsForm(DemoState(), _ => { });
+        using var form = new SettingsForm(BuildState(tab), _ => { });
         form.Show();
         for (var i = 0; i < 20; i++)
         {
@@ -194,7 +311,7 @@ internal static class Preview
             new ActionState(IconKind.Failed, "!", 0, null, 0, "failed"),
             new ActionState(IconKind.Unconfigured, "", 0, null, 0, "unconfigured"),
         };
-        using var bmp = new Bitmap(states.Length * 104 + 8, 112);
+        using var bmp = new Bitmap(states.Length * 104 + 8, 224);
         using (var g = Graphics.FromImage(bmp))
         {
             g.Clear(Color.FromArgb(0x2b, 0x2f, 0x38)); // 模拟任务栏底色
@@ -202,9 +319,12 @@ internal static class Preview
             g.PixelOffsetMode = PixelOffsetMode.Half;
             for (var i = 0; i < states.Length; i++)
             {
-                using var ic = IconPainter.Create(states[i]);
-                using var ib = ic.ToBitmap();
-                g.DrawImage(ib, 8 + i * 104, 8, 96, 96);
+                // 第一行：应用图标（默认）；第二行：环形剩余百分比
+                using var app = IconPainter.Create(states[i]);
+                using var appBmp = app.ToBitmap();
+                g.DrawImage(appBmp, 8 + i * 104, 8, 96, 96);
+                using var ring = IconPainter.DrawRingBitmap(states[i], 32);
+                g.DrawImage(ring, 8 + i * 104, 120, 96, 96);
             }
         }
         bmp.Save(outPng, ImageFormat.Png);
