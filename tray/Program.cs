@@ -1,9 +1,18 @@
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace BloodBarTray;
 
 internal static class Program
 {
+    private static readonly IntPtr HwndBroadcast = new(0xFFFF);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterWindowMessage(string lpString);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -22,12 +31,40 @@ internal static class Program
         }
 
         using var mutex = new Mutex(true, "BloodBarTray_SingleInstance", out var created);
-        if (!created) return 0;
+        if (!created)
+        {
+            // 已有实例在运行：通知它打开设置页，而不是静默退出（否则看起来像自己退出了）
+            try
+            {
+                var msg = RegisterWindowMessage("BloodBarTray_ShowSettings");
+                PostMessage(HwndBroadcast, msg, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch
+            {
+                // 忽略
+            }
+            return 0;
+        }
+
+        // 全局异常兜底：不让单个 UI 异常把托盘进程直接打崩
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) => CrashLog.Write("UI", e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            CrashLog.Write("Unhandled", e.ExceptionObject as Exception);
 
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new TrayContext());
+
+        try
+        {
+            Application.Run(new TrayContext());
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Run", ex);
+            return 1;
+        }
         return 0;
     }
 }

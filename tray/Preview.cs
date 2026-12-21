@@ -74,6 +74,8 @@ internal static class Preview
     {
         if (tab == "icons") return RunIcons(outPng, light);
         if (tab == "settings") return RunSettings(outPng, light);
+        if (tab == "widget-h") return RunWidget(outPng, false, light);
+        if (tab == "widget-v") return RunWidget(outPng, true, light);
 
         // 临时把演示状态写入 state.json，结束后恢复
         var path = Storage.StatePath;
@@ -122,6 +124,37 @@ internal static class Preview
         }
         catch { }
 
+        Environment.Exit(0);
+        return 0;
+    }
+
+    private static int RunWidget(string outPng, bool vertical, bool light)
+    {
+        Palette.ForceLight = light;
+        InitApp();
+        var state = DemoState();
+        using var widget = new TaskbarWidget(() => state);
+        widget.StartPosition = FormStartPosition.Manual;
+        widget.Location = new Point(60, 60);
+        widget.SetPreviewOrientation(vertical);
+        widget.Show();
+        var scale = widget.DeviceDpi > 0 ? widget.DeviceDpi / 96.0 : 1.0;
+        widget.Size = vertical
+            ? new Size((int)Math.Round(118 * scale), (int)Math.Round(68 * scale))
+            : new Size((int)Math.Round(124 * scale), (int)Math.Round(40 * scale));
+        widget.UpdateState(state);
+        for (var i = 0; i < 10; i++)
+        {
+            Application.DoEvents();
+            Thread.Sleep(20);
+        }
+        using (var bmp = new Bitmap(widget.Width, widget.Height))
+        {
+            widget.DrawToBitmap(bmp, new Rectangle(0, 0, widget.Width, widget.Height));
+            bmp.Save(outPng, ImageFormat.Png);
+        }
+        Console.WriteLine("saved " + outPng + " size=" + widget.Width + "x" + widget.Height);
+        widget.Close();
         Environment.Exit(0);
         return 0;
     }

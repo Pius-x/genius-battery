@@ -1,36 +1,69 @@
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace BloodBarTray;
 
-/// <summary>托盘图标 + 菜单 + 定时采样 + 弹窗/设置的生命周期</summary>
+/// <summary>托盘图标 + 任务栏组件 + 菜单 + 定时采样 + 面板/设置窗的生命周期</summary>
 public sealed class TrayContext : ApplicationContext
 {
     private readonly NotifyIcon _notify;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _autoStart;
+    private readonly ToolStripMenuItem _themeSystem;
+    private readonly ToolStripMenuItem _themeLight;
+    private readonly ToolStripMenuItem _themeDark;
     private readonly System.Windows.Forms.Timer _timer;
+    private readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 100 };
+    private readonly Control _ui;
+    private readonly MessageWindow _msgWindow;
+
     private PopupForm? _popup;
     private SettingsForm? _settings;
+    private TaskbarWidget? _widget;
     private Task? _sampling;
     private bool _resampleRequested;
-    private long _lastPopupHiddenAt;
     private Icon? _icon;
+
+    // 任务栏组件悬停状态
+    private long _hoverEnterAt;
+    private bool _hoverInWidget;
+    private bool _popupHoverOpen;
+    private int _hoverOutsideTicks;
 
     public AppState CurrentState { get; private set; }
 
     public TrayContext()
     {
         CurrentState = Storage.Load();
+        Palette.ThemeSetting = CurrentState.Settings.Theme;
+
+        // 用于把后台线程结果安全地转回 UI 线程（构造函数里消息循环尚未启动）
+        _ui = new Control();
+        _ = _ui.Handle;
+
+        // 接收 Explorer 广播（TaskbarCreated）与第二个实例的「打开设置」消息
+        _msgWindow = new MessageWindow();
+        _ = _msgWindow.Handle;
+        _msgWindow.TaskbarCreated += OnTaskbarCreated;
+        _msgWindow.ShowSettingsRequested += () => ShowSettings();
 
         _notify = new NotifyIcon { Visible = true };
-        _menu = new ContextMenuStrip();
+        _menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = false };
 
-        var miOpen = new ToolStripMenuItem("打开面板");
-        miOpen.Click += (_, __) => PostToUi(ShowPopup);
         var miSettings = new ToolStripMenuItem("设置…");
-        miSettings.Click += (_, __) => PostToUi(ShowSettings);
+        miSettings.Click += (_, __) => ShowSettings();
         var miRefresh = new ToolStripMenuItem("立即刷新");
-        miRefresh.Click += async (_, __) => await SampleNowAsync();
+        miRefresh.Click += (_, __) => StartSample();
+
+        _themeSystem = new ToolStripMenuItem("跟随系统");
+        _themeLight = new ToolStripMenuItem("浅色");
+        _themeDark = new ToolStripMenuItem("深色");
+        _themeSystem.Click += (_, __) => SetTheme(Palette.ThemeSystem);
+        _themeLight.Click += (_, __) => SetTheme(Palette.ThemeLight);
+        _themeDark.Click += (_, __) => SetTheme(Palette.ThemeDark);
+        var miTheme = new ToolStripMenuItem("主题");
+        miTheme.DropDownItems.AddRange(new ToolStripItem[] { _themeSystem, _themeLight, _themeDark });
+
         _autoStart = new ToolStripMenuItem("开机自启") { CheckOnClick = false };
         _autoStart.Click += (_, __) =>
         {
@@ -40,28 +73,41 @@ public sealed class TrayContext : ApplicationContext
         var miExit = new ToolStripMenuItem("退出");
         miExit.Click += (_, __) => ExitApp();
 
-        _menu.Items.Add(miOpen);
+        _menu.Items.Add(miTheme);
         _menu.Items.Add(miSettings);
-        _menu.Items.Add(miRefresh);
         _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add(miRefresh);
         _menu.Items.Add(_autoStart);
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(miExit);
 
-        var pal = Palette.Current();
-        _menu.Renderer = new MenuPaletteRenderer(pal);
-        _menu.BackColor = pal.Panel;
-        _menu.ForeColor = pal.Text;
-        _menu.ShowImageMargin = false;
+        _menu.Opening += (_, __) =>
+        {
+            _autoStart.Checked = Startup.IsEnabled();
+            UpdateThemeChecks();
+        };
+
+        ApplyMenuTheme();
+        UpdateThemeChecks();
 
         _notify.ContextMenuStrip = _menu;
         _notify.MouseClick += OnTrayMouseClick;
 
         _timer = new System.Windows.Forms.Timer();
-        _timer.Tick += async (_, __) => await SampleNowAsync();
+        _timer.Tick += (_, __) => StartSample();
+        _hoverTimer.Tick += HoverTick;
+
+        CreateWidget();
 
         Apply(CurrentState, bind: false);
 
+        // 首次采样等消息循环启动后在 UI 线程执行（避免构造函数里 await 的续体跑到线程池）
+        Application.Idle += OnFirstIdle;
+    }
+
+    private void OnFirstIdle(object? sender, EventArgs e)
+    {
+        Application.Idle -= OnFirstIdle;
         if (CurrentState.Groups.Count == 0 || CurrentState.Groups.All(g => g.Keys.Count == 0))
         {
             // 首次运行：引导去设置
@@ -69,30 +115,201 @@ public sealed class TrayContext : ApplicationContext
         }
         else if (NeedsSample())
         {
-            _ = SampleNowAsync();
+            StartSample();
         }
     }
 
     private static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-    private static void PostToUi(Action action)
-    {
-        var ctx = SynchronizationContext.Current;
-        if (ctx != null) ctx.Post(_ => action(), null);
-        else action();
-    }
+    // ---------- 托盘 / 组件事件 ----------
 
     private void OnTrayMouseClick(object? sender, MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left) return;
-        // 点托盘时面板先因失焦隐藏（OnDeactivate → Hide），紧跟着的这次点击不再重新打开
-        if (NowMs() - _lastPopupHiddenAt < 350) return;
-        ShowPopup();
+        // 托盘左键：打开设置页（面板由任务栏组件悬停展开）
+        ShowSettings();
+    }
+
+    private void CreateWidget()
+    {
+        var w = new TaskbarWidget(() => CurrentState);
+        w.HoverStarted += OnWidgetHoverStarted;
+        w.HoverEnded += OnWidgetHoverEnded;
+        w.Clicked += ShowSettings;
+        w.ContextMenuRequested += pt => _menu.Show(pt);
+        _widget = w;
+        w.Attach();
+    }
+
+    private void OnTaskbarCreated()
+    {
+        try
+        {
+            // Explorer 重启：托盘图标与嵌入任务栏的组件都会丢，重建
+            _notify.Visible = false;
+            _notify.Visible = true;
+            _popup?.Close();
+            _popup = null;
+            _widget?.Dispose();
+            _widget = null;
+            CreateWidget();
+            _widget?.UpdateState(CurrentState);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("TaskbarCreated", ex);
+        }
+    }
+
+    private void OnWidgetHoverStarted(Rectangle rect)
+    {
+        _hoverInWidget = true;
+        if (_popupHoverOpen) return;
+        _hoverEnterAt = NowMs();
+        _hoverOutsideTicks = 0;
+        if (!_hoverTimer.Enabled) _hoverTimer.Start();
+    }
+
+    private void OnWidgetHoverEnded()
+    {
+        _hoverInWidget = false;
+    }
+
+    private void HoverTick(object? sender, EventArgs e)
+    {
+        try
+        {
+            var cursor = Cursor.Position;
+            var widgetBounds = _widget != null ? _widget.ScreenBounds : Rectangle.Empty;
+            var popupVisible = _popup != null && _popup.Visible;
+            var popupBounds = popupVisible ? _popup!.Bounds : Rectangle.Empty;
+
+            if (!_popupHoverOpen)
+            {
+                if (!_hoverInWidget || !widgetBounds.Contains(cursor))
+                {
+                    _hoverTimer.Stop();
+                    return;
+                }
+                if (NowMs() - _hoverEnterAt < 150) return;
+                ShowHoverPopup(widgetBounds);
+                _popupHoverOpen = true;
+                _hoverOutsideTicks = 0;
+                return;
+            }
+
+            // 已展开：光标离开组件与面板超过约 300ms 后收起
+            var inside = widgetBounds.Contains(cursor) || popupBounds.Contains(cursor);
+            if (inside)
+            {
+                _hoverOutsideTicks = 0;
+                return;
+            }
+            _hoverOutsideTicks++;
+            if (_hoverOutsideTicks < 3) return;
+            _hoverTimer.Stop();
+            _popupHoverOpen = false;
+            if (_popup != null && _popup.Visible) _popup.Hide();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Hover", ex);
+        }
+    }
+
+    private void ShowHoverPopup(Rectangle widgetBounds)
+    {
+        var popup = EnsurePopup();
+        popup.Bind(CurrentState);
+        var screen = Screen.FromRectangle(widgetBounds);
+        var wa = screen.WorkingArea;
+        var w = popup.Width;
+        var h = popup.Height;
+        int x, y;
+
+        if (_widget != null && _widget.IsVertical)
+        {
+            // 竖排任务栏（左/右）：面板出现在任务栏内侧
+            var taskbarOnLeft = widgetBounds.Left < screen.Bounds.Left + screen.Bounds.Width / 2;
+            x = taskbarOnLeft ? wa.Left + 8 : wa.Right - w - 8;
+            y = Math.Clamp(widgetBounds.Bottom - h, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - h - 8));
+        }
+        else
+        {
+            // 横排任务栏（上/下）：面板出现在组件上方（底部任务栏）或下方（顶部任务栏）
+            x = Math.Clamp(widgetBounds.Right - w, wa.Left + 8, Math.Max(wa.Left + 8, wa.Right - w - 8));
+            var taskbarAtTop = widgetBounds.Top < screen.Bounds.Top + screen.Bounds.Height / 2;
+            y = taskbarAtTop ? widgetBounds.Bottom + 8 : widgetBounds.Top - h - 8;
+            y = Math.Clamp(y, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - h - 8));
+        }
+        popup.ShowHover(new Point(x, y));
+    }
+
+    // ---------- 主题 ----------
+
+    private void SetTheme(string theme)
+    {
+        theme = Palette.NormalizeTheme(theme);
+        if (CurrentState.Settings.Theme == theme) return;
+        CurrentState.Settings.Theme = theme;
+        Palette.ThemeSetting = theme;
+        try { Storage.Save(CurrentState); } catch (Exception ex) { CrashLog.Write("SaveTheme", ex); }
+        ApplyThemeToUi(updateSettings: true);
+    }
+
+    /// <summary>设置窗内点选主题：立即持久化并刷新其它界面（设置窗自身已刷新）</summary>
+    private void OnSettingsThemeChanged(string theme)
+    {
+        theme = Palette.NormalizeTheme(theme);
+        CurrentState.Settings.Theme = theme;
+        Palette.ThemeSetting = theme;
+        try { Storage.Save(CurrentState); } catch (Exception ex) { CrashLog.Write("SaveTheme", ex); }
+        ApplyThemeToUi(updateSettings: false);
+    }
+
+    private void ApplyThemeToUi(bool updateSettings)
+    {
+        try
+        {
+            ApplyMenuTheme();
+            UpdateThemeChecks();
+            if (_popup != null && _popup.Visible) _popup.Bind(CurrentState);
+            _widget?.RefreshTheme();
+            if (updateSettings) _settings?.SyncTheme(Palette.ThemeSetting);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("ApplyTheme", ex);
+        }
+    }
+
+    private void ApplyMenuTheme()
+    {
+        var pal = Palette.Current();
+        _menu.Renderer = new MenuPaletteRenderer(pal);
+        _menu.BackColor = pal.Panel;
+        _menu.ForeColor = pal.Text;
+    }
+
+    private void UpdateThemeChecks()
+    {
+        var theme = Palette.ThemeSetting;
+        _themeSystem.Checked = theme == Palette.ThemeSystem;
+        _themeLight.Checked = theme == Palette.ThemeLight;
+        _themeDark.Checked = theme == Palette.ThemeDark;
     }
 
     // ---------- 状态应用 ----------
+
     private void Apply(AppState state, bool bind = true)
     {
+        // 后台线程（采样续体等）调用时切回 UI 线程
+        if (_ui.InvokeRequired)
+        {
+            try { _ui.BeginInvoke(new Action(() => Apply(state, bind))); } catch { }
+            return;
+        }
+
         CurrentState = state;
         var st = Algorithms.ComputeActionState(state);
         var newIcon = IconPainter.Create(st);
@@ -105,7 +322,9 @@ public sealed class TrayContext : ApplicationContext
         _notify.Text = title;
         _autoStart.Checked = Startup.IsEnabled();
         ScheduleTimer();
-        if (bind) _popup?.Bind(state);
+        _widget?.UpdateState(state);
+        // 面板不可见时不重绘；下次弹出会重新 Bind
+        if (bind && _popup != null && _popup.Visible) _popup.Bind(state);
     }
 
     private void ScheduleTimer()
@@ -125,7 +344,26 @@ public sealed class TrayContext : ApplicationContext
         return NowMs() - last >= intervalMs;
     }
 
-    // ---------- 操作 ----------
+    // ---------- 采样 ----------
+
+    private void StartSample()
+    {
+        _ = SafeSampleAsync();
+    }
+
+    /// <summary>所有采样入口的统一包装：异常记日志，不让 async void 把进程带崩</summary>
+    private async Task SafeSampleAsync()
+    {
+        try
+        {
+            await SampleNowAsync();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Sample", ex);
+        }
+    }
+
     public Task SampleNowAsync()
     {
         if (_sampling != null)
@@ -150,9 +388,9 @@ public sealed class TrayContext : ApplicationContext
                 {
                     fresh = await SamplingEngine.SampleAllAsync();
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // 采样异常不影响托盘存活
+                    CrashLog.Write("Sampling", ex);
                 }
                 if (fresh != null) Apply(fresh);
                 if (!_resampleRequested) break;
@@ -168,16 +406,22 @@ public sealed class TrayContext : ApplicationContext
     {
         if (string.IsNullOrEmpty(keyId)) return;
         CurrentState.Settings.IconKeyId = keyId;
-        try { Storage.Save(CurrentState); } catch { }
+        try { Storage.Save(CurrentState); } catch (Exception ex) { CrashLog.Write("SaveIconKey", ex); }
         Apply(CurrentState);
     }
+
+    // ---------- 面板 / 设置窗 ----------
 
     private PopupForm EnsurePopup()
     {
         if (_popup == null)
         {
             var popup = new PopupForm(this);
-            popup.Hidden += () => _lastPopupHiddenAt = NowMs();
+            popup.Hidden += () =>
+            {
+                _popupHoverOpen = false;
+                _hoverTimer.Stop();
+            };
             popup.FormClosed += (_, __) =>
             {
                 if (ReferenceEquals(_popup, popup)) _popup = null;
@@ -214,12 +458,17 @@ public sealed class TrayContext : ApplicationContext
 
     public void ShowSettings()
     {
+        if (_ui.InvokeRequired)
+        {
+            try { _ui.BeginInvoke(new Action(ShowSettings)); } catch { }
+            return;
+        }
         if (_settings != null && !_settings.IsDisposed && _settings.Visible)
         {
             _settings.Activate();
             return;
         }
-        var form = new SettingsForm(CurrentState, OnSettingsSaved);
+        var form = new SettingsForm(CurrentState, OnSettingsSaved, OnSettingsThemeChanged);
         _settings = form;
         form.FormClosed += (_, __) =>
         {
@@ -231,19 +480,74 @@ public sealed class TrayContext : ApplicationContext
 
     private void OnSettingsSaved(AppState newState)
     {
+        var theme = Palette.NormalizeTheme(newState.Settings.Theme);
+        newState.Settings.Theme = theme;
+        var themeChanged = Palette.ThemeSetting != theme;
+        Palette.ThemeSetting = theme;
         Apply(newState);
-        _ = SampleNowAsync();
+        if (themeChanged) ApplyThemeToUi(updateSettings: false);
+        StartSample();
     }
 
     private void ExitApp()
     {
-        _timer.Stop();
-        _popup?.Close();
-        _settings?.Close();
-        _menu.Dispose();
-        _notify.Visible = false;
-        _notify.Dispose();
-        _icon?.Dispose();
-        ExitThread();
+        try
+        {
+            Application.Idle -= OnFirstIdle;
+            _hoverTimer.Stop();
+            _timer.Stop();
+            _popup?.Close();
+            _settings?.Close();
+            _widget?.Dispose();
+            _msgWindow.Dispose();
+            _ui.Dispose();
+            _menu.Dispose();
+            _notify.Visible = false;
+            _notify.Dispose();
+            _icon?.Dispose();
+        }
+        finally
+        {
+            ExitThread();
+        }
+    }
+
+    /// <summary>隐藏顶层消息窗：接收 TaskbarCreated 广播与第二实例的唤起消息</summary>
+    private sealed class MessageWindow : Form
+    {
+        private readonly int _taskbarCreatedMsg;
+        private readonly int _showSettingsMsg;
+
+        public event Action? TaskbarCreated;
+        public event Action? ShowSettingsRequested;
+
+        public MessageWindow()
+        {
+            _taskbarCreatedMsg = (int)RegisterWindowMessage("TaskbarCreated");
+            _showSettingsMsg = (int)RegisterWindowMessage("BloodBarTray_ShowSettings");
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-32000, -32000);
+            Size = new Size(1, 1);
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint RegisterWindowMessage(string lpString);
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == _taskbarCreatedMsg)
+            {
+                TaskbarCreated?.Invoke();
+                return;
+            }
+            if (m.Msg == _showSettingsMsg)
+            {
+                ShowSettingsRequested?.Invoke();
+                return;
+            }
+            base.WndProc(ref m);
+        }
     }
 }

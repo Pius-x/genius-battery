@@ -8,6 +8,9 @@ public static class Storage
     public static readonly int[] Intervals = { 5, 10, 20, 30, 60, 120 };
     public const int HistoryDays = 30;
 
+    // 采样线程与 UI 线程都可能读写 state.json，统一进程内加锁，避免并发写坏文件
+    private static readonly object Gate = new();
+
     public static string DataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BloodBarTray");
 
@@ -22,28 +25,34 @@ public static class Storage
 
     public static AppState Load()
     {
-        try
+        lock (Gate)
         {
-            if (!File.Exists(StatePath)) return new AppState();
-            var json = File.ReadAllText(StatePath);
-            var state = JsonSerializer.Deserialize<AppState>(json, JsonOpts) ?? new AppState();
-            return Normalize(state);
-        }
-        catch
-        {
-            // 文件损坏时保留现场，从空白状态开始
-            try { File.Move(StatePath, StatePath + ".bad", true); } catch { }
-            return new AppState();
+            try
+            {
+                if (!File.Exists(StatePath)) return new AppState();
+                var json = File.ReadAllText(StatePath);
+                var state = JsonSerializer.Deserialize<AppState>(json, JsonOpts) ?? new AppState();
+                return Normalize(state);
+            }
+            catch
+            {
+                // 文件损坏时保留现场，从空白状态开始
+                try { File.Move(StatePath, StatePath + ".bad", true); } catch { }
+                return new AppState();
+            }
         }
     }
 
     public static void Save(AppState state)
     {
-        Directory.CreateDirectory(DataDir);
-        var json = JsonSerializer.Serialize(state, JsonOpts);
-        var tmp = StatePath + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, StatePath, true);
+        lock (Gate)
+        {
+            Directory.CreateDirectory(DataDir);
+            var json = JsonSerializer.Serialize(state, JsonOpts);
+            var tmp = StatePath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, StatePath, true);
+        }
     }
 
     public static AppState Clone(AppState state) =>
@@ -56,6 +65,7 @@ public static class Storage
         state.Latest ??= new Dictionary<string, LatestRecord>();
         state.History ??= new Dictionary<string, Dictionary<string, List<HistoryPoint>>>();
         if (!Intervals.Contains(state.Settings.IntervalMin)) state.Settings.IntervalMin = 10;
+        state.Settings.Theme = Palette.NormalizeTheme(state.Settings.Theme);
         foreach (var g in state.Groups)
         {
             g.Keys ??= new List<KeyConfig>();

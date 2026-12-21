@@ -427,7 +427,7 @@ genius-battery/
 
 ### 14.1 工程与运行
 - `tray/BloodBarTray.csproj`：C# / .NET 10 WinForms（`net10.0-windows`，`UseWindowsForms`），无第三方依赖。
-- 入口 `Program.cs`：单实例 Mutex `BloodBarTray_SingleInstance`；`--selftest` 无 UI 自检（84 项）；`--preview out.png <curve|stats|settings|icons> [light|dark]` 开发用原型截图。
+- 入口 `Program.cs`：单实例 Mutex `BloodBarTray_SingleInstance`（重复启动广播 `BloodBarTray_ShowSettings` 唤起已有实例打开设置页）；全局异常兜底写 `%APPDATA%\BloodBarTray\crash.log`；`--selftest` 无 UI 自检；`--preview out.png <curve|stats|settings|icons|widget-h|widget-v> [light|dark]` 开发用原型截图。
 - 数据文件：`%APPDATA%\BloodBarTray\state.json`（结构与第 3 节 state 一致：`settings / groups / latest / history / lastSampleAt`；camelCase、缩进、省略 null）；损坏时备份 `.bad` 后从空白开始；写入用 tmp 后移动覆盖。
 - 开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 值 `BloodBarTray`，右键菜单可切换。
 - 首次运行（没有分组 / 没有密钥）自动打开设置窗。
@@ -438,21 +438,28 @@ genius-battery/
 - 定时采样：按 `settings.intervalMin`（5/10/20/30/60/120，默认 10）的 WinForms Timer；启动时若距上次采样超过周期立即补采；「立即刷新」与面板刷新按钮共用串行采样（在途时复用同一个 Task）。
 - 采样完成后重读 state.json，只合并在存密钥（防止采样期间配置变更后复活已删密钥）。
 
-### 14.3 托盘图标 / 菜单
+### 14.3 托盘图标 / 任务栏组件 / 菜单
 - 图标：方案 C 同款自绘圆环（32px GDI+ 绘制后转 Icon，Windows 托盘按需缩放）：深色内盘 `#24262c`、环宽 `0.115×size`、数字字号 0.66 / 0.43（3 位）/ 0.72（`!`）；正常三档 + exhausted 暗红轨道 + `0` + failed 红环 + `!` + unconfigured 灰空环；仅判断当前图标展示密钥（`settings.iconKeyId`）。
 - Tooltip：`NotifyIcon.Text`（≤63 字符），文案同扩展 `computeActionState.title`。
-- 左键：在光标上方弹出面板（受屏幕工作区夹紧；350ms 防抖避免面板失焦隐藏后立刻重开）；右键菜单：打开面板 / 设置… / 立即刷新 / 开机自启 / 退出；菜单配色跟随深浅主题。
-- 图标密钥切换（面板顶栏）、采样周期改变即时生效：写 state.json 并刷新图标 / 重排定时器。
+- 左键托盘：打开设置页。右键菜单：主题 ▸（跟随系统 / 浅色 / 深色，勾选当前项）/ 设置… / 立即刷新 / 开机自启 / 退出；菜单配色跟随当前主题。
+- **任务栏监控组件**（`TaskbarWidget.cs`）：贴在任务栏通知区旁边的指标块，指标 A = 剩余百分比（档位色）+ 今日累计消耗 sparkline（当天 00:00–24:00 映射）；鼠标悬停 150ms 展开完整面板（不抢焦点），光标离开组件与面板约 300ms 后收起；左键组件打开设置页，右键组件弹出托盘菜单。
+  - 自适应：横向任务栏（上/下）高度跟随任务栏、宽度按内容随 DPI 自适应（96 DPI 基准 124 逻辑 px）；竖向任务栏（左/右）宽度跟随任务栏厚度（任务栏宽度 - 8）、内容竖排（标签 / 大数字 / 迷你曲线）；统一按逻辑像素绘制并随窗口 DPI 缩放。
+  - 定位：查 `Shell_TrayWnd` 与 `TrayNotifyWnd`，横向放在通知区左侧、竖向放在通知区上方，每秒检查任务栏矩形变化（移动/缩放/DPI 变化）并重新定位。
+  - Win10：`SetParent` 嵌入 `Shell_TrayWnd`（子窗口，随任务栏显隐，不遮挡全屏应用）；Win11（build ≥ 22000）或嵌入失败：退化为贴靠任务栏的 TopMost 悬浮条。
+  - Explorer 重启：监听 `TaskbarCreated` 广播，重建托盘图标与组件。
+- 稳定性：所有采样入口统一 `SafeSampleAsync`（异常记 `crash.log`，不让 `async void` 打崩进程）；采样结果经 `Control.BeginInvoke` 切回 UI 线程再改控件；`Storage.Load/Save` 进程内加锁；隐藏面板不做无谓重绘（弹出时重新 `Bind`）。
 
-### 14.4 面板（PopupForm）与设置窗（SettingsForm）
-- 面板：380px 圆角无边框（Argus 风格：中性深灰底、极淡分隔线、白色主文字 + 灰色次要文字、用色克制）、深 / 浅两套配色（跟随 `AppsUseLightTheme`）。结构自上而下：顶栏（小圆环 + 标题，右侧密钥下拉文本按钮）；hero 区（大号百分比 +「% 剩余」+ 剩余/总额小字，右侧当日累计细 sparkline）；三列指标（剩余 / 已用 / 今日消耗）；红色失败条 / 橙色已用尽条；tab（纯文字 + 选中下划线：当日曲线 / 每日统计）+ 日期导航或 7/14/30 天切换；图表（当日曲线含重置点与今日上限条件线；每日统计柱状图点击跳曲线）；「全部密钥」列表（按当前密钥置顶 + 剩余比例升序，最多 4 行，每行小圆点 + 名称 + 右侧剩余金额 + 余额方向细进度条，可点击切换密钥；其余显示「其余 N 个密钥 合计剩余」）；底栏（设置 / 刷新文本按钮，最小旋转 800ms、成功后 ✓ 禁用 3s / 更新于时间 + 采样周期）。
-- 点击面板外（失焦）或 Esc 隐藏；密钥下拉菜单展开时不隐藏。
-- 设置窗：采样周期下拉、分组选择 + 新增 / 删除、分组名 / Base URL / 只读适配器 `packy`、密钥列表 + 新增 / 删除（二次确认）、密钥名称 / secret（掩码显示、显示明文开关）、取消 / 保存；保存前校验（分组名、URL、密钥名、secret 非空），清理孤儿、修正失效 `iconKeyId`，保存后立即采样一次。
+### 14.4 面板（PopupForm）、设置窗（SettingsForm）与主题
+- 主题：`settings.theme` = `system`（默认，跟随 `AppsUseLightTheme`）/ `light` / `dark`；`Palette.ThemeSetting` + `Palette.Current()` 统一取色；设置页「主题」分段点击立即生效并持久化，托盘右键「主题 ▸」同步；切换后面板、设置窗、菜单、任务栏组件同时刷新。
+- 面板：380px 圆角无边框（Argus 风格：中性深灰底、极淡分隔线、白色主文字 + 灰色次要文字、用色克制）、深 / 浅两套配色。结构自上而下：顶栏（小圆环 + 标题，右侧密钥下拉文本按钮）；hero 区（大号百分比 +「% 剩余」+ 剩余/总额小字，右侧当日累计细 sparkline）；三列指标（剩余 / 已用 / 今日消耗）；红色失败条 / 橙色已用尽条；tab（纯文字 + 选中下划线：当日曲线 / 每日统计）+ 日期导航或 7/14/30 天切换；图表（当日曲线含重置点与今日上限条件线；每日统计柱状图点击跳曲线）；「全部密钥」列表（按当前密钥置顶 + 剩余比例升序，最多 4 行，每行小圆点 + 名称 + 右侧剩余金额 + 余额方向细进度条，可点击切换密钥；其余显示「其余 N 个密钥 合计剩余」）；底栏（设置 / 刷新文本按钮，最小旋转 800ms、成功后 ✓ 禁用 3s / 更新于时间 + 采样周期）。
+- 面板由任务栏组件悬停展开（`ShowWithoutActivation`，不抢焦点）；点击面板内控件后正常激活，点击外部（失焦）或 Esc 隐藏；密钥下拉菜单展开时不隐藏。
+- 设置窗：自绘无边框圆角窗口 + 自定义标题栏（拖动移动 / 关闭） + 三张卡片分区：通用（采样周期下拉、主题分段、开机自启开关）；分组（分组下拉 + 新增/删除、分组名 / Base URL 输入框、只读适配器 `packy`）；密钥（自绘密钥列表 + 名称 / secret 输入框 + 显示明文 + 新增/删除）。底栏取消 / 保存（校验错误在窗内提示，不弹 MessageBox）；保存前校验（分组名、URL、密钥名、secret 非空），清理孤儿、修正失效 `iconKeyId`，保存后立即采样一次。供主程序调用 `ApplyTheme()` / `SyncTheme(theme)`。
 
 ### 14.5 验收（托盘）
 - [ ] `dotnet build tray/BloodBarTray.csproj -c Release` 0 警告 0 错误；`BloodBarTray.exe --selftest` 全部通过
 - [ ] 首次运行打开设置窗；保存分组 + 密钥后托盘出现圆环图标，采样成功显示数字与 tooltip
-- [ ] 左键打开面板（与扩展同款内容），右键菜单各项可用（立即刷新 / 打开面板 / 设置 / 开机自启 / 退出）
-- [ ] 关闭 Chrome 后托盘仍按采样周期更新
+- [ ] 任务栏出现监控组件（横向/竖向停靠均自适应），悬停展开面板、移出收起；右键组件弹菜单；左键组件/托盘打开设置页
+- [ ] 托盘右键菜单：主题（跟随系统/浅色/深色）、设置、立即刷新、开机自启、退出
+- [ ] 设置窗主题分段点击立即切换深浅色，面板/菜单/任务栏组件同步变色；设置窗自绘控件无原生灰色控件
+- [ ] 关闭 Chrome 后托盘仍按采样周期更新；Explorer 重启后图标与组件自动恢复
 - [ ] 采样失败 / 已用尽 / 未配置 / 额度重置 / 跨天回落 / 今日上限线 行为与扩展一致
-- [ ] 深浅主题跟随 Windows 应用主题

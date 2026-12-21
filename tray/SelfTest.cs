@@ -57,6 +57,7 @@ internal static class SelfTest
         TestActionState();
         TestFormats();
         TestStorageHelpers();
+        TestTheme();
         TestAdapter();
 
         Console.WriteLine((_fail == 0 ? "ALL PASS " : "FAILED ") + _pass + " passed, " + _fail + " failed");
@@ -248,6 +249,21 @@ internal static class SelfTest
         Storage.PruneOrphans(state);
         Assert(state.Latest.Keys.SequenceEqual(new[] { "k1" }), "pruneOrphans latest");
         Assert(state.History.Keys.SequenceEqual(new[] { "k1" }), "pruneOrphans history");
+    }
+
+    private static void TestTheme()
+    {
+        Eq(Palette.NormalizeTheme(null), Palette.ThemeSystem, "theme: null -> system");
+        Eq(Palette.NormalizeTheme(""), Palette.ThemeSystem, "theme: 空 -> system");
+        Eq(Palette.NormalizeTheme("weird"), Palette.ThemeSystem, "theme: 非法 -> system");
+        Eq(Palette.NormalizeTheme("light"), Palette.ThemeLight, "theme: light");
+        Eq(Palette.NormalizeTheme("dark"), Palette.ThemeDark, "theme: dark");
+
+        var state = new AppState();
+        state.Settings.Theme = "weird";
+        Storage.Normalize(state);
+        Eq(state.Settings.Theme, Palette.ThemeSystem, "theme: Normalize 修正非法值");
+        Eq(new Settings().Theme, Palette.ThemeSystem, "theme: 默认跟随系统");
     }
 
     private static void TestAdapter()

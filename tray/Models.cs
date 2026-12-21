@@ -4,6 +4,8 @@ public sealed class Settings
 {
     public int IntervalMin { get; set; } = 10;
     public string? IconKeyId { get; set; }
+    /// <summary>主题：system（跟随系统，默认）/ light / dark</summary>
+    public string Theme { get; set; } = "system";
 }
 
 public sealed class KeyConfig

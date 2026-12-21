@@ -86,6 +86,7 @@ public sealed class PopupForm : Form
     private readonly ChipLabel _keyBtn = new();
     private ContextMenuStrip? _keyMenu;
     private bool _keyMenuOpen;
+    private bool _noActivate;
 
     // 提示条
     private readonly BannerLabel _banner = new();
@@ -209,6 +210,17 @@ public sealed class PopupForm : Form
         ApplyPalette();
         RebuildEntries();
         Render();
+    }
+
+    protected override bool ShowWithoutActivation => _noActivate;
+
+    /// <summary>任务栏组件悬停时弹出：不抢焦点，由 TrayContext 的悬停定时器控制收起</summary>
+    public void ShowHover(Point location)
+    {
+        _noActivate = true;
+        Location = location;
+        Show();
+        _noActivate = false;
     }
 
     // ================= 数据 =================

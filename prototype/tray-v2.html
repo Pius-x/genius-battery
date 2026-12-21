@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>血条余额 · 托盘 v2 方案与原型</title>
+<style>
+  :root, html[data-theme="dark"] {
+    --page: #121317;
+    --bg: #15161a;
+    --panel: #1e1f23;
+    --panel-2: #282a2f;
+    --panel-active: #32353c;
+    --line: #2c2e34;
+    --line-strong: #43464f;
+    --text: #f1f2f4;
+    --muted: #8c9199;
+    --faint: #646a74;
+    --green: #3ddc97;
+    --orange: #f5a524;
+    --red: #f2565a;
+    --blue: #59b8ff;
+    --taskbar: #1d1e22;
+    --taskbar-border: #2a2c31;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #2b3646 0%, transparent 62%), linear-gradient(160deg, #1a1d24, #0f1115 72%);
+    --hover: rgba(255,255,255,.055);
+    --shadow: 0 22px 60px rgba(0,0,0,.55), 0 2px 10px rgba(0,0,0,.45);
+    --input: #25272c;
+  }
+  html[data-theme="light"] {
+    --page: #e9ecf0;
+    --bg: #eef0f3;
+    --panel: #f7f8fa;
+    --panel-2: #ebedf1;
+    --panel-active: #dfe3e9;
+    --line: #e2e5ea;
+    --line-strong: #c2c8d2;
+    --text: #1a1c20;
+    --muted: #6a717c;
+    --faint: #98a0ab;
+    --green: #10a36d;
+    --orange: #cc7a05;
+    --red: #d92d20;
+    --blue: #2b7de0;
+    --taskbar: #dfe3ea;
+    --taskbar-border: #cbd1da;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #d5e2f2 0%, transparent 62%), linear-gradient(160deg, #e8edf5, #cfd6e1 72%);
+    --hover: rgba(0,0,0,.045);
+    --shadow: 0 22px 60px rgba(30,40,60,.20), 0 2px 10px rgba(30,40,60,.10);
+    --input: #eef0f4;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text);
+    font: 13px/1.55 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  button { font-family: inherit; color: inherit; }
+  .num { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+
+  .page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 80px; }
+  header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
+  header.top h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: .2px; }
+  header.top .sub { color: var(--muted); font-size: 12.5px; }
+
+  .seg { display: inline-flex; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer; }
+  .seg button.active { background: var(--panel-active); color: var(--text); font-weight: 600; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; margin-bottom: 18px; }
+  .card h2 { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
+  .card .lead { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; }
+
+  /* ===== 计划 ===== */
+  .plan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .plan-item { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .plan-item .pt { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 6px; font-size: 13px; }
+  .plan-item .pt .no { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--panel-active); color: var(--text); font-size: 11px; font-weight: 700; }
+  .plan-item ul { margin: 0; padding-left: 16px; color: var(--muted); font-size: 12px; }
+  .plan-item li { margin: 2px 0; }
+  .plan-item li b { color: var(--text); font-weight: 600; }
+  .plan-note { margin-top: 12px; font-size: 12px; color: var(--muted); background: var(--panel-2); border: 1px dashed var(--line-strong); border-radius: 9px; padding: 9px 12px; }
+  .plan-note b { color: var(--text); }
+  table.cmp { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12px; }
+  table.cmp th, table.cmp td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.cmp th { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+  table.cmp tr:last-child td { border-bottom: 0; }
+  table.cmp .rec { color: var(--green); font-weight: 600; }
+
+  /* ===== 任务栏演示区 ===== */
+  .stage-tools { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; font-size: 12px; color: var(--muted); }
+  .stage-tools label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); }
+  .stage { position: relative; height: 700px; border-radius: 14px; overflow: hidden; background: var(--wall);
+    border: 1px solid var(--line); }
+  .stage .desk-hint { position: absolute; left: 18px; top: 16px; color: var(--muted); font-size: 11.5px; opacity: .8; }
+  .stage .desk-hint b { color: var(--text); font-weight: 600; }
+  .stage .desk-hint div + div { margin-top: 4px; }
+
+  /* taskbar */
+  .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; background: var(--taskbar);
+    border-top: 1px solid var(--taskbar-border); display: flex; align-items: center; padding: 0 6px; gap: 4px; }
+  .win-start { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; font-size: 17px; color: var(--muted); }
+  .tb-spacer { flex: 1; }
+  .tray-area { display: flex; align-items: center; gap: 6px; padding-left: 8px; color: var(--muted); }
+  .tray-icons { display: flex; align-items: center; gap: 5px; }
+  .tray-icons span { width: 16px; height: 16px; border-radius: 3px; background: var(--panel-active); display: inline-block; opacity: .75; }
+  .clock { text-align: center; font-size: 11px; line-height: 1.25; color: var(--text); padding: 0 8px 0 6px; }
+  .clock .d { color: var(--muted); font-size: 10px; }
+
+  /* taskbar widget */
+  .tb-widget { width: 128px; height: 40px; border-radius: 4px; display: flex; align-items: center; gap: 8px;
+    padding: 0 7px 0 9px; cursor: default; transition: background .12s; user-select: none; }
+  .tb-widget:hover { background: var(--hover); }
+  .tbw-txt { display: flex; flex-direction: column; line-height: 1.1; min-width: 42px; }
+  .tbw-label { font-size: 10px; color: var(--muted); }
+  .tbw-val { font-size: 15.5px; font-weight: 700; color: var(--green); letter-spacing: .2px; }
+  .tbw-val span { font-size: 10.5px; font-weight: 600; margin-left: 1px; }
+  .tbw-spark { width: 58px; height: 28px; overflow: visible; }
+
+  /* panel */
+  .panel { position: absolute; right: 12px; bottom: 58px; width: 380px; background: var(--panel);
+    border-radius: 12px; border: 1px solid var(--line); box-shadow: var(--shadow);
+    padding: 0 18px 10px; transition: opacity .16s ease, transform .16s ease; }
+  .panel.off { opacity: 0; transform: translateY(8px); pointer-events: none; }
+  .p-head { height: 44px; display: flex; align-items: center; justify-content: space-between; }
+  .p-title { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 700; }
+  .mini-ring { width: 18px; height: 18px; }
+  .p-key { color: var(--muted); font-size: 12.5px; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+  .p-key:hover { background: var(--hover); color: var(--text); }
+  .p-key .caret { font-size: 10px; margin-left: 2px; }
+
+  .p-hero { display: flex; align-items: flex-start; justify-content: space-between; margin-top: 2px; }
+  .hero-num { font-family: "Segoe UI", sans-serif; font-size: 46px; font-weight: 700; line-height: 1; letter-spacing: -.5px; }
+  .hero-unit { font-family: inherit; font-size: 12.5px; font-weight: 400; color: var(--muted); margin-left: 4px; letter-spacing: 0; }
+  .hero-sub { color: var(--muted); font-size: 12.5px; margin-top: 7px; }
+  .hero-spark { width: 126px; height: 42px; margin-top: 8px; }
+
+  .p-metrics { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 14px; }
+  .p-metrics .m .lbl { color: var(--muted); font-size: 11.5px; }
+  .p-metrics .m .val { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 16.5px; font-weight: 700; margin-top: 2px; }
+
+  .p-sep { height: 1px; background: var(--line); margin: 12px -18px; }
+  .p-tabs { display: flex; align-items: center; justify-content: space-between; height: 30px; margin-top: 1px; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { background: transparent; border: 0; padding: 4px 6px 8px; font-size: 12.5px; color: var(--muted); cursor: pointer; position: relative; }
+  .tab.active { color: var(--text); font-weight: 700; }
+  .tab.active::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 2px; height: 2px; background: var(--text); border-radius: 1px; }
+  .tab-right { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
+  .tab-right.hidden, .p-chart.hidden { display: none; }
+  .tab-right .day { color: var(--text); font-weight: 700; font-size: 12.5px; padding: 0 4px; }
+  .tab-right button { background: transparent; border: 0; color: var(--muted); cursor: pointer; padding: 3px 5px; border-radius: 5px; }
+  .tab-right button:hover { background: var(--hover); color: var(--text); }
+  .tab-right .range.active { color: var(--text); font-weight: 700; }
+  .p-chart { margin-top: 6px; }
+  .chart-svg { width: 100%; height: auto; display: block; }
+
+  .p-list-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin: 2px 0 4px; }
+  .key-row { position: relative; display: flex; align-items: center; height: 38px; padding: 0 6px 0 2px; border-radius: 6px; cursor: pointer; }
+  .key-row:hover { background: var(--hover); }
+  .key-row.selected { background: transparent; }
+  .key-row .dot { width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; flex: none; }
+  .key-row .kname { font-size: 12.5px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .key-row.selected .kname { font-weight: 700; }
+  .key-row .kval { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 12.5px; font-weight: 700; }
+  .key-row .kbar { position: absolute; left: 8px; right: 8px; bottom: 3px; height: 2.5px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .key-row .kbar i { display: block; height: 100%; border-radius: 2px; }
+  .p-rest { display: flex; justify-content: space-between; color: var(--muted); font-size: 11.5px; padding: 6px 8px 0; }
+  .p-foot { display: flex; align-items: center; gap: 2px; height: 34px; }
+  .p-foot .link { background: transparent; border: 0; color: var(--muted); font-size: 12px; padding: 5px 7px; border-radius: 6px; cursor: pointer; }
+  .p-foot .link:hover { background: var(--hover); color: var(--text); }
+  .p-foot .foot-time { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+
+  .dot.c-green { background: var(--green); } .dot.c-red { background: var(--red); } .dot.c-orange { background: var(--orange); }
+
+  /* ===== 设置页 ===== */
+  .set-wrap { display: flex; justify-content: center; padding: 8px 0 4px; }
+  .win { width: 760px; max-width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+  .win-title { height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+  .win-title .tt { font-size: 13.5px; font-weight: 700; }
+  .win-title .win-close { margin-left: auto; background: transparent; border: 0; color: var(--muted); font-size: 13px; width: 28px; height: 28px; border-radius: 6px; cursor: pointer; }
+  .win-title .win-close:hover { background: var(--red); color: #fff; }
+  .win-body { padding: 16px 18px 6px; display: flex; flex-direction: column; gap: 12px; }
+  .card2 { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 14px; }
+  .card2 .card-h { font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: .5px; margin-bottom: 10px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+  .row:last-child { margin-bottom: 0; }
+  .row > label { width: 74px; flex: none; color: var(--muted); font-size: 12px; }
+  .hint { color: var(--faint); font-size: 11.5px; }
+  .select, .input { background: var(--input); border: 1px solid var(--line); border-radius: 6px; height: 30px;
+    display: flex; align-items: center; padding: 0 9px; font-size: 12px; color: var(--text); }
+  .select { width: 168px; justify-content: space-between; cursor: pointer; }
+  .select .caret { font-size: 9px; color: var(--muted); }
+  .input { width: 100%; }
+  .input.mono { font-family: Consolas, "Microsoft YaHei UI", monospace; font-size: 12px; }
+  .btn { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 6px;
+    height: 30px; padding: 0 12px; font-size: 12px; cursor: pointer; }
+  .btn:hover { background: var(--panel-active); }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; padding: 0 18px; }
+  .btn.danger { color: var(--red); }
+  .btn.danger:hover { background: rgba(242,86,90,.12); }
+  .chip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; font-size: 11.5px; color: var(--muted); }
+  .toggle { width: 38px; height: 22px; border-radius: 11px; background: var(--line-strong); position: relative; cursor: pointer; flex: none; }
+  .toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .toggle.on { background: var(--green); }
+  .toggle.on::after { left: 19px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field > label { display: block; color: var(--muted); font-size: 11.5px; margin-bottom: 4px; }
+  .key-editor { display: grid; grid-template-columns: 280px 1fr; gap: 14px; }
+  .klist { border: 1px solid var(--line); border-radius: 8px; background: var(--input); padding: 4px; height: 176px; overflow: auto; }
+  .kitem { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+  .kitem:hover { background: var(--hover); }
+  .kitem.selected { background: var(--panel-active); }
+  .kitem .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .kitem .kn { font-size: 12px; font-weight: 600; }
+  .kitem .km { font-size: 10.5px; color: var(--muted); font-family: Consolas, monospace; margin-top: 1px; }
+  .kform { display: flex; flex-direction: column; gap: 9px; }
+  .row2 { display: flex; gap: 10px; align-items: flex-end; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .check .cb { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line-strong); background: var(--input); }
+  .kform-actions { display: flex; gap: 8px; }
+  .win-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+  .win-foot .hint { margin-right: auto; }
+
+  /* ===== 托盘菜单 ===== */
+  .menu-demo { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+  .ctxmenu { width: 190px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 0; box-shadow: var(--shadow); }
+  .menu-group { display: flex; align-items: flex-start; gap: 6px; }
+  .mi { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; font-size: 12px; cursor: pointer; color: var(--text); }
+  .mi:hover { background: var(--panel-active); }
+  .mi .arrow { color: var(--muted); font-size: 10px; }
+  .mi .check { color: var(--green); font-weight: 700; }
+  .mi.sep { height: 1px; padding: 0; margin: 4px 0; background: var(--line); pointer-events: none; }
+  .submenu { width: 150px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 0; box-shadow: var(--shadow); }
+  .submenu .mi { padding: 6px 12px; }
+  .menu-note { flex: 1; min-width: 240px; color: var(--muted); font-size: 12px; }
+  .menu-note ul { padding-left: 16px; margin: 6px 0 0; }
+  .menu-note b { color: var(--text); }
+  .kbd { font-family: Consolas, monospace; background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+
+  @media (max-width: 860px) {
+    .plan-grid, .key-editor, .grid2 { grid-template-columns: 1fr; }
+    .panel { right: 0; left: 0; width: auto; margin: 0 auto; max-width: 380px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="top">
+    <div>
+      <h1>血条余额 · 托盘 v2 方案与原型</h1>
+      <div class="sub">问题修复计划 + 任务栏监控组件 + 新设置页（单页原型，主题可切换）</div>
+    </div>
+    <div class="seg" aria-label="原型主题">
+      <button data-theme-set="system">跟随系统</button>
+      <button data-theme-set="light">浅色</button>
+      <button data-theme-set="dark" class="active">深色</button>
+    </div>
+  </header>
+
+  <!-- ============ 计划 ============ -->
+  <section class="card">
+    <h2>计划</h2>
+    <p class="lead">4 个问题逐项对应方案；实现顺序：先修稳定性（3）→ 主题（1）→ 新设置页（2）→ 任务栏组件（4）。</p>
+
+    <div class="plan-grid">
+      <div class="plan-item">
+        <div class="pt"><span class="no">1</span>主题切换（设置页）</div>
+        <ul>
+          <li><code>settings.theme</code> 新增：<b>system / light / dark</b>（默认 system），写入 <code>state.json</code>。</li>
+          <li>设置页「外观」分段控件：<b>跟随系统 / 浅色 / 深色</b>，点选立即生效并持久化（无需保存）。</li>
+          <li>托盘右键菜单加「主题 ▸」子菜单，随时可切。</li>
+          <li>切换后：面板、设置窗、右键菜单、任务栏组件、托盘图标提示 同步换色。</li>
+        </ul>
+      </div>
+
+      <div class="plan-item">
+        <div class="pt"><span class="no">2</span>设置页 UI 重做</div>
+        <ul>
+          <li>与面板一致的自绘无边框窗口：圆角 12px + 阴影 + 自定义标题栏（小圆环 + 标题 + 关闭）。</li>
+          <li>内容分三张卡片：<b>通用</b>（采样周期 / 主题 / 开机自启）、<b>分组</b>（分组名 / Base URL / 适配器）、<b>密钥</b>（列表 + 编辑区 / 掩码 / 显示明文）。</li>
+          <li>输入框、下拉、分段、开关、按钮全部自绘，不再使用 WinForms 默认控件（原版灰白下拉箭头、边框粗糙）。</li>
+          <li>底部操作栏：左侧提示、右侧取消 / 保存（蓝色主按钮）；校验错误用面板内提示条，不弹系统 MessageBox。</li>
+        </ul>
+      </div>
+
+      <div class="plan-item">
+        <div class="pt"><span class="no">3</span>卡死 / 自己退出（稳定性）</div>
+        <ul>
+          <li><b>根因排查</b>（代码审查发现）：① 定时器 / 菜单 / 刷新等 <code>async void</code> 入口里 <code>Apply()</code> 在 try 外，任何 UI 异常直接崩进程；② 采样线程与 UI 线程并发写 <code>state.json</code> 无锁；③ 隐藏的面板每次采样都重绘、每次 Render 重建布局/圆角 Region；④ 单实例 Mutex 冲突时静默 <code>return 0</code>（看起来像自己退出）；⑤ 无全局异常处理和日志。</li>
+          <li><b>修复</b>：加 <code>Application.ThreadException</code> + <code>AppDomain.UnhandledException</code> 兜底并写 <code>%APPDATA%\BloodBarTray\crash.log</code>；所有 async 入口统一 try/catch；采样结果用 <code>BeginInvoke</code> 回 UI 线程；<code>Storage</code> 加进程内锁 + 原子写重试；隐藏面板标脏、显示时再刷新；字体/画刷缓存复用；单实例冲突改为唤起已有实例；监听 <code>TaskbarCreated</code>（Explorer 重启自动重建托盘与组件）。</li>
+        </ul>
+      </div>
+
+      <div class="plan-item">
+        <div class="pt"><span class="no">4</span>任务栏监控组件（Argus 风格）</div>
+        <ul>
+          <li>任务栏常驻小块（通知区左侧，约 128×40），样式与 Argus 任务栏块一致：小标签 + 大数字 + sparkline。</li>
+          <li><b>鼠标悬停</b> → 弹出完整面板（现在的 380px 面板），移出后自动收起；点击组件可固定/切换密钥。</li>
+          <li>右键组件菜单：切换密钥 / 立即刷新 / 设置… / 主题 / 隐藏组件 / 退出。</li>
+          <li>Win10 用 <code>SetParent</code> 嵌入 <code>Shell_TrayWnd</code>；Win11 不支持嵌入 → 自动降级为贴靠任务栏的 TopMost 悬浮条（跟随任务栏位置/DPI/自动隐藏）。</li>
+          <li>托盘保留右键菜单（主题、设置…、立即刷新、开机自启、退出）；左键弹面板保留为兜底入口。</li>
+        </ul>
+      </div>
+    </div>
+
+    <table class="cmp">
+      <thead>
+        <tr>
+          <th style="width:120px">任务栏组件指标</th>
+          <th>显示内容</th>
+          <th>优点</th>
+          <th>缺点</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="rec">A · 推荐</td>
+          <td><b>剩余 63%</b> + 颜色档位 + 今日累计消耗 sparkline（悬停看金额与明细）</td>
+          <td>一眼看余额和趋势，与 Argus 的「CPU / 8% / 曲线」结构一致，宽约 128px</td>
+          <td>不直接显示金额（悬停可见）</td>
+        </tr>
+        <tr>
+          <td>B · 今日上限进度</td>
+          <td>今日消耗 / 今日上限：<b>¥36.4 / ¥39.1</b> + 进度条</td>
+          <td>直接看出今天是否快超上限</td>
+          <td>看不到余额，今天没消耗时无信息量</td>
+        </tr>
+        <tr>
+          <td>C · 纯数字</td>
+          <td>剩余 63% + ¥315.6（无曲线）</td>
+          <td>最省空间</td>
+          <td>没有 Argus 那种曲线感</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="plan-note">
+      <b>待确认：</b>① 任务栏组件指标选 <b>A</b>（推荐）还是 B / C？② 组件宽度 128px、悬停 150ms 展开是否合适？③ 托盘左键是否保留弹面板，还是只留右键菜单？
+    </div>
+  </section>
+
+  <!-- ============ 任务栏监控组件 ============ -->
+  <section class="card">
+    <h2>1 · 任务栏监控组件 + 悬停面板</h2>
+    <p class="lead">鼠标移到任务栏组件上展开完整面板（原型默认固定展开，可取消勾选体验悬停）。任务栏与面板均为实际尺寸：任务栏 48px、组件 128×40、面板 380px。</p>
+
+    <div class="stage-tools">
+      <label><input type="checkbox" id="pinPanel" checked> 固定展开面板</label>
+      <span>取消勾选后：鼠标移入任务栏组件展开，移出收起</span>
+    </div>
+
+    <div class="stage">
+      <div class="desk-hint">
+        <div><b>任务栏监控组件</b> · 代码 128×40，贴在通知区左侧</div>
+        <div>主指标「剩余 %」+ 档位色 + 今日累计消耗 sparkline</div>
+      </div>
+
+      <!-- 弹出面板（实际 380px 宽） -->
+      <div class="panel" id="popupPanel">
+        <div class="p-head">
+          <div class="p-title">
+            <svg class="mini-ring" viewBox="0 0 22 22" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" fill="none" stroke="var(--line-strong)" stroke-width="2.4"/>
+              <circle cx="11" cy="11" r="7" fill="none" stroke="var(--green)" stroke-width="2.4"
+                      stroke-linecap="round" stroke-dasharray="27.7 44" transform="rotate(-90 11 11)"/>
+            </svg>
+            <span>血条余额</span>
+          </div>
+          <div class="p-key">Packy 主账号 / 令牌 A <span class="caret">▾</span></div>
+        </div>
+
+        <div class="p-hero">
+          <div>
+            <div class="hero-num">63<span class="hero-unit">% 剩余</span></div>
+            <div class="hero-sub">剩余 ¥315.6 / 501 元</div>
+          </div>
+          <svg class="hero-spark" viewBox="0 0 126 42" aria-hidden="true">
+            <defs>
+              <linearGradient id="heroArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="var(--green)" stop-opacity=".22"/>
+                <stop offset="1" stop-color="var(--green)" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <path d="M2 37.5 L47 17.8 L59.5 8.9 L59.5 38 L2 38 Z" fill="url(#heroArea)"/>
+            <polyline points="2,37.5 47,17.8 59.5,8.9" fill="none" stroke="var(--green)" stroke-width="1.6"
+                      stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="59.5" cy="8.9" r="2.2" fill="var(--green)"/>
+          </svg>
+        </div>
+
+        <div class="p-metrics">
+          <div class="m"><div class="lbl">剩余</div><div class="val">¥315.6</div></div>
+          <div class="m"><div class="lbl">已用</div><div class="val">¥185.4</div></div>
+          <div class="m"><div class="lbl">今日消耗</div><div class="val">+¥36.40</div></div>
+        </div>
+
+        <div class="p-sep"></div>
+
+        <div class="p-tabs">
+          <div class="tabs">
+            <button class="tab active" data-tab="curve">当日曲线</button>
+            <button class="tab" data-tab="stats">每日统计</button>
+          </div>
+          <div class="tab-right" id="tabRightCurve">
+            <button aria-label="前一天">‹</button>
+            <span class="day">12-21 今天</span>
+            <button aria-label="后一天">›</button>
+          </div>
+          <div class="tab-right hidden" id="tabRightStats">
+            <button class="range active">近 7 天</button>
+            <button class="range">近 14 天</button>
+            <button class="range">近 30 天</button>
+          </div>
+        </div>
+
+        <div class="p-chart" id="chartCurve">
+          <svg class="chart-svg" viewBox="0 0 344 150" role="img" aria-label="当日累计消耗曲线">
+            <defs>
+              <linearGradient id="curveArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="var(--green)" stop-opacity=".24"/>
+                <stop offset="1" stop-color="var(--green)" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <g stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity=".85">
+              <line x1="34" y1="10" x2="336" y2="10"/>
+              <line x1="34" y1="39.5" x2="336" y2="39.5"/>
+              <line x1="34" y1="69" x2="336" y2="69"/>
+              <line x1="34" y1="98.5" x2="336" y2="98.5"/>
+            </g>
+            <line x1="34" y1="128" x2="336" y2="128" stroke="var(--line)" stroke-width="1"/>
+            <g fill="var(--muted)" font-size="8.5" class="num" text-anchor="end">
+              <text x="29" y="13">40</text>
+              <text x="29" y="42.5">30</text>
+              <text x="29" y="72">20</text>
+              <text x="29" y="101.5">10</text>
+              <text x="29" y="131">0</text>
+            </g>
+            <text x="0" y="10" fill="var(--faint)" font-size="7.5">元</text>
+            <g fill="var(--muted)" font-size="8.5" class="num" text-anchor="middle">
+              <text x="34" y="144">0点</text>
+              <text x="109.5" y="144">6点</text>
+              <text x="185" y="144">12点</text>
+              <text x="260.5" y="144">18点</text>
+              <text x="336" y="144">24点</text>
+            </g>
+            <path d="M34 126.3 L147.25 53.66 L178.7 20.62 L178.7 128 L34 128 Z" fill="url(#curveArea)"/>
+            <polyline points="34,126.3 147.25,53.66 178.7,20.62" fill="none" stroke="var(--green)"
+                      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="178.7" cy="20.62" r="3" fill="var(--green)"/>
+            <line x1="34" y1="12.6" x2="336" y2="12.6" stroke="var(--blue)" stroke-width="1.2" stroke-dasharray="4 3"/>
+            <text x="40" y="22" fill="var(--blue)" font-size="8.5"
+                  paint-order="stroke" stroke="var(--panel)" stroke-width="3">今日上限 ¥39.11 · 剩 9 工作日</text>
+          </svg>
+        </div>
+
+        <div class="p-chart hidden" id="chartStats">
+          <svg class="chart-svg" viewBox="0 0 344 150" role="img" aria-label="近 7 天每日消耗柱状图">
+            <g stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity=".85">
+              <line x1="34" y1="10" x2="336" y2="10"/>
+              <line x1="34" y1="39.5" x2="336" y2="39.5"/>
+              <line x1="34" y1="69" x2="336" y2="69"/>
+              <line x1="34" y1="98.5" x2="336" y2="98.5"/>
+            </g>
+            <line x1="34" y1="128" x2="336" y2="128" stroke="var(--line)" stroke-width="1"/>
+            <g fill="var(--muted)" font-size="8.5" class="num" text-anchor="end">
+              <text x="29" y="13">40</text>
+              <text x="29" y="42.5">30</text>
+              <text x="29" y="72">20</text>
+              <text x="29" y="101.5">10</text>
+              <text x="29" y="131">0</text>
+            </g>
+            <text x="0" y="10" fill="var(--faint)" font-size="7.5">元</text>
+            <!-- bars: 12-15..12-21 -->
+            <rect x="56" y="128" width="0" height="0" fill="var(--green)" opacity=".45"/>
+            <rect x="174" y="99.4" width="22" height="28.6" rx="2.5" fill="var(--green)" opacity=".45"/>
+            <rect x="217.1" y="92.6" width="22" height="35.4" rx="2.5" fill="var(--green)" opacity=".45"/>
+            <rect x="260.3" y="69" width="22" height="59" rx="2.5" fill="var(--green)" opacity=".45"/>
+            <rect x="303.4" y="20.6" width="22" height="107.4" rx="2.5" fill="var(--green)"/>
+            <circle cx="185" cy="96" r="1.8" fill="var(--orange)"/>
+            <g fill="var(--muted)" font-size="8" class="num" text-anchor="middle">
+              <text x="55.1" y="143">12-15</text>
+              <text x="98.3" y="143">12-16</text>
+              <text x="141.4" y="143">12-17</text>
+              <text x="184.6" y="143">12-18</text>
+              <text x="227.7" y="143">12-19</text>
+              <text x="270.9" y="143">12-20</text>
+              <text x="314" y="143">12-21</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="p-sep"></div>
+
+        <div class="p-list-head"><span>全部密钥</span><span>剩余</span></div>
+        <div class="p-keys">
+          <div class="key-row selected">
+            <span class="dot c-green"></span><span class="kname">令牌 A</span><span class="kval">¥315.6</span>
+            <div class="kbar"><i style="width:63%;background:var(--green)"></i></div>
+          </div>
+          <div class="key-row">
+            <span class="dot c-red"></span><span class="kname">旧令牌</span><span class="kval">¥0</span>
+            <div class="kbar"><i style="width:0%;background:var(--red)"></i></div>
+          </div>
+          <div class="key-row">
+            <span class="dot c-red"></span><span class="kname">测试令牌</span><span class="kval">¥20.00</span>
+            <div class="kbar"><i style="width:10%;background:var(--red)"></i></div>
+          </div>
+          <div class="key-row">
+            <span class="dot c-orange"></span><span class="kname">令牌 B</span><span class="kval">¥170.1</span>
+            <div class="kbar"><i style="width:34%;background:var(--orange)"></i></div>
+          </div>
+        </div>
+        <div class="p-rest"><span>其余 1 个密钥</span><span>合计剩余 ¥400.0</span></div>
+
+        <div class="p-sep"></div>
+
+        <div class="p-foot">
+          <button class="link">⚙ 设置</button>
+          <button class="link">↻ 刷新</button>
+          <span class="foot-time">更新于 11:30 · 每 10 分钟</span>
+        </div>
+      </div>
+
+      <!-- 模拟任务栏 -->
+      <div class="taskbar">
+        <div class="win-start">⊞</div>
+        <div class="tb-spacer"></div>
+
+        <div class="tb-widget" id="tbWidget" title="剩余 ¥315.6 / 501 元 · 今日 +¥36.40">
+          <div class="tbw-txt">
+            <div class="tbw-label">剩余</div>
+            <div class="tbw-val num">63<span>%</span></div>
+          </div>
+          <svg class="tbw-spark" viewBox="0 0 64 28" aria-hidden="true">
+            <defs>
+              <linearGradient id="tbArea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="var(--green)" stop-opacity=".26"/>
+                <stop offset="1" stop-color="var(--green)" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <path d="M2 24.7 L23.75 11.14 L29.79 4.98 L29.79 26 L2 26 Z" fill="url(#tbArea)"/>
+            <polyline points="2,24.7 23.75,11.14 29.79,4.98" fill="none" stroke="var(--green)" stroke-width="1.5"
+                      stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="29.79" cy="4.98" r="1.7" fill="var(--green)"/>
+          </svg>
+        </div>
+
+        <div class="tray-area">
+          <div class="tray-icons"><span></span><span></span><span></span></div>
+          <div class="clock"><div>11:30</div><div class="d">2026/12/21</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 新设置页 ============ -->
+  <section class="card">
+    <h2>2 · 设置页（新 UI 原型）</h2>
+    <p class="lead">统一样式：圆角卡片分区 + 自绘控件；主题分段可直接点选，联动整个原型切换深浅色。</p>
+
+    <div class="set-wrap">
+      <div class="win">
+        <div class="win-title">
+          <svg class="mini-ring" viewBox="0 0 22 22" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--line-strong)" stroke-width="2.4"/>
+            <circle cx="11" cy="11" r="7" fill="none" stroke="var(--green)" stroke-width="2.4"
+                    stroke-linecap="round" stroke-dasharray="27.7 44" transform="rotate(-90 11 11)"/>
+          </svg>
+          <span class="tt">血条余额 · 设置</span>
+          <button class="win-close" aria-label="关闭">✕</button>
+        </div>
+
+        <div class="win-body">
+          <!-- 通用 -->
+          <div class="card2">
+            <div class="card-h">通用</div>
+            <div class="row">
+              <label>采样周期</label>
+              <div class="select">每 10 分钟 <span class="caret">▾</span></div>
+              <span class="hint">每 10 分钟自动采样一次 · 可选 5/10/20/30/60/120 分钟</span>
+            </div>
+            <div class="row">
+              <label>主题</label>
+              <div class="seg">
+                <button data-theme-set="system">跟随系统</button>
+                <button data-theme-set="light">浅色</button>
+                <button data-theme-set="dark" class="active">深色</button>
+              </div>
+              <span class="hint">点选立即生效，同步应用到面板 / 任务栏组件 / 菜单</span>
+            </div>
+            <div class="row">
+              <label>开机自启</label>
+              <div class="toggle on" role="switch" aria-checked="true"></div>
+              <span class="hint">登录 Windows 后自动启动托盘与任务栏组件</span>
+            </div>
+          </div>
+
+          <!-- 分组 -->
+          <div class="card2">
+            <div class="card-h">分组</div>
+            <div class="row">
+              <label>当前分组</label>
+              <div class="select" style="width: 200px">Packy 主账号 <span class="caret">▾</span></div>
+              <button class="btn">新增分组</button>
+              <button class="btn danger">删除分组</button>
+            </div>
+            <div class="grid2">
+              <div class="field"><label>分组名</label><div class="input">Packy 主账号</div></div>
+              <div class="field"><label>Base URL</label><div class="input mono">https://www.packyapi.net</div></div>
+            </div>
+            <div class="row" style="margin-top:9px">
+              <label>适配器</label>
+              <span class="chip">packy</span>
+              <span class="hint">只读（后续可扩展其它适配器）</span>
+            </div>
+          </div>
+
+          <!-- 密钥 -->
+          <div class="card2">
+            <div class="card-h">密钥</div>
+            <div class="key-editor">
+              <div class="klist" id="keyList">
+                <div class="kitem selected" data-key="k1">
+                  <span class="dot c-green"></span>
+                  <div><div class="kn">令牌 A</div><div class="km">sk-dem••••••••••0000</div></div>
+                </div>
+                <div class="kitem" data-key="k2">
+                  <span class="dot c-orange"></span>
+                  <div><div class="kn">令牌 B</div><div class="km">sk-dem••••••••••0000</div></div>
+                </div>
+                <div class="kitem" data-key="k3">
+                  <span class="dot c-red"></span>
+                  <div><div class="kn">旧令牌</div><div class="km">sk-dem••••••••••0000</div></div>
+                </div>
+                <div class="kitem" data-key="k4">
+                  <span class="dot c-green"></span>
+                  <div><div class="kn">备用令牌</div><div class="km">sk-dem••••••••••0000</div></div>
+                </div>
+              </div>
+              <div class="kform">
+                <div class="row2">
+                  <div class="field" style="width:150px"><label>密钥名称</label><div class="input" id="fName">令牌 A</div></div>
+                  <div class="field" style="flex:1"><label>Secret</label><div class="input mono" id="fSecret">••••••••••••••••</div></div>
+                </div>
+                <label class="check" id="showPlain"><span class="cb"></span> 显示明文</label>
+                <div class="kform-actions">
+                  <button class="btn">添加密钥</button>
+                  <button class="btn danger">删除密钥</button>
+                </div>
+                <span class="hint">密钥仅保存在本机 %APPDATA%\BloodBarTray\state.json</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="win-foot">
+          <span class="hint">保存后立即按新配置采样一次</span>
+          <button class="btn">取消</button>
+          <button class="btn primary">保存</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 托盘菜单 ============ -->
+  <section class="card">
+    <h2>3 · 托盘右键菜单（精简）</h2>
+    <p class="lead">托盘的日常交互以右键菜单为主入口；左键点击托盘仍可弹出面板（可去掉）。菜单配色跟随主题。</p>
+
+    <div class="menu-demo">
+      <div class="menu-group">
+        <div class="ctxmenu">
+          <div class="mi"><span>主题</span><span class="arrow">▸</span></div>
+          <div class="mi"><span>设置…</span><span></span></div>
+          <div class="mi sep"></div>
+          <div class="mi"><span>立即刷新</span><span></span></div>
+          <div class="mi"><span>开机自启</span><span class="check">✓</span></div>
+          <div class="mi sep"></div>
+          <div class="mi"><span>退出</span><span></span></div>
+        </div>
+        <div class="submenu">
+          <div class="mi"><span>跟随系统</span><span class="check">✓</span></div>
+          <div class="mi"><span>浅色</span><span></span></div>
+          <div class="mi"><span>深色</span><span></span></div>
+        </div>
+      </div>
+
+      <div class="menu-note">
+        <b>变更要点</b>
+        <ul>
+          <li>「主题 ▸」子菜单：跟随系统 / 浅色 / 深色（与设置页同一份 <code>theme</code> 设置）。</li>
+          <li>「设置…」打开新设置页。</li>
+          <li>「立即刷新」「开机自启」「退出」保留。</li>
+          <li>主展示入口变为任务栏监控组件（悬停展开面板）。</li>
+          <li>Explorer 重启后自动重建托盘图标与任务栏组件（监听 <code>TaskbarCreated</code>）。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var choice = 'dark';
+    var q = new URLSearchParams(location.search).get('theme');
+    if (q === 'system' || q === 'light' || q === 'dark') choice = q;
+    var mq = window.matchMedia('(prefers-color-scheme: light)');
+
+    function applyTheme() {
+      var effective = choice === 'system' ? (mq.matches ? 'light' : 'dark') : choice;
+      root.dataset.theme = effective;
+      document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.themeSet === choice);
+      });
+    }
+
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        choice = b.dataset.themeSet;
+        applyTheme();
+      });
+    });
+    if (mq.addEventListener) mq.addEventListener('change', applyTheme);
+    applyTheme();
+
+    // 面板 tab 切换
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.addEventListener('click', function () {
+        document.querySelectorAll('.tab').forEach(function (x) { x.classList.toggle('active', x === t); });
+        var isCurve = t.dataset.tab === 'curve';
+        document.getElementById('chartCurve').classList.toggle('hidden', !isCurve);
+        document.getElementById('chartStats').classList.toggle('hidden', isCurve);
+        document.getElementById('tabRightCurve').classList.toggle('hidden', !isCurve);
+        document.getElementById('tabRightStats').classList.toggle('hidden', isCurve);
+      });
+    });
+
+    // 悬停展开 / 固定展开
+    var panel = document.getElementById('popupPanel');
+    var widget = document.getElementById('tbWidget');
+    var pin = document.getElementById('pinPanel');
+    var hideTimer = null;
+
+    function setOpen(open) {
+      clearTimeout(hideTimer);
+      panel.classList.toggle('off', !open);
+    }
+    function scheduleClose() {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(function () {
+        if (!pin.checked) panel.classList.add('off');
+      }, 350);
+    }
+    pin.addEventListener('change', function () {
+      if (pin.checked) setOpen(true); else setOpen(false);
+    });
+    widget.addEventListener('mouseenter', function () { setOpen(true); });
+    widget.addEventListener('mouseleave', function () { if (!pin.checked) scheduleClose(); });
+    panel.addEventListener('mouseenter', function () { clearTimeout(hideTimer); });
+    panel.addEventListener('mouseleave', function () { if (!pin.checked) scheduleClose(); });
+
+    // 设置页密钥切换（演示）
+    var keys = {
+      k1: { name: '令牌 A', secret: 'sk-demonstration-secret-0000' },
+      k2: { name: '令牌 B', secret: 'sk-demonstration-secret-1111' },
+      k3: { name: '旧令牌', secret: 'sk-demonstration-secret-2222' },
+      k4: { name: '备用令牌', secret: 'sk-demonstration-secret-3333' }
+    };
+    var showPlain = false;
+    var fName = document.getElementById('fName');
+    var fSecret = document.getElementById('fSecret');
+    var currentKey = 'k1';
+    function renderKey() {
+      var k = keys[currentKey];
+      fName.textContent = k.name;
+      fSecret.textContent = showPlain ? k.secret : k.secret.slice(0, 6) + '••••••••••' + k.secret.slice(-4);
+    }
+    document.querySelectorAll('#keyList .kitem').forEach(function (it) {
+      it.addEventListener('click', function () {
+        currentKey = it.dataset.key;
+        document.querySelectorAll('#keyList .kitem').forEach(function (x) {
+          x.classList.toggle('selected', x === it);
+        });
+        renderKey();
+      });
+    });
+    document.getElementById('showPlain').addEventListener('click', function () {
+      showPlain = !showPlain;
+      document.getElementById('showPlain').querySelector('.cb').style.background = showPlain ? 'var(--blue)' : '';
+      renderKey();
+    });
+    renderKey();
+  })();
+</script>
+</body>
+</html>
