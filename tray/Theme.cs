@@ -97,6 +97,30 @@ public sealed class Palette
         return true;
     }
 
+    /// <summary>Windows 任务栏主题（SystemUsesLightTheme：1 浅色 / 0 深色），与应用主题（AppsUseLightTheme）互相独立</summary>
+    public static bool IsSystemTaskbarLight()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            var v = key?.GetValue("SystemUsesLightTheme");
+            if (v is int i) return i != 0;
+        }
+        catch
+        {
+            // 读取失败时退回应用主题
+        }
+        return IsSystemLight();
+    }
+
+    /// <summary>任务栏组件配色：跟随任务栏自身深浅（深色任务栏不会出现白块）</summary>
+    public static Palette ForTaskbar()
+    {
+        if (ForceLight.HasValue) return ForceLight.Value ? Light : Dark;
+        return IsSystemTaskbarLight() ? Light : Dark;
+    }
+
     public const string ThemeSystem = "system";
     public const string ThemeLight = "light";
     public const string ThemeDark = "dark";

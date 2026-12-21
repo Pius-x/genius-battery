@@ -61,6 +61,17 @@ public sealed class TaskbarWidget : Form
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
     private readonly Func<AppState?> _stateProvider;
     private readonly System.Windows.Forms.Timer _placeTimer = new() { Interval = 1000 };
     private Palette _pal;
@@ -68,10 +79,18 @@ public sealed class TaskbarWidget : Form
     private bool _vertical;
     private bool _embedded;
     private bool _hover;
-    private Rectangle _lastTaskbar = Rectangle.Empty;
-    private Rectangle _lastNotify = Rectangle.Empty;
+
+    // 上次定位结果（用于避免重复 SetWindowPos 引起闪烁）
+    private int _placedX = int.MinValue;
+    private int _placedY = int.MinValue;
+    private int _placedW;
+    private int _placedH;
+    private bool _placedEmbedded;
+    private bool _taskbarLight;
     private int _lastW;
     private int _lastH;
+
+    /// <summary>供原型截图使用：强制横/竖布局</summary>
 
     /// <summary>鼠标进入组件（参数为组件的屏幕坐标矩形）</summary>
     public event Action<Rectangle>? HoverStarted;
@@ -88,7 +107,8 @@ public sealed class TaskbarWidget : Form
     public TaskbarWidget(Func<AppState?> stateProvider)
     {
         _stateProvider = stateProvider;
-        _pal = Palette.Current();
+        _taskbarLight = Palette.IsSystemTaskbarLight();
+        _pal = Palette.ForTaskbar();
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
@@ -141,10 +161,11 @@ public sealed class TaskbarWidget : Form
         if (IsHandleCreated && Visible) Invalidate();
     }
 
-    /// <summary>主题变化时重新取色并重绘</summary>
+    /// <summary>重新按任务栏主题取色并重绘（组件跟随任务栏深浅，不随应用主题变白）</summary>
     public void RefreshTheme()
     {
-        _pal = Palette.Current();
+        _taskbarLight = Palette.IsSystemTaskbarLight();
+        _pal = Palette.ForTaskbar();
         BackColor = _pal.Panel;
         Invalidate();
     }
@@ -163,7 +184,6 @@ public sealed class TaskbarWidget : Form
     /// <summary>任务栏是否在竖向停靠（左/右）</summary>
     public bool IsVertical => _vertical;
 
-    /// <summary>供原型截图使用：强制横/竖布局</summary>
     internal void SetPreviewOrientation(bool vertical)
     {
         _vertical = vertical;
@@ -225,6 +245,25 @@ public sealed class TaskbarWidget : Form
         return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
     }
 
+    /// <summary>收集任务栏上其它第三方组件（如 Argus 的 CPU/内存块）的屏幕矩形，放置时避让</summary>
+    private static List<Rectangle> OtherComponents(IntPtr hTaskbar)
+    {
+        var list = new List<Rectangle>();
+        GetWindowThreadProcessId(hTaskbar, out var explorerPid);
+        var selfPid = (uint)Environment.ProcessId;
+        EnumChildWindows(hTaskbar, (h, _) =>
+        {
+            GetWindowThreadProcessId(h, out var pid);
+            if (pid == explorerPid || pid == selfPid) return true;
+            if (!IsWindowVisible(h)) return true;
+            var r = RectOf(h);
+            if (r.Width < 24 || r.Height < 24) return true;
+            list.Add(r);
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
     private void UpdatePlacement(bool force = false)
     {
         if (!IsHandleCreated) return;
@@ -236,12 +275,20 @@ public sealed class TaskbarWidget : Form
             return;
         }
 
+        // 任务栏深浅变化（用户切换 Windows 模式）：组件换色
+        var taskbarLight = Palette.IsSystemTaskbarLight();
+        if (taskbarLight != _taskbarLight)
+        {
+            _taskbarLight = taskbarLight;
+            _pal = Palette.ForTaskbar();
+            BackColor = _pal.Panel;
+            Invalidate();
+        }
+
         var taskbar = RectOf(hTaskbar);
         var notifyHwnd = FindWindowEx(hTaskbar, IntPtr.Zero, "TrayNotifyWnd", null);
         var notify = RectOf(notifyHwnd);
         if (taskbar.Width <= 0 || taskbar.Height <= 0) return;
-
-        if (!force && taskbar == _lastTaskbar && notify == _lastNotify && Visible) return;
 
         var vertical = taskbar.Height > taskbar.Width;
         var dpi = GetDpiForWindow(hTaskbar);
@@ -261,17 +308,42 @@ public sealed class TaskbarWidget : Form
             h = Math.Max(32, taskbar.Height - 8);
         }
 
+        // 其他任务栏组件（例如 Argus 的 CPU/内存块）占用的位置：从通知区边缘往远离方向顺延让位
+        var obstacles = OtherComponents(hTaskbar);
         int x, y;
         if (vertical)
         {
             x = taskbar.Left + (taskbar.Width - w) / 2;
-            y = notify != Rectangle.Empty ? notify.Top - h - 6 : taskbar.Bottom - 160;
+            y = (notify != Rectangle.Empty ? notify.Top : taskbar.Bottom) - h - 6;
+            for (var guard = 0; guard < 16; guard++)
+            {
+                var rect = new Rectangle(x, y, w, h);
+                int? top = null;
+                foreach (var ob in obstacles)
+                {
+                    if (!ob.IntersectsWith(rect)) continue;
+                    if (top == null || ob.Top < top) top = ob.Top;
+                }
+                if (top == null) break;
+                y = top.Value - h - 4;
+            }
         }
         else
         {
-            // 通知区始终在任务栏末端（右端），组件放在通知区左侧
-            x = notify != Rectangle.Empty ? notify.Left - w - 4 : taskbar.Right - w - 220;
             y = taskbar.Top + (taskbar.Height - h) / 2;
+            x = (notify != Rectangle.Empty ? notify.Left : taskbar.Right - 220) - w - 4;
+            for (var guard = 0; guard < 16; guard++)
+            {
+                var rect = new Rectangle(x, y, w, h);
+                int? left = null;
+                foreach (var ob in obstacles)
+                {
+                    if (!ob.IntersectsWith(rect)) continue;
+                    if (left == null || ob.Left < left) left = ob.Left;
+                }
+                if (left == null) break;
+                x = left.Value - w - 4;
+            }
         }
         x = Math.Max(taskbar.Left + 2, Math.Min(taskbar.Right - w - 2, x));
         y = Math.Max(taskbar.Top + 2, Math.Min(taskbar.Bottom - h - 2, y));
@@ -280,22 +352,28 @@ public sealed class TaskbarWidget : Form
         if (!IsWin11 && !_embedded && TryEmbed(hTaskbar))
             _embedded = true;
 
-        if (_embedded)
+        var same = !force && _placedEmbedded == _embedded && _placedX == x && _placedY == y && _placedW == w && _placedH == h;
+        if (!same)
         {
-            var pt = new POINT { X = x, Y = y };
-            ScreenToClient(hTaskbar, ref pt);
-            // HWND_TOP：放到任务栏子窗口 z-order 顶部，避免被任务栏其它子窗口盖住
-            SetWindowPos(Handle, IntPtr.Zero, pt.X, pt.Y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            Visible = true;
-        }
-        else
-        {
-            SetWindowPos(Handle, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            Visible = true;
+            if (_embedded)
+            {
+                var pt = new POINT { X = x, Y = y };
+                ScreenToClient(hTaskbar, ref pt);
+                SetWindowPos(Handle, IntPtr.Zero, pt.X, pt.Y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                Visible = true;
+            }
+            else
+            {
+                SetWindowPos(Handle, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                Visible = true;
+            }
+            _placedX = x;
+            _placedY = y;
+            _placedW = w;
+            _placedH = h;
+            _placedEmbedded = _embedded;
         }
 
-        _lastTaskbar = taskbar;
-        _lastNotify = notify;
         if (vertical != _vertical || w != _lastW || h != _lastH)
         {
             _vertical = vertical;
