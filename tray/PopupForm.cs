@@ -22,7 +22,7 @@ public sealed class BannerLabel : Control
         using var font = DrawUtil.Font(11f);
         var sz = TextRenderer.MeasureText(Message, font, new Size(Math.Max(40, width - 18), 0),
             TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
-        return Math.Max(24, sz.Height + 12);
+        return Math.Max(26, sz.Height + 12);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -32,41 +32,55 @@ public sealed class BannerLabel : Control
         g.Clear(Parent?.BackColor ?? Pal.Panel);
         var rect = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
         DrawUtil.FillRound(g, rect, 8, Bg);
-        DrawUtil.DrawRound(g, rect, 8, Border, 1f);
+        DrawUtil.DrawRound(g, rect, 7, Border, 1f);
         using var font = DrawUtil.Font(11f);
         TextRenderer.DrawText(g, Message, font, new Rectangle(9, 6, Width - 18, Height - 12), Fore,
             TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding);
     }
 }
 
-/// <summary>点击托盘图标后弹出的面板（Argus 风格：大数字 + sparkline + 三列指标 + 圆角卡片）</summary>
+/// <summary>
+/// 点击托盘图标后弹出的面板（Argus 风格：大号白色数字 + 细 sparkline + 三列指标 + 分隔线 +
+/// 密钥列表（细进度条，可点击切换）+ 底栏文字按钮）
+/// </summary>
 public sealed class PopupForm : Form
 {
     private const int MaxOff = 29;
-    private const int WinW = 400;
-    private const int PadX = 16;
+    private const int WinW = 380;
+    private const int PadX = 18;
+    private const int RowHeight = 38;
+    private const int ListMax = 4;
 
     private readonly TrayContext _ctx;
     private Palette _pal = Palette.Dark;
     private AppState? _state;
     private readonly List<(string Id, string GroupName, string KeyName)> _entries = new();
+    private readonly List<(string Id, string GroupName, string KeyName, LatestRecord? Rec)> _listItems = new();
+    private readonly List<(RectangleF Rect, string KeyId)> _rows = new();
     private string? _selectedKeyId;
     private string _tab = "curve";
     private int _dayOffset;
     private int _range = 7;
+    private int _hoverRow = -1;
     private enum RefreshState { Idle, Busy, Done }
     private RefreshState _refreshState = RefreshState.Idle;
 
     private readonly System.Windows.Forms.Timer _doneTimer = new() { Interval = 3000 };
 
-    // 布局坐标（Render / LayoutAll / OnPaint 共用）
-    private int _yHero = 48;
-    private int _yMetrics = 134;
-    private int _ySep1 = 192;
-    private int _yTabs = 204;
-    private int _yChart = 242;
-    private int _ySep2;
-    private int _yFoot;
+    // 布局坐标
+    private int _yHero = 40;
+    private int _yMetrics = 132;
+    private int _ySep1 = 184;
+    private int _yTabs = 187;
+    private int _yChart = 221;
+    private int _ySep2 = 396;
+    private int _yListTitle = 408;
+    private int _listTop = 428;
+    private int _ySep3 = 0;
+    private int _yFoot = 0;
+    private bool _listVisible;
+    private int _restCount;
+    private string _restText = "";
 
     // 顶栏
     private readonly ChipLabel _keyBtn = new();
@@ -121,10 +135,10 @@ public sealed class PopupForm : Form
         // ---- 顶栏 ----
         _keyBtn.Align = StringAlignment.Far;
         _keyBtn.Ellipsis = true;
-        _keyBtn.FontSize = 11.5f;
+        _keyBtn.FontSize = 12f;
         _keyBtn.Click += (_, __) => ShowKeyMenu();
 
-        // ---- 主区提示条 ----
+        // ---- 提示条 ----
         _banner.Visible = false;
 
         // ---- tab ----
@@ -139,7 +153,7 @@ public sealed class PopupForm : Form
         _btnPrev.Click += (_, __) => { if (_dayOffset < MaxOff) { _dayOffset++; Render(); } };
         _btnNext.Click += (_, __) => { if (_dayOffset > 0) { _dayOffset--; Render(); } };
         _dayCur.TextAlign = ContentAlignment.MiddleCenter;
-        _dayCur.Font = DrawUtil.Font(12f, FontStyle.Bold);
+        _dayCur.Font = DrawUtil.Font(12.5f, FontStyle.Bold);
         _btnToday.Text = "回到今天";
         _btnToday.Click += (_, __) => { _dayOffset = 0; Render(); };
         _curveChart.BarClicked += _ => { };
@@ -149,7 +163,7 @@ public sealed class PopupForm : Form
         for (var i = 0; i < 3; i++)
         {
             var val = vals[i];
-            var b = new ChipLabel { Text = "近 " + val + " 天", FontSize = 11f };
+            var b = new ChipLabel { Text = "近 " + val + " 天", FontSize = 11.5f };
             b.Click += (_, __) => { _range = val; Render(); };
             _rangeBtns[i] = b;
         }
@@ -163,14 +177,14 @@ public sealed class PopupForm : Form
         // ---- 底栏 ----
         _btnSettings.Text = "⚙ 设置";
         _btnSettings.Align = StringAlignment.Near;
-        _btnSettings.FontSize = 11.5f;
+        _btnSettings.FontSize = 12f;
         _btnSettings.Click += (_, __) => { Hide(); _ctx.ShowSettings(); };
-        _refresh.FontSize = 11.5f;
+        _refresh.FontSize = 12f;
         _refresh.Click += async (_, __) => await DoRefreshAsync();
         _footTime.TextAlign = ContentAlignment.MiddleRight;
         _footTime.AutoSize = false;
         _footTime.AutoEllipsis = true;
-        _footTime.Font = DrawUtil.Font(11f);
+        _footTime.Font = DrawUtil.Font(11.5f);
 
         Controls.AddRange(new Control[]
         {
@@ -226,6 +240,31 @@ public sealed class PopupForm : Form
         _keyBtn.Text = text + " ▾";
     }
 
+    private void BuildListItems()
+    {
+        _listItems.Clear();
+        if (_state == null) return;
+        var all = new List<(string Id, string GroupName, string KeyName, LatestRecord? Rec)>();
+        foreach (var g in _state.Groups)
+            foreach (var k in g.Keys)
+            {
+                _state.Latest.TryGetValue(k.Id, out var rec);
+                all.Add((k.Id, g.Name, k.Name, rec));
+            }
+        var sorted = all
+            .OrderBy(x => x.Id == _selectedKeyId ? 0 : 1)
+            .ThenBy(x => SortPct(x.Rec))
+            .ToList();
+        _listItems.AddRange(sorted);
+    }
+
+    private static int SortPct(LatestRecord? rec)
+    {
+        if (rec == null || !rec.Ok) return 101;
+        if (rec.Exhausted) return 0;
+        return Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
+    }
+
     private void ShowKeyMenu()
     {
         if (_state == null || _entries.Count == 0) return;
@@ -249,8 +288,7 @@ public sealed class PopupForm : Form
             item.Click += (_, __) =>
             {
                 if (_selectedKeyId == id) return;
-                _selectedKeyId = id;
-                _ctx.SetIconKey(id);
+                SelectKey(id);
             };
             menu.Items.Add(item);
         }
@@ -264,6 +302,14 @@ public sealed class PopupForm : Form
             if (ReferenceEquals(_keyMenu, menu)) _keyMenu = null;
         };
         menu.Show(_keyBtn, new Point(_keyBtn.Width - 4, _keyBtn.Height));
+    }
+
+    private void SelectKey(string id)
+    {
+        if (id == _selectedKeyId) return;
+        _selectedKeyId = id;
+        _hoverRow = -1;
+        _ctx.SetIconKey(id);
     }
 
     private LatestRecord? CurrentRecord()
@@ -368,6 +414,43 @@ public sealed class PopupForm : Form
         if (e.KeyCode == Keys.Escape) Hide();
     }
 
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var idx = -1;
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            if (_rows[i].Rect.Contains(e.Location)) { idx = i; break; }
+        }
+        if (idx != _hoverRow)
+        {
+            _hoverRow = idx;
+            Invalidate();
+        }
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_hoverRow != -1)
+        {
+            _hoverRow = -1;
+            Invalidate();
+        }
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (e.Button != MouseButtons.Left) return;
+        foreach (var row in _rows)
+        {
+            if (!row.Rect.Contains(e.Location)) continue;
+            SelectKey(row.KeyId);
+            return;
+        }
+    }
+
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
@@ -377,7 +460,7 @@ public sealed class PopupForm : Form
     private void UpdateRoundRegion()
     {
         if (Width <= 0 || Height <= 0) return;
-        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 10f);
+        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 12f);
         var old = Region;
         Region = new Region(path);
         old?.Dispose();
@@ -391,19 +474,16 @@ public sealed class PopupForm : Form
         ForeColor = _pal.Text;
 
         _keyBtn.Pal = _pal;
-        _keyBtn.Back = _pal.Panel2;
-        _keyBtn.HoverBack = _pal.PanelActive;
-        _keyBtn.Border = _pal.Line;
-        _keyBtn.Fore = _pal.Text;
-        _keyBtn.Radius = 7f;
+        _keyBtn.Back = Color.Transparent;
+        _keyBtn.HoverBack = _pal.Panel2;
+        _keyBtn.Border = Color.Transparent;
+        _keyBtn.Fore = _pal.Muted;
         _keyBtn.BackColor = Color.Transparent;
         _keyBtn.Invalidate();
 
         _banner.Pal = _pal;
-
         _dayCur.BackColor = _pal.Panel;
         _dayCur.ForeColor = _pal.Text;
-
         _footTime.BackColor = _pal.Panel;
         _footTime.ForeColor = _pal.Muted;
 
@@ -435,10 +515,11 @@ public sealed class PopupForm : Form
         _refresh.HoverBack = _pal.Panel2;
         _refresh.Border = Color.Transparent;
         _refresh.Radius = 6f;
+        _refresh.Bold = false;
         if (_refreshState == RefreshState.Busy)
         {
             _refresh.Enabled = false;
-            _refresh.Text = "↻ 刷新中";
+            _refresh.Text = "↻ 刷新中…";
             _refresh.Fore = _pal.Muted;
         }
         else if (_refreshState == RefreshState.Done)
@@ -462,13 +543,15 @@ public sealed class PopupForm : Form
         {
             var active = _tab == name;
             chip.Pal = _pal;
-            chip.Back = active ? _pal.PanelActive : Color.Transparent;
-            chip.HoverBack = active ? Color.Transparent : _pal.Panel2;
+            chip.Back = Color.Transparent;
+            chip.HoverBack = _pal.Panel2;
             chip.Border = Color.Transparent;
             chip.Fore = active ? _pal.Text : _pal.Muted;
             chip.Bold = active;
-            chip.Radius = 7f;
-            chip.FontSize = 11.5f;
+            chip.Underline = active;
+            chip.UnderlineColor = _pal.Text;
+            chip.Radius = 6f;
+            chip.FontSize = 12.5f;
             chip.Invalidate();
         }
     }
@@ -481,12 +564,14 @@ public sealed class PopupForm : Form
             var active = vals[i] == _range;
             var b = _rangeBtns[i];
             b.Pal = _pal;
-            b.Back = active ? _pal.PanelActive : Color.Transparent;
-            b.HoverBack = active ? Color.Transparent : _pal.Panel2;
+            b.Back = Color.Transparent;
+            b.HoverBack = _pal.Panel2;
             b.Border = Color.Transparent;
             b.Fore = active ? _pal.Text : _pal.Muted;
             b.Bold = active;
-            b.Radius = 7f;
+            b.Underline = false;
+            b.Radius = 6f;
+            b.FontSize = 11.5f;
             b.Invalidate();
         }
     }
@@ -499,18 +584,20 @@ public sealed class PopupForm : Form
             chip.Back = Color.Transparent;
             chip.HoverBack = _pal.Panel2;
             chip.Border = Color.Transparent;
-            chip.Fore = chip.Enabled ? _pal.Muted : Color.FromArgb(64, _pal.Muted);
+            chip.Fore = chip.Enabled ? _pal.Muted : Color.FromArgb(56, _pal.Muted);
             chip.FontSize = 15f;
             chip.Radius = 6f;
+            chip.Underline = false;
             chip.Invalidate();
         }
         _btnToday.Pal = _pal;
         _btnToday.Back = Color.Transparent;
         _btnToday.HoverBack = _pal.Panel2;
-        _btnToday.Border = _pal.Line;
+        _btnToday.Border = Color.Transparent;
         _btnToday.Fore = _pal.Muted;
-        _btnToday.FontSize = 10.5f;
+        _btnToday.FontSize = 11f;
         _btnToday.Radius = 6f;
+        _btnToday.Underline = false;
         _btnToday.Invalidate();
     }
 
@@ -558,10 +645,26 @@ public sealed class PopupForm : Form
         _dayCur.Visible = isCurve;
         foreach (var b in _rangeBtns) b.Visible = !isCurve;
 
-        // 底栏
+        // 底栏文案
         var interval = _state.Settings.IntervalMin <= 0 ? 10 : _state.Settings.IntervalMin;
         var atText = rec != null && rec.At > 0 ? "更新于 " + Algorithms.HmFromTs(rec.At) : "尚未采样";
         _footTime.Text = atText + " · 每 " + interval + " 分钟";
+
+        // 密钥列表
+        BuildListItems();
+        _restCount = Math.Max(0, _listItems.Count - ListMax);
+        _restText = "";
+        if (_restCount > 0)
+        {
+            double sum = 0;
+            for (var i = ListMax; i < _listItems.Count; i++)
+            {
+                var r = _listItems[i].Rec;
+                if (r == null || !r.Ok) continue;
+                sum += r.Exhausted ? 0 : r.Remain ?? Math.Max(0, (r.Total ?? 0) - (r.Used ?? 0));
+            }
+            _restText = "合计剩余 " + FmtYuan(sum);
+        }
 
         if (isCurve) RenderCurve(rec);
         else RenderStats(rec);
@@ -610,7 +713,7 @@ public sealed class PopupForm : Form
         var expected = _dayOffset == 0 ? Algorithms.VisibleExpectedDaily(rec, ymax, DateTime.Now) : null;
         var pct = rec != null && rec.Ok ? rec.Pct ?? 50 : 50;
         var color = TierColor((int)Math.Round(pct));
-        _curveChart.SetCurve(series, color, expected, _pal, _pal.ChartBg);
+        _curveChart.SetCurve(series, color, expected, _pal, _pal.Panel);
     }
 
     private void RenderStats(LatestRecord? rec)
@@ -631,7 +734,7 @@ public sealed class PopupForm : Form
 
         var items = BuildBars(_range, out var hasRecord);
         if (!hasRecord) { Empty("暂无历史数据"); return; }
-        _barChart.SetBars(items, _pal, _pal.ChartBg);
+        _barChart.SetBars(items, _pal, _pal.Panel);
     }
 
     // ================= 自绘 =================
@@ -644,12 +747,15 @@ public sealed class PopupForm : Form
 
         DrawHead(g);
         DrawHero(g);
-        DrawMetrics(g);
         DrawSparkline(g);
-
-        using var sep = new Pen(_pal.Line, 1f);
-        g.DrawLine(sep, PadX, _ySep1, WinW - PadX, _ySep1);
-        if (_ySep2 > 0) g.DrawLine(sep, PadX, _ySep2, WinW - PadX, _ySep2);
+        DrawMetrics(g);
+        using (var sep = new Pen(_pal.Line, 1f))
+        {
+            g.DrawLine(sep, PadX, _ySep1, WinW - PadX, _ySep1);
+            g.DrawLine(sep, PadX, _ySep2, WinW - PadX, _ySep2);
+            if (_ySep3 > 0) g.DrawLine(sep, PadX, _ySep3, WinW - PadX, _ySep3);
+        }
+        DrawKeyList(g);
     }
 
     private void DrawHead(Graphics g)
@@ -659,7 +765,7 @@ public sealed class PopupForm : Form
         var pct = hasRec ? (rec!.Exhausted ? 0 : Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : 0;
         var color = hasRec ? (rec!.Exhausted ? _pal.Red : TierColor(pct)) : _pal.LineStrong;
 
-        const float cx = PadX + 9, cy = 24, r = 7f;
+        const float cx = PadX + 7, cy = 22, r = 6.5f;
         using (var track = new Pen(_pal.LineStrong, 2.4f))
             g.DrawEllipse(track, cx - r, cy - r, r * 2, r * 2);
         if (pct > 0)
@@ -668,10 +774,11 @@ public sealed class PopupForm : Form
             g.DrawArc(arcPen, cx - r, cy - r, r * 2, r * 2, -90f, pct / 100f * 360f);
         }
 
-        using var f = DrawUtil.Font(14.5f, FontStyle.Bold);
+        using var f = DrawUtil.Font(15f, FontStyle.Bold);
         using var b = new SolidBrush(_pal.Text);
-        using var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
-        g.DrawString("血条余额", f, b, new RectangleF(PadX + 24, 8, 160, 32), sf);
+        using var sf = DrawUtil.Typo();
+        sf.LineAlignment = StringAlignment.Center;
+        g.DrawString("血条余额", f, b, new RectangleF(PadX + 22, 8, 150, 28), sf);
     }
 
     private void DrawHero(Graphics g)
@@ -682,13 +789,13 @@ public sealed class PopupForm : Form
         var big = "—";
         var unit = "";
         var sub = "尚未配置密钥";
-        var color = _pal.Muted;
+        var bigColor = _pal.Muted;
 
         if (hasKey && rec != null && rec.Ok && rec.Exhausted)
         {
             big = "0";
             unit = "% 剩余";
-            color = _pal.Red;
+            bigColor = _pal.Red;
             sub = "¥0" + (rec.Total is double t && t > 0 ? " / " + FmtTotal(t) + " 元" : "");
         }
         else if (hasKey && rec != null && rec.Ok)
@@ -696,9 +803,9 @@ public sealed class PopupForm : Form
             var pct = Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
             big = pct.ToString();
             unit = "% 剩余";
-            color = TierColor(pct);
+            bigColor = _pal.Text;
             var remain = rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0));
-            sub = FmtYuan(remain) + " / " + FmtTotal(rec.Total ?? 0) + " 元";
+            sub = "剩余 " + FmtYuan(remain) + " / " + FmtTotal(rec.Total ?? 0) + " 元";
         }
         else if (hasKey && rec != null)
         {
@@ -709,25 +816,22 @@ public sealed class PopupForm : Form
             sub = "暂无采样数据";
         }
 
-        using var fBig = DrawUtil.Font(40f, FontStyle.Bold);
-        using var bBig = new SolidBrush(color);
-        using var typo = new StringFormat(StringFormat.GenericTypographic)
-        {
-            FormatFlags = StringFormatFlags.MeasureTrailingSpaces,
-        };
-        var bigSize = g.MeasureString(big, fBig, 1000, typo);
+        using var fBig = DrawUtil.NumFont(44f, FontStyle.Bold);
+        using var bBig = new SolidBrush(bigColor);
+        using var typo = DrawUtil.Typo();
+        var bigW = g.MeasureString(big, fBig, 1000, typo).Width;
         g.DrawString(big, fBig, bBig, PadX - 2, _yHero, typo);
 
         if (unit.Length > 0)
         {
             using var fUnit = DrawUtil.Font(12.5f);
             using var bUnit = new SolidBrush(_pal.Muted);
-            g.DrawString(unit, fUnit, bUnit, PadX - 2 + bigSize.Width + 3, _yHero + bigSize.Height - 14, typo);
+            g.DrawString(unit, fUnit, bUnit, PadX - 2 + bigW + 4, _yHero + 41, typo);
         }
 
-        using var fSub = DrawUtil.Font(12f);
+        using var fSub = DrawUtil.Font(12.5f);
         using var bSub = new SolidBrush(_pal.Muted);
-        g.DrawString(sub, fSub, bSub, PadX - 2, _yHero + 55, typo);
+        g.DrawString(sub, fSub, bSub, PadX - 2, _yHero + 62, typo);
     }
 
     private void DrawMetrics(Graphics g)
@@ -743,23 +847,23 @@ public sealed class PopupForm : Form
         {
             var rv = rec!.Exhausted ? 0 : rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0));
             remain = FmtYuan(rv);
-            used = rec.Used is double u ? "¥" + Algorithms.FmtMoney(u) : "—";
-            today = rec.Today is double td ? "+¥" + Algorithms.FmtMoney(td) : "—";
+            used = rec.Used is double u ? FmtYuan(u) : "—";
+            today = rec.Today is double td ? "+" + FmtYuan(td) : "—";
         }
 
         var labels = new[] { "剩余", "已用", "今日消耗" };
         var values = new[] { remain, used, today };
         var colW = (WinW - PadX * 2) / 3f;
         using var fLabel = DrawUtil.Font(11.5f);
-        using var fValue = DrawUtil.Font(15.5f, FontStyle.Bold);
+        using var fValue = DrawUtil.NumFont(16.5f, FontStyle.Bold);
         using var bLabel = new SolidBrush(_pal.Muted);
         using var bValue = new SolidBrush(_pal.Text);
-        using var left = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near };
+        using var left = DrawUtil.Typo();
         for (var i = 0; i < 3; i++)
         {
             var x = PadX + colW * i;
             g.DrawString(labels[i], fLabel, bLabel, new RectangleF(x, _yMetrics, colW, 16), left);
-            g.DrawString(values[i], fValue, bValue, new RectangleF(x, _yMetrics + 17, colW, 22), left);
+            g.DrawString(values[i], fValue, bValue, new RectangleF(x, _yMetrics + 16, colW, 22), left);
         }
     }
 
@@ -770,7 +874,7 @@ public sealed class PopupForm : Form
         var series = SeriesFor(0);
         if (series.Count < 2) return;
 
-        var rect = new RectangleF(WinW - PadX - 140, _yHero + 10, 140, 48);
+        var rect = new RectangleF(WinW - PadX - 126, _yHero + 10, 126, 42);
         var maxV = series.Max(p => p.Today);
         if (maxV <= 0) maxV = 1;
         var pts = new PointF[series.Count];
@@ -790,36 +894,112 @@ public sealed class PopupForm : Form
             path.CloseFigure();
             using var grad = new LinearGradientBrush(
                 new PointF(0, rect.Top), new PointF(0, rect.Bottom),
-                Color.FromArgb(56, color), Color.FromArgb(0, color));
+                Color.FromArgb(36, color), Color.FromArgb(0, color));
             g.FillPath(grad, path);
         }
-        using (var pen = new Pen(color, 1.8f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+        using (var pen = new Pen(color, 1.6f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
             g.DrawLines(pen, pts);
         using var dot = new SolidBrush(color);
-        g.FillEllipse(dot, pts[^1].X - 2.4f, pts[^1].Y - 2.4f, 4.8f, 4.8f);
+        g.FillEllipse(dot, pts[^1].X - 2.2f, pts[^1].Y - 2.2f, 4.4f, 4.4f);
+    }
+
+    private void DrawKeyList(Graphics g)
+    {
+        if (!_listVisible) return;
+
+        using var fTitle = DrawUtil.Font(12f);
+        using var bMuted = new SolidBrush(_pal.Muted);
+        using var sfLeft = DrawUtil.Typo();
+        using var sfRight = DrawUtil.Typo(StringAlignment.Far);
+        g.DrawString("全部密钥", fTitle, bMuted, PadX, _yListTitle + 2, sfLeft);
+        g.DrawString("剩余", fTitle, bMuted, new RectangleF(PadX, _yListTitle + 2, WinW - PadX * 2, 18), sfRight);
+
+        using var fName = DrawUtil.Font(12.5f);
+        using var fNameBold = DrawUtil.Font(12.5f, FontStyle.Bold);
+        using var fVal = DrawUtil.NumFont(12.5f, FontStyle.Bold);
+        using var fSmall = DrawUtil.Font(11.5f);
+        using var bText = new SolidBrush(_pal.Text);
+        using var bPanel2 = new SolidBrush(_pal.Panel2);
+        using var sfEll = DrawUtil.Typo();
+        sfEll.Trimming = StringTrimming.EllipsisCharacter;
+        var multiGroup = _state != null && _state.Groups.Count > 1;
+
+        for (var i = 0; i < _rows.Count && i < _listItems.Count; i++)
+        {
+            var (rect, _) = _rows[i];
+            var (id, gname, kname, rec) = _listItems[i];
+            var selected = id == _selectedKeyId;
+            if (i == _hoverRow)
+            {
+                using var path = DrawUtil.RoundRect(rect, 6);
+                g.FillPath(bPanel2, path);
+            }
+
+            var yRow = rect.Y;
+            var pct = rec != null && rec.Ok ? (rec.Exhausted ? 0 : Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : -1;
+            var dotColor = pct >= 0 ? TierColor(pct) : _pal.LineStrong;
+            using (var bDot = new SolidBrush(dotColor))
+                g.FillEllipse(bDot, PadX, yRow + 10, 7, 7);
+
+            var val = "—";
+            if (rec != null && rec.Ok)
+            {
+                var rv = rec.Exhausted ? 0 : rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0));
+                val = FmtYuan(rv);
+            }
+            else if (rec != null)
+            {
+                val = "失败";
+            }
+
+            var valFont = rec != null && rec.Ok ? fVal : fSmall;
+            var valW = TextRenderer.MeasureText(val, valFont, new Size(1000, 100), TextFormatFlags.NoPadding).Width;
+            g.DrawString(val, valFont, bText, new RectangleF(PadX, yRow + 6, WinW - PadX * 2, 18), sfRight);
+
+            var name = multiGroup ? gname + " / " + kname : kname;
+            var nameRect = new RectangleF(PadX + 14, yRow + 6, WinW - PadX * 2 - 14 - valW - 10, 18);
+            g.DrawString(name, selected ? fNameBold : fName, bText, nameRect, sfEll);
+
+            // 进度条（余额方向）
+            var bx = PadX;
+            var by = yRow + 28;
+            var bw = WinW - PadX * 2;
+            const float bh = 2.5f;
+            DrawUtil.FillRound(g, new RectangleF(bx, by, bw, bh), bh / 2f, _pal.Line);
+            if (pct > 0)
+            {
+                var fillW = Math.Max(2f, bw * pct / 100f);
+                DrawUtil.FillRound(g, new RectangleF(bx, by, fillW, bh), bh / 2f, dotColor);
+            }
+        }
+
+        if (_restCount > 0)
+        {
+            var ry = _listTop + _rows.Count * RowHeight;
+            g.DrawString("其余 " + _restCount + " 个密钥", fSmall, bMuted, PadX + 2, ry + 4, sfLeft);
+            g.DrawString(_restText, fSmall, bMuted, new RectangleF(PadX, ry + 4, WinW - PadX * 2, 16), sfRight);
+        }
     }
 
     // ================= 布局 =================
 
+    private static int Measure(string text, Font font) =>
+        TextRenderer.MeasureText(text, font, new Size(1000, 100), TextFormatFlags.NoPadding).Width;
+
     private int KeyBtnWidth()
     {
-        using var f = DrawUtil.Font(11.5f);
-        var w = TextRenderer.MeasureText(_keyBtn.Text, f).Width;
-        return Math.Clamp(w + 18, 84, 240);
+        using var f = _keyBtn.MakeFont();
+        return Math.Clamp(Measure(_keyBtn.Text, f) + 18, 84, 236);
     }
 
     private void LayoutAll()
     {
-        // 顶栏
         var kw = KeyBtnWidth();
-        _keyBtn.SetBounds(WinW - PadX - kw, 11, kw, 26);
+        _keyBtn.SetBounds(WinW - PadX - kw, 9, kw, 26);
 
-        _yHero = 48;
-        _yMetrics = 134;
-        _ySep1 = 192;
-        var y = _ySep1 + 12;
-
-        // 提示条
+        _yHero = 40;
+        _yMetrics = 132;
+        var y = 184;
         if (_banner.Visible)
         {
             var h = _banner.MeasureHeight(WinW - PadX * 2);
@@ -827,11 +1007,11 @@ public sealed class PopupForm : Form
             y += h + 8;
         }
 
-        // tab 行
+        _ySep1 = y;
+        y = _ySep1 + 11;
         _yTabs = y;
-        y += 28 + 10;
+        y += 28 + 6;
 
-        // 图表
         _yChart = y;
         var cw = WinW - PadX * 2;
         var ch = (int)Math.Round(cw * 140.0 / 300.0);
@@ -839,14 +1019,39 @@ public sealed class PopupForm : Form
         _barChart.SetBounds(PadX, _yChart, cw, ch);
         y += ch + 14;
 
-        // 底栏
         _ySep2 = y;
-        y += 10;
+        y = _ySep2 + 1 + 12;
+
+        _listVisible = _listItems.Count > 1;
+        _rows.Clear();
+        if (_listVisible)
+        {
+            _yListTitle = y;
+            y += 20;
+            _listTop = y;
+            var show = Math.Min(_listItems.Count, ListMax);
+            for (var i = 0; i < show; i++)
+            {
+                _rows.Add((new RectangleF(PadX - 8, y, cw + 16, RowHeight), _listItems[i].Id));
+                y += RowHeight;
+            }
+            if (_restCount > 0) y += 24;
+            y += 10;
+            _ySep3 = y;
+            y = _ySep3 + 1 + 8;
+        }
+        else
+        {
+            y += 4;
+            _ySep3 = y;
+            y = _ySep3 + 1 + 8;
+        }
+
         _yFoot = y;
-        _btnSettings.SetBounds(PadX - 4, _yFoot, 74, 30);
-        _refresh.SetBounds(PadX + 70, _yFoot, 96, 30);
-        _footTime.SetBounds(WinW - PadX - 196, _yFoot, 196, 30);
-        y += 30 + 8;
+        _btnSettings.SetBounds(PadX - 4, _yFoot, 66, 32);
+        _refresh.SetBounds(PadX + 58, _yFoot, 96, 32);
+        _footTime.SetBounds(WinW - PadX - 190, _yFoot, 190, 32);
+        y += 32 + 8;
 
         if (ClientSize.Width != WinW || ClientSize.Height != y)
             ClientSize = new Size(WinW, y);
@@ -857,28 +1062,34 @@ public sealed class PopupForm : Form
     private void LayoutTabRow()
     {
         var y = _yTabs;
-        _tabCurve.SetBounds(PadX, y, 76, 28);
-        _tabStats.SetBounds(PadX + 80, y, 76, 28);
+        using (var fBold = DrawUtil.Font(12.5f, FontStyle.Bold))
+        {
+            var w1 = Measure(_tabCurve.Text, fBold) + 14;
+            var w2 = Measure(_tabStats.Text, fBold) + 14;
+            _tabCurve.SetBounds(PadX - 6, y, w1, 28);
+            _tabStats.SetBounds(PadX - 6 + w1, y, w2, 28);
+        }
 
         var right = WinW - PadX;
         if (_tab == "curve")
         {
             if (_btnToday.Visible)
             {
-                _btnToday.SetBounds(right - 62, y, 62, 28);
-                right -= 62 + 4;
+                _btnToday.SetBounds(right - 54, y, 54, 28);
+                right -= 54 + 4;
             }
             _btnNext.SetBounds(right - 24, y, 24, 28);
-            _dayCur.SetBounds(right - 24 - 82, y, 82, 28);
-            _btnPrev.SetBounds(right - 24 - 82 - 24, y, 24, 28);
+            _dayCur.SetBounds(right - 24 - 90, y, 90, 28);
+            _btnPrev.SetBounds(right - 24 - 90 - 24, y, 24, 28);
         }
         else
         {
-            const int bw = 58, gap = 6;
+            using var f = DrawUtil.Font(11.5f);
             for (var i = 2; i >= 0; i--)
             {
-                _rangeBtns[i].SetBounds(right - bw, y + 1, bw, 26);
-                right -= bw + gap;
+                var w = Measure(_rangeBtns[i].Text, f) + 14;
+                _rangeBtns[i].SetBounds(right - w, y + 1, w, 26);
+                right -= w + 2;
             }
         }
     }

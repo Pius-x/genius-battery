@@ -28,6 +28,8 @@ internal static class Preview
                         new() { Id = "k1", Name = "令牌 A", Secret = "sk-demo-0000000000000000" },
                         new() { Id = "k2", Name = "令牌 B", Secret = "sk-demo-0000000000000000" },
                         new() { Id = "k3", Name = "旧令牌", Secret = "sk-demo-0000000000000000" },
+                        new() { Id = "k4", Name = "备用令牌", Secret = "sk-demo-0000000000000000" },
+                        new() { Id = "k5", Name = "测试令牌", Secret = "sk-demo-0000000000000000" },
                     },
                 },
             },
@@ -36,6 +38,8 @@ internal static class Preview
         state.Latest["k1"] = new LatestRecord { Ok = true, Used = 185.4, Total = 501, Remain = 315.6, Pct = 63, Today = 36.4, Day = Key(0), At = Ts(0, 11, 30), Err = null };
         state.Latest["k2"] = new LatestRecord { Ok = true, Used = 330.9, Total = 501, Remain = 170.1, Pct = 34, Today = 3.2, Day = Key(0), At = Ts(0, 11, 30), Err = null };
         state.Latest["k3"] = new LatestRecord { Ok = true, Exhausted = true, Used = 501, Total = 501, Remain = 0, Pct = 0, Today = 12, Day = Key(0), At = Ts(0, 11, 30), Err = null };
+        state.Latest["k4"] = new LatestRecord { Ok = true, Used = 100, Total = 500, Remain = 400, Pct = 80, Today = 8.8, Day = Key(0), At = Ts(0, 11, 30), Err = null };
+        state.Latest["k5"] = new LatestRecord { Ok = true, Used = 180, Total = 200, Remain = 20, Pct = 10, Today = 2.1, Day = Key(0), At = Ts(0, 11, 30), Err = null };
 
         state.History["k1"] = new Dictionary<string, List<HistoryPoint>>
         {

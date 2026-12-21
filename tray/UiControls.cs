@@ -43,12 +43,25 @@ public static class DrawUtil
     public static void InitGraphics(Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
     }
 
+    /// <summary>中文界面字体（微软雅黑）</summary>
     public static Font Font(float sizePx, FontStyle style = FontStyle.Regular) =>
         new("Microsoft YaHei UI", sizePx, style, GraphicsUnit.Pixel);
+
+    /// <summary>数字 / 金额字体（Segoe UI，数字更清晰简洁）</summary>
+    public static Font NumFont(float sizePx, FontStyle style = FontStyle.Regular) =>
+        new("Segoe UI", sizePx, style, GraphicsUnit.Pixel);
+
+    public static StringFormat Typo(StringAlignment align = StringAlignment.Near) =>
+        new(StringFormat.GenericTypographic)
+        {
+            Alignment = align,
+            LineAlignment = StringAlignment.Near,
+            FormatFlags = StringFormatFlags.NoWrap,
+        };
 }
 
 /// <summary>当日曲线 / 每日统计柱状图（自绘，支持 hover 浮层、点击柱子）</summary>
@@ -182,24 +195,18 @@ public sealed class ChartPanel : Control
         DrawUtil.InitGraphics(g);
         g.Clear(Parent?.BackColor ?? _pal.Panel);
 
-        // 圆角卡片底
-        var card = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
-        DrawUtil.FillRound(g, card, 10f, _pal.ChartBg);
-        DrawUtil.DrawRound(g, card, 10f, _pal.Line, 1f);
-
         var scale = Width / 300f;
         if (scale <= 0) return;
 
         if (_empty != null)
         {
             using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            using var f = DrawUtil.Font(11f);
+            using var f = DrawUtil.Font(11.5f);
             using var b = new SolidBrush(_pal.Muted);
             g.DrawString(_empty, f, b, new RectangleF(0, 0, Width, Height), sf);
             return;
         }
 
-        g.TranslateTransform(0.5f, 0.5f);
         g.ScaleTransform(scale, scale);
         if (_isBars) DrawBars(g);
         else DrawCurve(g);
@@ -207,23 +214,24 @@ public sealed class ChartPanel : Control
 
     private static void DrawYAxis(Graphics g, Palette pal, float L, float R, float T, float B, double ymax, double step, Func<double, float> y)
     {
-        using var gridPen = new Pen(pal.Grid, 0.6f) { DashPattern = new[] { 2f, 2f } };
+        using var gridPen = new Pen(Color.FromArgb(150, pal.Grid), 0.6f) { DashPattern = new[] { 2f, 2f } };
         using var axisPen = new Pen(pal.Grid, 1f);
         using var tickBrush = new SolidBrush(pal.Tick);
         using var unitBrush = new SolidBrush(pal.Unit);
-        using var tickFont = DrawUtil.Font(8.5f);
+        using var tickFont = DrawUtil.NumFont(8.5f);
         using var unitFont = DrawUtil.Font(7.5f);
-        using var sfRight = new StringFormat { Alignment = StringAlignment.Far };
-        using var sfLeft = new StringFormat { Alignment = StringAlignment.Near };
+        using var sfRight = DrawUtil.Typo(StringAlignment.Far);
+        using var sfLeft = DrawUtil.Typo(StringAlignment.Near);
+        sfRight.LineAlignment = StringAlignment.Center;
+        sfLeft.LineAlignment = StringAlignment.Center;
 
         for (var v = 0.0; v <= ymax + 1e-9; v += step)
         {
             var yy = y(v);
             g.DrawLine(v == 0 ? axisPen : gridPen, L, yy, 300 - R, yy);
-            g.DrawString(Algorithms.FmtTick(v), tickFont, tickBrush,
-                new RectangleF(L - 45, yy - 5, 40, 12), sfRight);
+            g.DrawString(Algorithms.FmtTick(v), tickFont, tickBrush, new RectangleF(L - 42, yy - 6, 36, 12), sfRight);
         }
-        g.DrawString("元", unitFont, unitBrush, new RectangleF(2, 1, 20, 10), sfLeft);
+        g.DrawString("元", unitFont, unitBrush, new RectangleF(0, 0, 20, 11), sfLeft);
     }
 
     private void DrawCurve(Graphics g)
@@ -244,14 +252,15 @@ public sealed class ChartPanel : Control
         DrawYAxis(g, _pal, L, R, T, B, ymax, step, Y);
 
         using (var tickBrush = new SolidBrush(_pal.Tick))
-        using (var xFont = DrawUtil.Font(8.5f))
-        using (var sf = new StringFormat { Alignment = StringAlignment.Center })
+        using (var xFont = DrawUtil.NumFont(8.5f))
+        using (var sf = DrawUtil.Typo(StringAlignment.Center))
         {
+            sf.LineAlignment = StringAlignment.Near;
             foreach (var h in new[] { 0, 6, 12, 18, 24 })
                 g.DrawString(h + "点", xFont, tickBrush, new RectangleF(X(h) - 20, H - 15, 40, 12), sf);
         }
 
-        // 面积 + 折线
+        // 面积 + 折线（Argus 风格：极细线 + 很淡的渐变面积）
         using (var area = new GraphicsPath())
         {
             area.AddLines(series.Select(p => new PointF(X(p.H), Y(p.Today))).ToArray());
@@ -259,10 +268,10 @@ public sealed class ChartPanel : Control
             area.AddLine(X(series[^1].H), Y(0), X(series[0].H), Y(0));
             area.CloseFigure();
             using var grad = new LinearGradientBrush(new PointF(0, T), new PointF(0, H),
-                Color.FromArgb(90, _seriesColor), Color.FromArgb(0, _seriesColor));
+                Color.FromArgb(48, _seriesColor), Color.FromArgb(0, _seriesColor));
             g.FillPath(grad, area);
         }
-        using (var linePen = new Pen(_seriesColor, 2f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+        using (var linePen = new Pen(_seriesColor, 1.8f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
         {
             g.DrawLines(linePen, series.Select(p => new PointF(X(p.H), Y(p.Today))).ToArray());
         }
@@ -419,7 +428,7 @@ public sealed class ChartPanel : Control
     }
 }
 
-/// <summary>带圆角背景的标签按钮（tab、range、link）</summary>
+/// <summary>带圆角背景的标签按钮（tab、range、link），支持选中下划线</summary>
 public sealed class ChipLabel : Control
 {
     public Palette Pal = Palette.Dark;
@@ -427,10 +436,13 @@ public sealed class ChipLabel : Control
     public Color HoverBack = Color.Transparent;
     public Color Border = Color.Transparent;
     public Color Fore = Color.White;
+    public Color UnderlineColor = Color.Empty;
     public float Radius = 6f;
     public float FontSize = 11.5f;
     public bool Bold;
     public bool Ellipsis;
+    public bool Underline;
+    public bool NumFont;
     public StringAlignment Align = StringAlignment.Center;
     private bool _hover;
 
@@ -441,6 +453,10 @@ public sealed class ChipLabel : Control
         TabStop = false;
         Cursor = Cursors.Hand;
     }
+
+    public Font MakeFont() =>
+        NumFont ? DrawUtil.NumFont(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular)
+                : DrawUtil.Font(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular);
 
     protected override void OnMouseEnter(EventArgs e)
     {
@@ -466,8 +482,8 @@ public sealed class ChipLabel : Control
         if (back.A == 0 && _hover && Enabled) back = HoverBack;
         if (back.A > 0) DrawUtil.FillRound(g, rect, Radius, back);
         if (Border.A > 0) DrawUtil.DrawRound(g, rect, Radius, Border, 1f);
-        using var font = DrawUtil.Font(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular);
-        var fore = Enabled ? Fore : Color.FromArgb(110, Fore);
+        using var font = MakeFont();
+        var fore = Enabled ? Fore : Color.FromArgb(100, Fore);
         using var brush = new SolidBrush(fore);
         using var sf = new StringFormat { Alignment = Align, LineAlignment = StringAlignment.Center };
         if (Ellipsis)
@@ -477,6 +493,13 @@ public sealed class ChipLabel : Control
         }
         var pad = Align == StringAlignment.Center ? 0 : 2;
         g.DrawString(Text, font, brush, new RectangleF(pad, 0, Width - pad * 2, Height), sf);
+        if (Underline)
+        {
+            var tw = Math.Min(Width, TextRenderer.MeasureText(Text, font).Width);
+            var x1 = Align == StringAlignment.Near ? pad : (Width - tw) / 2f;
+            using var pen = new Pen(UnderlineColor.A > 0 ? UnderlineColor : Fore, 2f);
+            g.DrawLine(pen, x1, Height - 2.5f, x1 + tw, Height - 2.5f);
+        }
     }
 }
 
