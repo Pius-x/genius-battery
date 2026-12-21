@@ -11,6 +11,8 @@ public sealed class Palette
     public Color Green, Orange, Red, Blue;
     public Color Grid, Tick, Unit, TipBg, TipBorder, BarDim;
     public Color ErrBg, ErrBorder, ErrText, WarnBg, WarnBorder, WarnText;
+    // 任务栏监控组件底色（比面板略浅，贴合任务栏视觉）
+    public Color WidgetBg, WidgetHoverBg;
 
     public static Color Hex(string hex) => ColorTranslator.FromHtml(hex);
     public static Color Rgba(double r, double g, double b, double a) =>
@@ -48,6 +50,8 @@ public sealed class Palette
         WarnBg = Rgba(245, 165, 36, .12),
         WarnBorder = Rgba(245, 165, 36, .36),
         WarnText = Hex("#ffd591"),
+        WidgetBg = Hex("#2e3138"),
+        WidgetHoverBg = Hex("#3a3e47"),
     };
 
     public static Palette Light => _light ??= new Palette
@@ -78,6 +82,8 @@ public sealed class Palette
         WarnBg = Rgba(204, 122, 5, .09),
         WarnBorder = Rgba(204, 122, 5, .34),
         WarnText = Hex("#8f3d0a"),
+        WidgetBg = Hex("#f7f8fa"),
+        WidgetHoverBg = Hex("#ffffff"),
     };
 
     /// <summary>跟随 Windows 应用主题（AppsUseLightTheme：1 浅色 / 0 深色）</summary>

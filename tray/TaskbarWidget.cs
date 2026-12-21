@@ -117,9 +117,26 @@ public sealed class TaskbarWidget : Form
         AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = true;
         Text = "血条余额";
-        BackColor = _pal.Panel;
+        BackColor = _pal.WidgetBg;
         Cursor = Cursors.Hand;
         _placeTimer.Tick += (_, __) => UpdatePlacement();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateRoundRegion();
+    }
+
+    /// <summary>圆角窗口区域：圆角外露出任务栏本身（不再显示方形深色底）</summary>
+    private void UpdateRoundRegion()
+    {
+        if (Width <= 0 || Height <= 0) return;
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 8f * scale);
+        var old = Region;
+        Region = new Region(path);
+        old?.Dispose();
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -166,7 +183,7 @@ public sealed class TaskbarWidget : Form
     {
         _taskbarLight = Palette.IsSystemTaskbarLight();
         _pal = Palette.ForTaskbar();
-        BackColor = _pal.Panel;
+        BackColor = _pal.WidgetBg;
         Invalidate();
     }
 
@@ -281,7 +298,7 @@ public sealed class TaskbarWidget : Form
         {
             _taskbarLight = taskbarLight;
             _pal = Palette.ForTaskbar();
-            BackColor = _pal.Panel;
+            BackColor = _pal.WidgetBg;
             Invalidate();
         }
 
@@ -379,6 +396,7 @@ public sealed class TaskbarWidget : Form
             _vertical = vertical;
             _lastW = w;
             _lastH = h;
+            UpdateRoundRegion();
             Invalidate();
         }
     }
@@ -406,7 +424,7 @@ public sealed class TaskbarWidget : Form
     {
         DrawUtil.InitGraphics(g);
         var pal = _pal;
-        g.Clear(pal.Panel);
+        g.Clear(pal.WidgetBg);
 
         // 统一按逻辑像素绘制（96 DPI 基准），随窗口 DPI 缩放，避免高分屏下文字偏小
         var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
@@ -414,9 +432,9 @@ public sealed class TaskbarWidget : Form
         var h = Height / scale;
         g.ScaleTransform(scale, scale);
 
-        // 圆角底（悬停提亮）
-        var card = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
-        DrawUtil.FillRound(g, card, 5f, _hover ? pal.PanelActive : pal.Panel);
+        // 圆角底（悬停提亮）：与 Form.Region 圆角一致
+        var card = new RectangleF(0f, 0f, w, h);
+        DrawUtil.FillRound(g, card, 8f, _hover ? pal.WidgetHoverBg : pal.WidgetBg);
 
         var state = _state;
         string? keyId = state?.Settings.IconKeyId;

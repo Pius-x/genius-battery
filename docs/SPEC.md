@@ -445,10 +445,12 @@ genius-battery/
 - **任务栏监控组件**（`TaskbarWidget.cs`）：贴在任务栏通知区旁边的指标块，指标 A = 剩余百分比（档位色）+ 今日累计消耗 sparkline（当天 00:00–24:00 映射）；鼠标悬停 150ms 展开完整面板（不抢焦点），光标离开组件与面板约 300ms 后收起；左键组件打开设置页，右键组件弹出托盘菜单。
   - 自适应：横向任务栏（上/下）高度跟随任务栏、宽度按内容随 DPI 自适应（96 DPI 基准 124 逻辑 px）；竖向任务栏（左/右）宽度跟随任务栏厚度（任务栏宽度 - 8）、内容竖排（标签 / 大数字 / 迷你曲线）；统一按逻辑像素绘制并随窗口 DPI 缩放。
   - 定位：查 `Shell_TrayWnd` 与 `TrayNotifyWnd`，横向放在通知区左侧、竖向放在通知区上方；枚举 `Shell_TrayWnd` 的子窗口中其它进程的可见组件窗口（如 Argus 的 `ArgusTaskbarMonitor`）作为障碍，重叠时向上（竖向）/ 向左（横向）顺延让位，其它组件消失后自动回到原位；每秒重算（移动/缩放/DPI 变化、障碍变化都会重新定位）。
-  - 配色：跟随 Windows 任务栏深浅（`SystemUsesLightTheme`，与应用主题 `AppsUseLightTheme` 独立）——深色任务栏用深色块 + 浅色文字，浅色任务栏用浅色块 + 深色文字；每秒检查任务栏主题变化自动换色。
+  - 配色：跟随 Windows 任务栏深浅（`SystemUsesLightTheme`，与应用主题 `AppsUseLightTheme` 独立）——深色任务栏用深色块（`WidgetBg #2e3138`，悬停 `#3a3e47`）+ 浅色文字，浅色任务栏用浅色块（`#f7f8fa`）+ 深色文字；每秒检查任务栏主题变化自动换色。
+  - 外观：窗口设置 8px 圆角 `Region`（圆角外露出任务栏），绘制底与 Region 一致，避免方形底块。
   - Win10：`SetParent` 嵌入 `Shell_TrayWnd`（子窗口，随任务栏显隐，不遮挡全屏应用）；Win11（build ≥ 22000）或嵌入失败：退化为贴靠任务栏的 TopMost 悬浮条。
   - Explorer 重启：监听 `TaskbarCreated` 广播，重建托盘图标与组件。
-- 稳定性：所有采样入口统一 `SafeSampleAsync`（异常记 `crash.log`，不让 `async void` 打崩进程）；采样结果经 `Control.BeginInvoke` 切回 UI 线程再改控件；`Storage.Load/Save` 进程内加锁；隐藏面板不做无谓重绘（弹出时重新 `Bind`）。
+- 稳定性：所有采样入口统一 `SafeSampleAsync`（异常记 `crash.log`，不让 `async void` 打崩进程）；采样结果经 `Control.BeginInvoke` 切回 UI 线程再改控件；`Storage.Load/Save` 进程内加锁；隐藏面板不做无谓重绘（弹出时重新 `Bind`）；弹出菜单（面板密钥菜单、设置窗下拉）复用同一个 `ContextMenuStrip` 实例，禁止在 `Closed` 回调里同步 `Dispose`（否则菜单项点击的后续处理访问已释放句柄会抛 `ObjectDisposedException`，导致切换密钥失败甚至进程退出）。
+- 设置窗字号：正文/输入 14px、卡片标题 13.5px、提示 12.5~13px、密钥列表名称 14.5px / 掩码 12px（窗口 800×792）。
 
 ### 14.4 面板（PopupForm）、设置窗（SettingsForm）与主题
 - 主题：`settings.theme` = `system`（默认，跟随 `AppsUseLightTheme`）/ `light` / `dark`；`Palette.ThemeSetting` + `Palette.Current()` 统一取色；设置页「主题」分段点击立即生效并持久化，托盘右键「主题 ▸」同步；切换后面板、设置窗、菜单、任务栏组件同时刷新。

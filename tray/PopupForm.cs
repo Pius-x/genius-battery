@@ -280,15 +280,23 @@ public sealed class PopupForm : Form
     private void ShowKeyMenu()
     {
         if (_state == null || _entries.Count == 0) return;
-        var menu = new ContextMenuStrip
+        // 复用同一个菜单实例：不在 Closed 回调里 Dispose（WinForms 在菜单项点击后续处理中会再访问句柄，
+        // 同步 Dispose 会抛 ObjectDisposedException 并导致切换密钥失败 / 进程崩溃）
+        if (_keyMenu == null)
         {
-            ShowImageMargin = false,
-            ShowCheckMargin = false,
-            Renderer = new MenuPaletteRenderer(_pal),
-            BackColor = _pal.Panel2,
-            ForeColor = _pal.Text,
-            Font = DrawUtil.Font(11.5f),
-        };
+            _keyMenu = new ContextMenuStrip
+            {
+                ShowImageMargin = false,
+                ShowCheckMargin = false,
+                Font = DrawUtil.Font(12f),
+            };
+            _keyMenu.Closed += (_, __) => _keyMenuOpen = false;
+        }
+        var menu = _keyMenu;
+        menu.Renderer = new MenuPaletteRenderer(_pal);
+        menu.BackColor = _pal.Panel2;
+        menu.ForeColor = _pal.Text;
+        menu.Items.Clear();
         foreach (var e in _entries)
         {
             var id = e.Id;
@@ -305,14 +313,6 @@ public sealed class PopupForm : Form
             menu.Items.Add(item);
         }
         _keyMenuOpen = true;
-        _keyMenu?.Dispose();
-        _keyMenu = menu;
-        menu.Closed += (_, __) =>
-        {
-            _keyMenuOpen = false;
-            menu.Dispose();
-            if (ReferenceEquals(_keyMenu, menu)) _keyMenu = null;
-        };
         menu.Show(_keyBtn, new Point(_keyBtn.Width - 4, _keyBtn.Height));
     }
 
@@ -467,6 +467,16 @@ public sealed class PopupForm : Form
     {
         base.OnResize(e);
         UpdateRoundRegion();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _keyMenu?.Dispose();
+            _keyMenu = null;
+        }
+        base.Dispose(disposing);
     }
 
     private void UpdateRoundRegion()
