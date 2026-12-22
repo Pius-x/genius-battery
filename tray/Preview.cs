@@ -244,12 +244,119 @@ internal static class Preview
         return 0;
     }
 
+    /// <summary>任务栏组件曲线虚拟数据场景（点 = 距现在 N 分钟前的当日累计消耗）：覆盖常规上升 / 尾段拉升 / 放缓 / 台阶 / 平稳 / 跨零点回落 / 2 点 / 单点 / 无数据 / 大金额</summary>
+    private static readonly (string Key, string Name, string Desc, (int Min, double V)[] Pts)[] WidgetScenes =
+    {
+        ("rise", "① 持续上升（常规）", "22.6 → 36.4 缓慢爬升 · Y 轴 21.22–37.78", new[] { (230, 22.6), (180, 25.1), (130, 27.2), (90, 30.8), (50, 33.4), (8, 36.4) }),
+        ("late", "② 尾段拉升", "20.0 横盘 → 最后 1h 冲到 36.4", new[] { (230, 20.0), (180, 20.1), (140, 20.2), (100, 20.3), (60, 21.0), (30, 27.5), (8, 36.4) }),
+        ("slowdown", "③ 先升后平（放缓）", "10.0 → 34.0 快速上涨后横向 36.4", new[] { (230, 10.0), (170, 22.0), (120, 34.0), (60, 36.2), (8, 36.4) }),
+        ("step", "④ 中途台阶（跳升）", "两段跳升 + 中间平台", new[] { (230, 18.0), (190, 18.1), (170, 26.0), (120, 26.1), (90, 31.5), (40, 31.6), (8, 36.4) }),
+        ("flat", "⑤ 基本平稳", "26.2 → 26.5 · 小幅波动会被自适应放大", new[] { (230, 26.2), (160, 26.3), (90, 26.4), (8, 26.5) }),
+        ("drop", "⑥ 跨零点示意（高位→低位）", "前一天 36.4 → 当天从 0.2 起：等比缩小到 0–40.02", new[] { (230, 36.4), (170, 0.2), (100, 0.5), (8, 0.8) }),
+        ("two", "⑦ 仅 2 个点", "25.0 → 36.4 两点连线", new[] { (120, 25.0), (8, 36.4) }),
+        ("one", "⑧ 单点", "只有 1 个采样点：画在 50% 高度", new[] { (30, 36.4) }),
+        ("none", "⑨ 无数据", "窗口内无采样点：只画底部基线", Array.Empty<(int, double)>()),
+        ("big", "⑩ 大金额", "480.4 → 1234.5（Y 轴 ±10% 同样成立）", new[] { (230, 480.4), (170, 760.7), (110, 1020.2), (50, 1180.6), (8, 1234.5) }),
+    };
+
+    /// <summary>按场景 key 构造任务栏组件预览状态；未知 key 返回 null（交给 BuildState）</summary>
+    private static AppState? WidgetSceneState(string key)
+    {
+        for (var i = 0; i < WidgetScenes.Length; i++)
+        {
+            if (WidgetScenes[i].Key != key) continue;
+            var state = DemoState();
+            state.History = new Dictionary<string, Dictionary<string, List<HistoryPoint>>>();
+            foreach (var (min, v) in WidgetScenes[i].Pts) AddPoint(state, "k1", Ago(min), v);
+            if (WidgetScenes[i].Pts.Length > 0) state.Latest["k1"].Today = WidgetScenes[i].Pts[^1].V;
+            return state;
+        }
+        return null;
+    }
+
+    /// <summary>任务栏组件虚拟数据拼图：每行一个场景（名称 + 说明 + 竖向 148×60 + 横向 176×40）</summary>
+    private static int RunWidgetShowcase(string outPng, bool light)
+    {
+        Palette.ForceLight = light;
+        InitApp();
+        var state0 = WidgetSceneState(WidgetScenes[0].Key)!;
+        using var widget = new TaskbarWidget(() => state0);
+        widget.StartPosition = FormStartPosition.Manual;
+        widget.Location = new Point(60, 60);
+        widget.Show();
+        Application.DoEvents();
+        var scale = widget.DeviceDpi > 0 ? widget.DeviceDpi / 96.0 : 1.0;
+        var wv = (int)Math.Round(148 * scale);
+        var hv = (int)Math.Round(60 * scale);
+        var wh = (int)Math.Round(176 * scale);
+        var hh = (int)Math.Round(40 * scale);
+        var rowH = Math.Max(hv, hh) + (int)Math.Round(24 * scale);
+        var textX = (int)Math.Round(18 * scale);
+        var textW = (int)Math.Round(292 * scale);
+        var vX = (int)Math.Round(318 * scale);
+        var hX = vX + wv + (int)Math.Round(28 * scale);
+        var width = hX + wh + (int)Math.Round(18 * scale);
+        var top = (int)Math.Round(14 * scale);
+        var height = top + WidgetScenes.Length * rowH + (int)Math.Round(10 * scale);
+        var pal = Palette.Current();
+        using var bmp = new Bitmap(width, height);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            DrawUtil.InitGraphics(g);
+            g.Clear(light ? ColorTranslator.FromHtml("#e9ecf0") : ColorTranslator.FromHtml("#17181c"));
+            using var fName = DrawUtil.Font(14f * (float)scale, FontStyle.Bold);
+            using var fDesc = DrawUtil.Font(11.5f * (float)scale);
+            using var bName = new SolidBrush(pal.Text);
+            using var bDesc = new SolidBrush(pal.Muted);
+            using var sf = DrawUtil.Typo();
+            sf.LineAlignment = StringAlignment.Center;
+            for (var i = 0; i < WidgetScenes.Length; i++)
+            {
+                var scene = WidgetScenes[i];
+                var state = WidgetSceneState(scene.Key)!;
+                var y = top + i * rowH;
+                var cy = y + Math.Max(hv, hh) / 2f;
+                g.DrawString(scene.Name, fName, bName,
+                    new RectangleF(textX, cy - 16f * (float)scale, textW, 24f * (float)scale), sf);
+                g.DrawString(scene.Desc, fDesc, bDesc,
+                    new RectangleF(textX, cy + 8f * (float)scale, textW, 20f * (float)scale), sf);
+
+                widget.SetPreviewOrientation(true);
+                widget.Size = new Size(wv, hv);
+                widget.UpdateState(state);
+                Application.DoEvents();
+                using (var vb = new Bitmap(wv, hv))
+                {
+                    widget.DrawToBitmap(vb, new Rectangle(0, 0, wv, hv));
+                    g.DrawImage(vb, vX, y + (Math.Max(hv, hh) - hv) / 2);
+                }
+
+                widget.SetPreviewOrientation(false);
+                widget.Size = new Size(wh, hh);
+                widget.UpdateState(state);
+                Application.DoEvents();
+                using (var hb = new Bitmap(wh, hh))
+                {
+                    widget.DrawToBitmap(hb, new Rectangle(0, 0, wh, hh));
+                    g.DrawImage(hb, hX, y + (Math.Max(hv, hh) - hh) / 2);
+                }
+            }
+        }
+        bmp.Save(outPng, ImageFormat.Png);
+        Console.WriteLine("saved " + outPng + " size=" + width + "x" + height);
+        widget.Close();
+        Environment.Exit(0);
+        return 0;
+    }
+
     private static int RunWidget(string outPng, string tab, bool light)
     {
+        if (tab == "widgets" || tab == "widget-showcase") return RunWidgetShowcase(outPng, light);
         var vertical = tab.Contains("-v");
         Palette.ForceLight = light;
         InitApp();
-        var state = BuildState(tab);
+        var key = tab.Split('-')[^1];
+        var state = WidgetSceneState(key) ?? BuildState(tab);
         using var widget = new TaskbarWidget(() => state);
         widget.StartPosition = FormStartPosition.Manual;
         widget.Location = new Point(60, 60);

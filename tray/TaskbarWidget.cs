@@ -7,7 +7,8 @@ namespace BloodBarTray;
 /// 任务栏监控组件：贴在 Windows 任务栏上的小指标块（剩余 % + 档位色 + 最近 4 小时累计消耗细线曲线）。
 /// 竖向任务栏（148×60）：左列左上「剩余 / %」、左下「今日 / 数值」，右侧曲线区（保持面板图表 300:140 比例并贴底）；
 /// 横向任务栏（176×（任务栏高度 - 8））：左侧「剩余」「今日」两列 + 右侧同比例曲线。
-/// 曲线按最近 4 小时滑动窗口映射，跨零点合并前一天 + 当天的 history 点，始终铺满曲线区。
+/// 曲线按最近 4 小时滑动窗口映射，跨零点合并前一天 + 当天的 history 点，始终铺满曲线区；
+/// Y 轴按窗口内 min–max 上下各留 10% 自适应（不从 0 开始），平线 / 单点画在 50% 高度。
 /// Win10 直接 SetParent 嵌入 Shell_TrayWnd；Win11 等无法嵌入时退化为贴靠任务栏的 TopMost 悬浮条。
 /// </summary>
 public sealed class TaskbarWidget : Form
@@ -530,7 +531,7 @@ public sealed class TaskbarWidget : Form
         var cw = Math.Min(availW, availH * ChartAspect);
         if (cw <= 4f) return;
         var ch = cw / ChartAspect;
-        // 曲线贴底：底边距 3px（顶部留白 18.7px），不再上下居中悬浮
+        // 曲线区贴底：底边距 3px（顶部留白 18.7px），不再上下居中悬浮
         DrawCurve(g, pal, keyId, color, new RectangleF(curveLeft + (availW - cw) / 2f, h - 3f - ch, cw, ch));
     }
 
@@ -563,7 +564,7 @@ public sealed class TaskbarWidget : Form
         var cw = Math.Min(availW, availH * ChartAspect);
         if (cw <= 4f) return;
         var ch = cw / ChartAspect;
-        // 曲线贴底：底边距 2px（顶部留白 7.2px）
+        // 曲线区贴底：底边距 2px（顶部留白 7.2px）
         DrawCurve(g, pal, keyId, color, new RectangleF(w - padR - cw, h - 2f - ch, cw, ch));
     }
 
@@ -611,12 +612,14 @@ public sealed class TaskbarWidget : Form
         g.FillPath(brush, path);
     }
 
-    /// <summary>任务栏组件曲线的时间窗口：最近 4 小时滑窗（不随全天比例压缩，始终铺满曲线区）</summary>
+    /// <summary>任务栏组件曲线的时间窗口：最近 4 小时滑窗（只取最近几小时，曲线铺满曲线区）</summary>
     private const double CurveWindowHours = 4.0;
 
     /// <summary>
-    /// 今日累计消耗曲线：2px 线 + 极淡渐变面积；最近 4 小时滑动窗口（[现在 − 4h, 现在]）映射到给定区域宽度，
-    /// 窗口跨零点时合并前一天 + 当天的 history 点；无数据时只画底部基线。
+    /// 今日累计消耗曲线：2px 线 + 极淡渐变面积；只取最近 4 小时滑动窗口（[现在 − 4h, 现在]）并映射到给定区域宽度，
+    /// 窗口跨零点时合并前一天 + 当天的 history 点。
+    /// Y 轴自适应（不从 0 开始）：按窗口内 min–max 上下各留 10%，曲线居中占约 83% 高度，不再顶到最上沿；
+    /// 窗口内出现更高点时上限自动扩大、曲线整体等比例缩小（不裁剪点）。平线 / 单点画在 50% 高度；无数据只画底部基线。
     /// </summary>
     private void DrawCurve(Graphics g, Palette pal, string? keyId, Color color, RectangleF rect)
     {
@@ -652,10 +655,17 @@ public sealed class TaskbarWidget : Form
         }
         pts.Sort((a, b) => a.T.CompareTo(b.T));
 
-        var maxV = pts.Max(p => p.V);
-        if (maxV <= 0) maxV = 1;
-        float X(long t) => (float)(left + Math.Clamp((t - startMs) / spanMs, 0.0, 1.0) * (right - left));
-        float Y(double v) => (float)(bottom - Math.Max(0, v) / maxV * (bottom - top));
+        // Y 轴按窗口内 [最小, 最大] 上下各留 10%：曲线始终落在中间约 83%，最高点不贴顶；超界点会把上限拉高 → 等比缩小
+        var axis = Algorithms.CurveAxisOf(pts.Select(p => p.V).ToList());
+        var single = pts.Count == 1;
+        var centerX = (left + right) / 2f;
+        var centerY = (top + bottom) / 2f;
+        float X(long t) => single
+            ? centerX
+            : (float)(left + Math.Clamp((t - startMs) / spanMs, 0.0, 1.0) * (right - left));
+        float Y(double v) => axis.Flat
+            ? centerY
+            : (float)(bottom - (v - axis.Lo) / (axis.Hi - axis.Lo) * (bottom - top));
 
         var poly = pts.Select(p => new PointF(X(p.T), Y(p.V))).ToArray();
         if (poly.Length >= 2)

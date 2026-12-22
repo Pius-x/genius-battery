@@ -129,11 +129,39 @@ public readonly record struct UsageTotal(double Remain, double Total, bool HasDa
         : 0;
 }
 
+/// <summary>
+/// 任务栏组件曲线的 Y 轴范围（不固定从 0 开始）：按窗口内 [最小值, 最大值] 上下各留 padRatio 余量，
+/// 曲线落在中间约 1/(1+2·padRatio) 的高度；金额轴下界不小于 0，平线 / 单点标记 Flat。
+/// </summary>
+public readonly record struct CurveAxis(double Lo, double Hi, bool Flat);
+
 public static class Algorithms
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     public static double Round6(double v) => Math.Round(v, 6, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// 任务栏组件曲线 Y 轴自适应范围（不从 0 起算）：lo = min、hi = max、span = hi − lo，
+    /// 上下各留 padRatio × span；下界限制为不小于 0（金额不为负）；span &lt; 0.01（平线 / 单点）时 Flat = true。
+    /// </summary>
+    public static CurveAxis CurveAxisOf(IReadOnlyList<double> values, double padRatio = 0.10)
+    {
+        if (values == null || values.Count == 0) return new CurveAxis(0, 1, true);
+        double lo = values[0], hi = values[0];
+        for (var i = 1; i < values.Count; i++)
+        {
+            var v = values[i];
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+        }
+        var span = hi - lo;
+        if (span < 0.01) return new CurveAxis(lo - 1, hi + 1, true);
+        var pad = span * padRatio;
+        var yLo = lo - pad;
+        if (yLo < 0) yLo = 0;
+        return new CurveAxis(yLo, hi + pad, false);
+    }
 
     /// <summary>
     /// 全部密钥总剩余额度汇总（口径同扩展设置页）：有有效 total 的密钥才计入——采样失败但保留上次成功数据的计入、

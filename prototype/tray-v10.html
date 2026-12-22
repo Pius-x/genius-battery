@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Genius Battery · 托盘 v10 原型（任务栏曲线：最近 N 小时 + Y 轴自适应）</title>
+<style>
+  :root, html[data-theme="dark"] {
+    --page: #17181c; --panel: #26282e; --panel-2: #30333a; --panel-active: #3b3f48;
+    --card: #202227; --line: #383c45; --line-strong: #505662; --win-border: #565d6a;
+    --text: #f1f2f4; --muted: #969ca7; --faint: #6f7682;
+    --green: #3ddc97; --orange: #f5a524; --red: #f2565a; --blue: #59b8ff;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #303b4c 0%, transparent 62%), linear-gradient(160deg, #22252d, #16181d 72%);
+    --shadow: 0 22px 60px rgba(0,0,0,.55), 0 2px 10px rgba(0,0,0,.45);
+  }
+  html[data-theme="light"] {
+    --page: #e9ecf0; --panel: #f7f8fa; --panel-2: #ebedf1; --panel-active: #dfe3e9;
+    --card: #f0f2f5; --line: #e2e5ea; --line-strong: #c2c8d2; --win-border: #b8c0cc;
+    --text: #1a1c20; --muted: #6a717c; --faint: #98a0ab;
+    --green: #10a36d; --orange: #cc7a05; --red: #d92d20; --blue: #2b7de0;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #d5e2f2 0%, transparent 62%), linear-gradient(160deg, #e8edf5, #cfd6e1 72%);
+    --shadow: 0 22px 60px rgba(30,40,60,.20), 0 2px 10px rgba(30,40,60,.10);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text);
+    font: 13px/1.55 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .num { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+  svg { display: block; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 28px 24px 80px; }
+  header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
+  header.top h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: .2px; }
+  header.top .sub { color: var(--muted); font-size: 12.5px; }
+  .seg { display: inline-flex; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+  .seg button.active { background: var(--panel-active); color: var(--text); font-weight: 600; }
+
+  .section-title { font-size: 15px; font-weight: 700; margin: 30px 0 4px; }
+  .section-lead { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; line-height: 1.75; }
+  .section-lead b { color: var(--text); }
+  .section-lead code, .proto-note code, .formula code {
+    font-family: Consolas, "Microsoft YaHei UI", monospace; font-size: 11.5px;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .proto-note { margin-top: 14px; font-size: 12.5px; color: var(--muted); background: var(--panel);
+    border: 1px dashed var(--line-strong); border-radius: 10px; padding: 12px 14px; line-height: 1.75; }
+  .proto-note b { color: var(--text); }
+  .proto-note ul { margin: 6px 0 0; padding-left: 18px; }
+  .proto-note li { margin: 3px 0; }
+
+  /* 控制条 */
+  .ctl-bar { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin: 6px 0 4px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .ctl-group { display: flex; align-items: center; gap: 9px; }
+  .ctl-group > span { font-size: 12.5px; color: var(--muted); }
+  .ctl-note { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .ctl-note b { color: var(--text); }
+  .ctl-note .warn { color: var(--orange); font-weight: 700; }
+
+  /* 规则卡 */
+  .why-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .why-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .why-card h3 { margin: 0 0 4px; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .why-card p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .why-card p b { color: var(--text); }
+  .why-num { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; align-items: center; justify-content: center;
+    background: var(--panel-active); color: var(--text); font-size: 11px; font-weight: 700; flex: none; }
+
+  /* 面板参照 */
+  .panel-ref-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; }
+  .panel-ref-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+  .panel-ref-head h3 { margin: 0; font-size: 13px; font-weight: 700; }
+  .panel-ref-head .meta { font-size: 12px; color: var(--muted); }
+  .panel-ref-head .meta b { color: var(--text); }
+  .panel-ref-chart { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 4px; }
+  .panel-ref-chart svg { width: 100%; height: auto; max-height: 300px; }
+
+  /* 任务栏组件 */
+  .tb-widget { border-radius: 5px; background: var(--panel-2); cursor: default; user-select: none;
+    display: flex; align-items: stretch; overflow: hidden; box-sizing: border-box; flex: none; }
+  .tb-widget .txt { display: flex; flex: none; }
+  .tb-widget .grp { display: flex; flex-direction: column; line-height: 1.05; }
+  .tb-widget .lbl { font-size: 9.5px; color: var(--muted); }
+  .tb-widget .val { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-weight: 700; color: var(--green); }
+  .tb-widget .tval { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-weight: 700; color: var(--text); }
+  .tb-widget .curve { flex: none; display: block; }
+  .tb-widget.v { width: 148px; height: 60px; padding: 4px 4px 3px 10px; gap: 6px; align-items: stretch; }
+  .tb-widget.v .txt { width: 46px; flex-direction: column; justify-content: space-between; height: 50px; align-self: center; }
+  .tb-widget.v .val { font-size: 15.5px; }
+  .tb-widget.v .tval { font-size: 11.5px; }
+  .tb-widget.v .curve { width: 82px; height: 38.3px; align-self: flex-end; }
+  .tb-widget.h { width: 176px; height: 40px; padding: 4px 4px 2px 10px; gap: 8px; align-items: stretch; }
+  .tb-widget.h .txt { width: 88px; flex-direction: row; gap: 10px; align-items: center; align-self: center; }
+  .tb-widget.h .val { font-size: 14.5px; }
+  .tb-widget.h .tval { font-size: 11.5px; }
+  .tb-widget.h .curve { width: 66px; height: 30.8px; align-self: flex-end; }
+
+  /* 方案卡 */
+  .opt-list { display: flex; flex-direction: column; gap: 14px; }
+  .opt-card { display: grid; grid-template-columns: 552px 1fr; gap: 22px; align-items: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .opt-card.rec { border-color: rgba(61,220,151,.45); }
+  .opt-card.bad { border-color: rgba(242,86,90,.3); }
+  .opt-left { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .opt-widgets { display: flex; gap: 14px; align-items: center; justify-content: center; }
+  .zoom-row { display: flex; gap: 12px; align-items: flex-start; justify-content: center; }
+  .zoom-col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .zoom-cap { font-size: 10.5px; color: var(--muted); text-align: center; }
+  .zoom-box { line-height: 0; border-radius: 5px; overflow: hidden; background: var(--panel-2); position: relative; }
+  .opt-right h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .opt-right p { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+  .opt-right ul { margin: 0 0 8px; padding-left: 18px; font-size: 12px; color: var(--muted); line-height: 1.75; }
+  .opt-right li b { color: var(--text); }
+  .formula { font-size: 11.5px; color: var(--muted); }
+  .pill { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 4px; white-space: nowrap; }
+  .pill.bad { background: rgba(242,86,90,.16); color: var(--red); }
+  .pill.rec { background: rgba(61,220,151,.15); color: var(--green); }
+  .pill.plain { background: var(--panel-active); color: var(--text); }
+
+  /* 场景表 */
+  .scene-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; }
+  .scene-table th, .scene-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .scene-table th { color: var(--muted); font-weight: 600; }
+  .scene-table td:first-child { color: var(--text); font-weight: 600; }
+  .scene-table td { color: var(--muted); }
+  .scene-table td b { color: var(--text); }
+  .scene-table .warn { color: var(--orange); font-weight: 700; }
+  .scene-table .ok { color: var(--green); font-weight: 700; }
+  .scene-table .bar { display: inline-block; width: 46px; height: 6px; border-radius: 3px; background: var(--line); margin-right: 6px; vertical-align: middle; overflow: hidden; }
+  .scene-table .bar i { display: block; height: 100%; background: var(--green); border-radius: 3px; }
+  .scene-table tr.rec td { background: rgba(61,220,151,.05); }
+
+  @media (max-width: 1000px) {
+    .opt-card { grid-template-columns: 1fr; }
+    .why-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <h1>Genius Battery · 托盘 v10 原型</h1>
+      <div class="sub">任务栏组件曲线：只取最近 N 小时 + Y 轴不从 0 开始（按窗口内最小值～最大值自适应，上下各留 10% 余量）+ 超出就等比例缩小</div>
+    </div>
+    <div class="seg" aria-label="原型主题">
+      <button data-theme-set="dark" class="active">深色</button>
+      <button data-theme-set="light">浅色</button>
+    </div>
+  </header>
+
+  <div class="ctl-bar">
+    <div class="ctl-group">
+      <span>现在时间</span>
+      <div class="seg" id="nowSeg">
+        <button data-now="19.5" class="active">19:30</button>
+        <button data-now="15">15:00</button>
+        <button data-now="10">10:00</button>
+        <button data-now="1">01:00 跨零点</button>
+      </div>
+    </div>
+    <div class="ctl-group">
+      <span>最近窗口</span>
+      <div class="seg" id="winSeg">
+        <button data-n="4" class="active">4 小时</button>
+        <button data-n="6">6 小时</button>
+        <button data-n="12">12 小时</button>
+      </div>
+    </div>
+    <div class="ctl-note" id="ctlNote"></div>
+  </div>
+
+  <div class="section-title">1 · 规则：只看最近 N 小时，Y 轴跟着窗口走（不从 0 开始）</div>
+  <div class="section-lead">
+    组件曲线和面板一样用<b>线性比例</b>，但因为只取最近 N 小时，不需要从 ¥0 起算：<b>Y 轴范围 = 窗口内 [最小值, 最大值] 上下各留 10%</b>，曲线落在中间约 83% 的高度，不会顶到最上沿；
+    <b>窗口里出现更高的值时，上限自动扩大、整条曲线等比例缩小</b>（所有点都保留，不裁剪）。曲线走势（斜率、拐点、相对起伏）与面板当日曲线的最右端 N 小时完全一致。
+  </div>
+  <div class="why-grid">
+    <div class="why-card">
+      <h3><span class="why-num">1</span>X：只取最近 N 小时</h3>
+      <p>窗口 <b>[现在 − N 小时, 现在]</b>（默认 <b>4 小时</b>），只画窗口内的点并铺满曲线区；N 可切 4 / 6 / 12 小时预览。跨零点时合并前一天 + 当天数据。</p>
+    </div>
+    <div class="why-card">
+      <h3><span class="why-num">2</span>Y：不从 0 开始，按窗口范围自适应</h3>
+      <p>取窗口内 <b>lo = 最小值、hi = 最大值</b>，上下各留 <code>10% × (hi − lo)</code> 余量：最高点距顶约 8%、最低点距底约 8%，<b>曲线居中</b>，趋势看得清。</p>
+    </div>
+    <div class="why-card">
+      <h3><span class="why-num">3</span>超过 Y 轴高度 → 等比例缩小</h3>
+      <p>窗口内若出现更高的点（典型：跨零点把前一天 ¥36.4 带进来），上限 <code>hi</code> 自动扩大、<code>yLo~yHi</code> 重算，<b>整条曲线按同一线性比例缩小</b>放进曲线区，不裁剪任何点；平线 / 单点画在中线。</p>
+    </div>
+  </div>
+
+  <div class="section-title">2 · 面板参照（面板曲线最右端 N 小时 = 组件取的那段数据）</div>
+  <div class="section-lead">蓝色阴影是组件窗口最近 N 小时对应的面板区间。面板仍然用 0 → NiceStep 取整（如 ¥40）；组件只取阴影里这一段，按它自己的 [min, max] 重新定 Y 轴，走势与阴影完全一致。</div>
+  <div class="panel-ref-card">
+    <div class="panel-ref-head">
+      <h3>面板当日曲线（ChartPanel 参照）</h3>
+      <div class="meta" id="panelMeta"></div>
+    </div>
+    <div class="panel-ref-chart" id="panelRef"></div>
+  </div>
+
+  <div class="section-title">3 · 任务栏组件：现状 vs 新方案</div>
+  <div class="section-lead">左侧真实尺寸组件（竖向 148×60 / 横向 176×40）；右侧曲线区 3× 放大（虚线为 25% / 50% / 75% 参考线，右上/右下为 Y 轴上下界）。现状末点永远贴顶；新方案曲线落在中间约 83% 高度，顶部/底部各留约 8%。</div>
+  <div class="opt-list" id="optList"></div>
+
+  <div class="section-title">4 · 各时间场景下 Y 轴范围与缩放结果</div>
+  <div class="proto-note" style="margin-top:0">
+    <b>实现约定</b>（只改 <code>TaskbarWidget.DrawCurve</code>；曲线区矩形、贴底 3px / 2px、300:140 比例、2px 线、圆头端点、端点圆点、档位色、无数据画基线都不变；面板 <code>ChartPanel</code> 不变）：
+    <ul>
+      <li><b>窗口</b>：<code>start = now − N 小时</code>（默认 <b>N = 4</b>），<code>end = now</code>；只取 <code>start ≤ t ≤ end</code> 的点，时间戳升序；跨零点合并前一天 + 当天 history（沿用现有滑窗逻辑）。</li>
+      <li><b>X 映射</b>：<code>x = (t − start) / (end − start) × W</code>，窗口内铺满 100% 宽。</li>
+      <li><b>Y 轴范围（不从 0 开始）</b>：<code>lo = min(窗口内 v)</code>、<code>hi = max(窗口内 v)</code>、<code>span = hi − lo</code>；
+        <code>pad = 0.10 × span</code>，<code>yLo = max(0, lo − pad)</code>（金额不为负），<code>yHi = hi + pad</code>；<code>y = H − (v − yLo) / (yHi − yLo) × H</code>。
+        曲线占中间 <code>span / (1.2 span) ≈ 83.3%</code>，最高点距顶 8.3%、最低点距底 8.3%。</li>
+      <li><b>超过 Y 轴高度 → 等比缩小</b>：若窗口内出现比当前 <code>hi</code> 更高的点（如跨零点窗口混入前一天高位），<code>hi</code> 取整个窗口的最大值 → <code>yLo~yHi</code> 随 <code>span</code> 变宽、整条曲线按同一比例等比缩小，所有点仍在中间 83% 内，不裁剪、不贴顶。</li>
+      <li><b>平线 / 单点</b>：<code>span &lt; 0.01</code> 时曲线画在 50% 高度；单点画在对应高度 + 端点圆点；<b>无数据</b>只画底部基线。</li>
+      <li><b>与面板的关系</b>：同一段数据、同一线性比例（斜率、拐点形状一致），只是 Y 轴起点/倍率按窗口范围自适应、X 按窗口铺满；不再从 0 起算，所以曲线不会“矮”也不会“顶天”。</li>
+      <li><b>N 设置</b>：默认 4 小时；如需调整可后续在设置里加 4 / 6 / 12 选项（原型已可切换预览）。</li>
+    </ul>
+    <table class="scene-table" id="sceneTable"></table>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var q = new URLSearchParams(location.search);
+    var theme = q.get('theme') === 'light' ? 'light' : 'dark';
+    root.dataset.theme = theme;
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.themeSet === theme);
+      b.addEventListener('click', function () {
+        theme = b.dataset.themeSet;
+        root.dataset.theme = theme;
+        document.querySelectorAll('[data-theme-set]').forEach(function (x) {
+          x.classList.toggle('active', x.dataset.themeSet === theme);
+        });
+      });
+    });
+
+    // 数据（相对今天的“绝对小时”：今天 0..24，昨天 -24..0）
+    var TODAY = [
+      [0, 0.57], [1.5, 0.9], [3, 1.4], [6, 4.8], [8, 8.9], [9.5, 12.0],
+      [11, 14.6], [12, 16.0], [13, 16.1], [14.5, 17.8], [16, 22.6], [17.5, 29.5], [19.5, 36.4]
+    ];
+    var TODAY_EARLY = [[0, 0.2], [0.5, 0.5], [1.0, 0.8]];
+    var YESTERDAY = [[-6, 22.0], [-4, 28.5], [-2.5, 33.0], [-1, 36.4]];
+
+    var state = { now: 19.5, n: 4 };
+    var qNow = parseFloat(q.get('now'));
+    if ([1, 10, 15, 19.5].indexOf(qNow) >= 0) state.now = qNow;
+    var qN = parseFloat(q.get('n'));
+    if ([4, 6, 12].indexOf(qN) >= 0) state.n = qN;
+
+    function niceStep(maxV) {
+      var raw = (maxV > 0 ? maxV : 1) / 4.0;
+      var p = Math.pow(10, Math.floor(Math.log10(raw > 0 ? raw : 1)));
+      var n = raw / p;
+      var step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+      return step * p;
+    }
+    function niceYmax(maxV) {
+      var step = niceStep(maxV > 0 ? maxV : 1);
+      var ymax = Math.ceil((maxV > 0 ? maxV : 0.0001) / step) * step;
+      if (ymax <= 0) ymax = step;
+      return ymax;
+    }
+    function fmtTick(v) { return String(Math.round(v * 100) / 100); }
+    function fmtHours(h) {
+      var hh = Math.floor(h);
+      var mm = Math.round((h - hh) * 60);
+      if (mm === 60) { hh += 1; mm = 0; }
+      return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+    }
+    function money(v) {
+      if (v === 0) return '¥0';
+      return '¥' + (v >= 100 ? v.toFixed(1) : v.toFixed(2));
+    }
+    var uid = 0;
+
+    function todayData() {
+      return state.now <= 1 ? TODAY_EARLY.slice() : TODAY.filter(function (p) { return p[0] <= state.now + 1e-9; });
+    }
+    function allData() {
+      return state.now <= 1 ? YESTERDAY.concat(TODAY_EARLY) : TODAY.slice();
+    }
+
+    function model() {
+      var today = todayData();
+      var panelMax = Math.max.apply(null, today.map(function (p) { return p[1]; }).concat([0]));
+      var panelYmax = niceYmax(panelMax);
+      var start = state.now - state.n;
+      var win = allData().filter(function (p) { return p[0] >= start - 1e-9 && p[0] <= state.now + 1e-9; });
+      var vals = win.map(function (p) { return p[1]; });
+      var lo = vals.length ? Math.min.apply(null, vals) : 0;
+      var hi = vals.length ? Math.max.apply(null, vals) : 0;
+      var span = hi - lo;
+      var flat = vals.length > 0 && span < 0.01;
+      var pad = span * 0.10;
+      var yLo = flat ? Math.max(0, lo - 1) : Math.max(0, lo - pad);
+      var yHi = flat ? hi + 1 : hi + pad;
+      return { today: today, win: win, start: start, hi: hi, lo: lo, span: span, flat: flat, yLo: yLo, yHi: yHi, panelMax: panelMax, panelYmax: panelYmax };
+    }
+
+    // mode = 'raw'（现状：最近 4h + 0→窗口最大值）| 'new'（新方案：最近 N 小时 + 自适应 Y）| 'panelSlice'（面板同段 0→panelYmax）
+    function curveSvg(mode, W, H, m, opts) {
+      opts = opts || {};
+      var gid = 'g' + (++uid);
+      var pts, x0, x1, yFn;
+      if (mode === 'raw') {
+        var rawStart = state.now - 4;
+        pts = allData().filter(function (p) { return p[0] >= rawStart - 1e-9 && p[0] <= state.now + 1e-9; });
+        x0 = rawStart; x1 = state.now;
+        var hiRaw = pts.length ? Math.max.apply(null, pts.map(function (p) { return p[1]; })) : 1;
+        var ymaxRaw = hiRaw > 0 ? hiRaw : 1;
+        yFn = function (v) { return H - Math.max(0, v) / ymaxRaw * H; };
+      } else if (mode === 'panelSlice') {
+        pts = m.today.filter(function (p) { return p[0] >= m.start - 1e-9 && p[0] <= state.now + 1e-9; });
+        x0 = m.start; x1 = state.now;
+        yFn = function (v) { return H - Math.max(0, v) / m.panelYmax * H; };
+      } else {
+        pts = m.win; x0 = m.start; x1 = state.now;
+        if (m.flat) yFn = function () { return H * 0.5; };
+        else yFn = function (v) { return H - (v - m.yLo) / (m.yHi - m.yLo) * H; };
+      }
+      var out = '<svg class="' + (opts.cls || 'curve') + '" viewBox="0 0 ' + W + ' ' + H + '"' +
+        (opts.style ? ' style="' + opts.style + '"' : '') + ' aria-hidden="true">';
+      if (opts.guides) {
+        [0.25, 0.5, 0.75].forEach(function (f) {
+          var yy = (f * H).toFixed(2);
+          out += '<line x1="0" y1="' + yy + '" x2="' + W + '" y2="' + yy +
+            '" stroke="var(--line-strong)" stroke-width="0.55" stroke-dasharray="2 3" opacity="0.75"/>';
+        });
+        if (opts.topLabel) {
+          out += '<text x="' + (W - 2) + '" y="9" text-anchor="end" font-size="7.5" fill="var(--muted)" class="num">' + opts.topLabel + '</text>';
+        }
+        if (opts.bottomLabel) {
+          out += '<text x="' + (W - 2) + '" y="' + (H - 2) + '" text-anchor="end" font-size="7.5" fill="var(--muted)" class="num">' + opts.bottomLabel + '</text>';
+        }
+      }
+      if (!pts.length) {
+        out += '<line x1="0" y1="' + (H - 0.5).toFixed(1) + '" x2="' + W + '" y2="' + (H - 0.5).toFixed(1) +
+          '" stroke="var(--line)" stroke-width="1"/></svg>';
+        return out;
+      }
+      var spanX = x1 - x0;
+      if (spanX < 1e-6) spanX = 1;
+      var n = pts.length;
+      function xOf(t) { return n === 1 ? W / 2 : (t - x0) / spanX * W; }
+      var poly = pts.map(function (p) { return [xOf(p[0]), yFn(p[1])]; });
+      if (n >= 2) {
+        var d = 'M' + poly[0][0].toFixed(1) + ' ' + poly[0][1].toFixed(1);
+        for (var i = 1; i < n; i++) d += ' L' + poly[i][0].toFixed(1) + ' ' + poly[i][1].toFixed(1);
+        d += ' L' + poly[n - 1][0].toFixed(1) + ' ' + H + ' L' + poly[0][0].toFixed(1) + ' ' + H + ' Z';
+        out += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="var(--green)" stop-opacity="0.24"/>' +
+          '<stop offset="1" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>';
+        out += '<path d="' + d + '" fill="url(#' + gid + ')"/>';
+        var line = poly.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+        out += '<polyline points="' + line + '" fill="none" stroke="var(--green)" stroke-width="2"' +
+          ' stroke-linecap="round" stroke-linejoin="round"/>';
+      }
+      var last = poly[n - 1];
+      out += '<circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) +
+        '" r="' + (n === 1 ? 2.6 : 2.2) + '" fill="var(--green)"/>';
+      out += '</svg>';
+      return out;
+    }
+
+    function vWidget(mode, m, opts) {
+      return '<div class="tb-widget v">' +
+        '<div class="txt vcol">' +
+          '<div class="grp"><span class="lbl">剩余</span><span class="val">63%</span></div>' +
+          '<div class="grp"><span class="lbl">今日</span><span class="tval">+¥36.40</span></div>' +
+        '</div>' + curveSvg(mode, 82, 38.3, m, opts) + '</div>';
+    }
+    function hWidget(mode, m, opts) {
+      return '<div class="tb-widget h">' +
+        '<div class="txt hcol">' +
+          '<div class="grp"><span class="lbl">剩余</span><span class="val">63%</span></div>' +
+          '<div class="grp"><span class="lbl">今日</span><span class="tval">+¥36.40</span></div>' +
+        '</div>' + curveSvg(mode, 66, 30.8, m, opts) + '</div>';
+    }
+
+    function renderPanelRef(m) {
+      var points = m.today;
+      var ymax = m.panelYmax, step = niceStep(m.panelMax);
+      var W = 560, H = 252, L = 46, R = 14, T = 14, B = 34;
+      var plotW = W - L - R, plotH = H - T - B;
+      function X(t) { return L + Math.max(0, Math.min(1, t / 24)) * plotW; }
+      function Y(v) { return T + (1 - Math.max(0, v) / ymax) * plotH; }
+      var out = '<svg viewBox="0 0 ' + W + ' ' + H + '" aria-label="面板参照曲线">';
+      out += '<defs><linearGradient id="panelArea" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="var(--green)" stop-opacity="0.24"/>' +
+        '<stop offset="1" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>';
+      var winX0 = X(Math.max(0, m.start)), winX1 = X(state.now);
+      if (winX1 > winX0) {
+        out += '<rect x="' + winX0.toFixed(1) + '" y="' + T + '" width="' + (winX1 - winX0).toFixed(1) + '" height="' + plotH +
+          '" fill="var(--blue)" opacity="0.07"/>';
+        out += '<line x1="' + winX0.toFixed(1) + '" y1="' + T + '" x2="' + winX0.toFixed(1) + '" y2="' + (T + plotH) +
+          '" stroke="var(--blue)" stroke-width="1" stroke-dasharray="3 3" opacity="0.6"/>';
+      }
+      var yCount = Math.round(ymax / step);
+      if (yCount > 8) yCount = 8;
+      for (var i = 0; i <= yCount; i++) {
+        var v = i * (ymax / yCount);
+        var yy = Y(v);
+        out += '<line x1="' + L + '" y1="' + yy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + yy.toFixed(1) +
+          '" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity="0.85"/>';
+        out += '<text x="' + (L - 6) + '" y="' + (yy + 4).toFixed(1) +
+          '" text-anchor="end" font-size="11" fill="var(--muted)" class="num">¥' + fmtTick(v) + '</text>';
+      }
+      [0, 6, 12, 18, 24].forEach(function (h) {
+        out += '<text x="' + X(h).toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" font-size="11" fill="var(--muted)" class="num">' +
+          h + '点</text>';
+      });
+      if (points.length >= 2) {
+        var pts = points.map(function (p) { return [X(p[0]), Y(p[1])]; });
+        var d = 'M' + pts[0][0].toFixed(1) + ' ' + pts[0][1].toFixed(1);
+        for (var k = 1; k < pts.length; k++) d += ' L' + pts[k][0].toFixed(1) + ' ' + pts[k][1].toFixed(1);
+        d += ' L' + pts[pts.length - 1][0].toFixed(1) + ' ' + Y(0).toFixed(1) +
+          ' L' + pts[0][0].toFixed(1) + ' ' + Y(0).toFixed(1) + ' Z';
+        out += '<path d="' + d + '" fill="url(#panelArea)"/>';
+        var line = pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+        out += '<polyline points="' + line + '" fill="none" stroke="var(--green)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+        var lastP = pts[pts.length - 1];
+        out += '<circle cx="' + lastP[0].toFixed(1) + '" cy="' + lastP[1].toFixed(1) + '" r="4" fill="var(--green)"/>';
+      }
+      var nx = X(state.now);
+      out += '<line x1="' + nx.toFixed(1) + '" y1="' + T + '" x2="' + nx.toFixed(1) + '" y2="' + (T + plotH) +
+        '" stroke="var(--blue)" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>';
+      out += '<text x="' + Math.min(nx + 6, W - R - 4) + '" y="' + (T + 12) + '" text-anchor="' +
+        (nx > W - R - 70 ? 'end' : 'start') + '" font-size="11" fill="var(--blue)">现在 ' + fmtHours(state.now) + '</text>';
+      var wx0 = Math.max(0, m.start);
+      out += '<text x="' + ((winX0 + winX1) / 2).toFixed(1) + '" y="' + (T + plotH - 8) + '" text-anchor="middle" font-size="11" fill="var(--blue)" opacity="0.85">组件窗口 ' + fmtHours(wx0) + '–' + fmtHours(state.now) + '</text>';
+      out += '</svg>';
+      document.getElementById('panelRef').innerHTML = out;
+      document.getElementById('panelMeta').innerHTML = '现在 <b>' + fmtHours(state.now) + '</b> · 当日点 <b>' + points.length +
+        '</b> · 面板 ymax <b>¥' + fmtTick(ymax) + '</b>（step ¥' + fmtTick(step) + '） · 蓝色阴影 = 组件取数的最近 ' + state.n + ' 小时';
+    }
+
+    function renderOptions(m) {
+      var endLabel = fmtHours(state.now);
+      var startLabel = fmtHours(Math.max(m.start, -24));
+      var yDesc = m.flat
+        ? '平线 → 画在 50% 高度'
+        : 'Y 轴 <b>¥' + fmtTick(m.yLo) + ' – ¥' + fmtTick(m.yHi) + '</b>（窗口 ' + money(m.lo) + '～' + money(m.hi) + '，上下各留 10%）';
+      var occupy = m.flat ? 0 : Math.round(m.span / (m.yHi - m.yLo) * 100);
+      var topPct = m.flat ? 50 : Math.round((1 - (m.hi - m.yLo) / (m.yHi - m.yLo)) * 100);
+      var bottomPct = m.flat ? 50 : Math.round((1 - (m.lo - m.yLo) / (m.yHi - m.yLo)) * 100);
+      var clampZero = !m.flat && m.yLo <= 1e-9;
+      var posNote = m.flat
+        ? '平线 → 画在 50% 高度'
+        : clampZero
+          ? '最高点距顶 <b>' + topPct + '%</b>、最低点贴 ¥0 底（金额轴不出现负数；跨度大 → 等比缩小）'
+          : '最高点距顶 <b>' + topPct + '%</b>、最低点距底 <b>' + (100 - bottomPct) + '%</b>，居中不贴边';
+
+      var html = '';
+      html += '<div class="opt-card bad">' +
+        '<div class="opt-left">' +
+          '<div class="opt-widgets">' + vWidget('raw', m) + hWidget('raw', m) + '</div>' +
+          '<div class="zoom-row">' +
+            '<div class="zoom-col"><div class="zoom-cap">现状 · 3× 放大（0 → 窗口最大值）</div>' +
+              '<div class="zoom-box">' + curveSvg('raw', 82, 38.3, m, { cls: 'zoom-svg', style: 'width:246px;height:114.9px', guides: true }) + '</div></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="opt-right">' +
+          '<h3>现状 · 最近 4 小时 + Y 从 0 归一 <span class="pill bad">对照</span></h3>' +
+          '<p>X 固定 4 小时铺满，Y 按窗口最大值从 0 归一：末点永远贴在最上沿（本场景 ' + money(m.hi) + ' → 100% 高度），所以看起来总是「顶到最上面」，看不到趋势。</p>' +
+          '<ul>' +
+            '<li>X = [现在−4h, 现在]（铺满）</li>' +
+            '<li>Y = 0 → 窗口最大值（不是面板比例，也不留余量）</li>' +
+            '<li>末点始终贴顶，细微波动看不出来</li>' +
+          '</ul>' +
+          '<div class="formula"><code>x = (t−(now−4h))/4h · W；y = H − v/maxw · H</code></div>' +
+        '</div>' +
+      '</div>';
+
+      html += '<div class="opt-card rec">' +
+        '<div class="opt-left">' +
+          '<div class="opt-widgets">' + vWidget('new', m) + hWidget('new', m) + '</div>' +
+          '<div class="zoom-row">' +
+            '<div class="zoom-col"><div class="zoom-cap">新方案 · Y 轴自适应（3× 放大）<br>' +
+              (m.flat ? '平线 → 画在中线' : '¥' + fmtTick(m.yLo) + ' ～ ¥' + fmtTick(m.yHi)) + '</div>' +
+              '<div class="zoom-box">' + curveSvg('new', 82, 38.3, m, { cls: 'zoom-svg', style: 'width:246px;height:114.9px', guides: true }) + '</div></div>' +
+            '<div class="zoom-col"><div class="zoom-cap">对照：同一段数据按面板 0→¥' + fmtTick(m.panelYmax) + '（3× 放大）</div>' +
+              '<div class="zoom-box">' + curveSvg('panelSlice', 82, 38.3, m, { cls: 'zoom-svg', style: 'width:246px;height:114.9px', guides: true }) + '</div></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="opt-right">' +
+          '<h3>新方案 · 最近 ' + state.n + ' 小时 + Y 轴自适应（不从 0 开始） <span class="pill rec">推荐</span></h3>' +
+          '<p>X 只取最近 ' + state.n + ' 小时（' + startLabel + '–' + endLabel + '，' + m.win.length + ' 个点）铺满曲线区；Y 轴不看全天、也不从 0 起算，直接取窗口内的 [最小, 最大] 上下各留 10%：' + yDesc + '。</p>' +
+          '<ul>' +
+            '<li><b>曲线占高 ' + occupy + '%</b>：' + posNote + '</li>' +
+            '<li>同一段数据、<b>线性比例</b>与面板一致：走势、斜率、拐点形状 = 面板曲线最右端 ' + state.n + 'h 那一段</li>' +
+            '<li>窗口内若有更高的点，上限 hi 自动扩大 → 整条曲线<b>等比例缩小</b>，不裁剪任何点</li>' +
+            '<li>右图对照：同一段数据若按面板 0→¥' + fmtTick(m.panelYmax) + ' 画，只占底部一小截（所以组件才要自适应 Y 轴）</li>' +
+          '</ul>' +
+          '<div class="formula"><code>yLo = lo − 0.1(hi−lo)，yHi = hi + 0.1(hi−lo)；y = H − (v−yLo)/(yHi−yLo) · H</code></div>' +
+        '</div>' +
+      '</div>';
+      document.getElementById('optList').innerHTML = html;
+    }
+
+    function sceneRow(label, now, n) {
+      var savedNow = state.now, savedN = state.n;
+      state.now = now; state.n = n;
+      var m = model();
+      var occupy = m.flat ? 0 : Math.round(m.span / (m.yHi - m.yLo) * 100);
+      var rng = m.win.length ? (m.flat ? money(m.lo) + '（平线）' : money(m.lo) + ' – ' + money(m.hi)) : '—';
+      var yRange = m.win.length ? (m.flat ? '中线 50%' : '¥' + fmtTick(m.yLo) + ' – ¥' + fmtTick(m.yHi)) : '—';
+      var note = now <= 1 ? '<span class="warn">跨零点 → 含前一天高位，等比缩小后容纳</span>' : '<span class="ok">自适应居中</span>';
+      var out = '<tr' + (now === state.now && n === state.n ? ' class="rec"' : '') + '>' +
+        '<td>' + label + '</td>' +
+        '<td>' + fmtHours(Math.max(m.start, -24)) + ' – ' + fmtHours(state.now) + ' · 最近 ' + n + 'h</td>' +
+        '<td>' + rng + '</td>' +
+        '<td>' + yRange + '</td>' +
+        '<td><span class="bar"><i style="width:' + occupy + '%"></i></span>' + occupy + '%</td>' +
+        '<td>' + note + '</td>' +
+        '</tr>';
+      state.now = savedNow; state.n = savedN;
+      return out;
+    }
+
+    function renderAll() {
+      var m = model();
+      document.querySelectorAll('#nowSeg button').forEach(function (x) {
+        x.classList.toggle('active', Number(x.dataset.now) === state.now);
+      });
+      document.querySelectorAll('#winSeg button').forEach(function (x) {
+        x.classList.toggle('active', Number(x.dataset.n) === state.n);
+      });
+      document.getElementById('ctlNote').innerHTML = '现在 <b>' + fmtHours(state.now) + '</b> · 窗口 <b>' +
+        fmtHours(Math.max(m.start, -24)) + '–' + fmtHours(state.now) + '</b> · ' +
+        (m.win.length ? '窗口 ' + money(m.lo) + '–' + money(m.hi) + ' → Y 轴 ' +
+          (m.flat ? '中线' : '¥' + fmtTick(m.yLo) + '–¥' + fmtTick(m.yHi)) : '暂无窗口数据');
+      renderPanelRef(m);
+      renderOptions(m);
+      document.getElementById('sceneTable').innerHTML =
+        '<tr><th>场景</th><th>X 窗口（最近 N 小时）</th><th>窗口内范围</th><th>Y 轴（上下留 10%）</th><th>曲线占高</th><th>说明</th></tr>' +
+        sceneRow('19:30 正常', 19.5, 4) +
+        sceneRow('15:00 正常', 15, 4) +
+        sceneRow('10:00 正常', 10, 4) +
+        sceneRow('01:00 跨零点', 1, 4) +
+        sceneRow('19:30 窗口 6h', 19.5, 6) +
+        sceneRow('19:30 窗口 12h', 19.5, 12);
+    }
+
+    document.querySelectorAll('#nowSeg button').forEach(function (b) {
+      b.addEventListener('click', function () { state.now = Number(b.dataset.now); renderAll(); });
+    });
+    document.querySelectorAll('#winSeg button').forEach(function (b) {
+      b.addEventListener('click', function () { state.n = Number(b.dataset.n); renderAll(); });
+    });
+
+    renderAll();
+  })();
+</script>
+</body>
+</html>

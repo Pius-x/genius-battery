@@ -60,6 +60,7 @@ internal static class SelfTest
         TestTheme();
         TestDefaults();
         TestSumUsage();
+        TestCurveAxis();
         TestAdapter();
 
         Console.WriteLine((_fail == 0 ? "ALL PASS " : "FAILED ") + _pass + " passed, " + _fail + " failed");
@@ -327,6 +328,36 @@ internal static class SelfTest
         Eq(none.HasData, false, "sumUsage: 无数据 hasData=false");
         Eq(none.Pct, 0, "sumUsage: 无数据 pct=0");
         Eq(Algorithms.SumUsage(null).HasData, false, "sumUsage: null 安全");
+    }
+
+    private static void TestCurveAxis()
+    {
+        // 常规：窗口内 [22.6, 36.4] → 上下各留 10% (1.38) → [21.22, 37.78]
+        var a = Algorithms.CurveAxisOf(new[] { 22.6, 30.0, 36.4 });
+        Eq(Math.Round(a.Lo, 2), 21.22, "curveAxis: 常规 lo");
+        Eq(Math.Round(a.Hi, 2), 37.78, "curveAxis: 常规 hi");
+        Eq(a.Flat, false, "curveAxis: 常规 flat=false");
+
+        // 下界不小于 0（金额不为负）：[0.2, 36.4] → span 36.2, pad 3.62 → lo 钳到 0, hi 40.02
+        a = Algorithms.CurveAxisOf(new[] { 0.2, 0.5, 36.4 });
+        Eq(a.Lo, 0.0, "curveAxis: lo 钳到 0");
+        Eq(Math.Round(a.Hi, 2), 40.02, "curveAxis: hi 40.02");
+        Eq(a.Flat, false, "curveAxis: 低起点 flat=false");
+
+        // 跨零点：窗口含前一天高位 + 当天低位 → hi 取整个窗口最大值，span 变大 → 曲线等比缩小
+        a = Algorithms.CurveAxisOf(new[] { 36.4, 0.2, 0.5, 0.8 });
+        Eq(a.Lo, 0.0, "curveAxis: 跨零点 lo=0");
+        Eq(Math.Round(a.Hi, 2), 40.02, "curveAxis: 跨零点 hi=40.02");
+
+        // 平线 / 单点：Flat=true（画在 50% 高度）
+        a = Algorithms.CurveAxisOf(new[] { 30.0, 30.0, 30.0 });
+        Eq(a.Flat, true, "curveAxis: 平线 flat=true");
+        a = Algorithms.CurveAxisOf(new[] { 36.4 });
+        Eq(a.Flat, true, "curveAxis: 单点 flat=true");
+
+        // 空列表 / null 安全
+        Eq(Algorithms.CurveAxisOf(Array.Empty<double>()).Flat, true, "curveAxis: 空 flat=true");
+        Eq(Algorithms.CurveAxisOf(null!).Flat, true, "curveAxis: null flat=true");
     }
 
     private static void TestAdapter()
