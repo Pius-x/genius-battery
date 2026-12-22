@@ -38,7 +38,8 @@ public static class PackyAdapter
             string body;
             try
             {
-                body = await res.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                // net48 的 ReadAsStringAsync 不支持 CancellationToken；SendAsync 默认已读完响应体并受上面的 15 秒超时约束
+                body = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
             }
             catch
             {
@@ -125,7 +126,7 @@ public sealed record ActionState(IconKind Kind, string IconText, int ArcPct, int
 public readonly record struct UsageTotal(double Remain, double Total, bool HasData)
 {
     public int Pct => Total > 0
-        ? Math.Clamp((int)Math.Round(Remain / Total * 100, MidpointRounding.AwayFromZero), 0, 100)
+        ? MathCompat.Clamp((int)Math.Round(Remain / Total * 100, MidpointRounding.AwayFromZero), 0, 100)
         : 0;
 }
 

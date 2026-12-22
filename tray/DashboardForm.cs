@@ -293,7 +293,7 @@ public sealed class DashboardForm : Form
     {
         try
         {
-            _dayOffset = Math.Clamp(off, 0, MaxOff);
+            _dayOffset = MathCompat.Clamp(off, 0, MaxOff);
             Render();
         }
         catch (Exception ex)
@@ -348,10 +348,10 @@ public sealed class DashboardForm : Form
                 _entries.Add((k.Id, g.Name, k.Name));
 
         var ids = _entries.Select(e => e.Id).ToHashSet();
-        if (string.IsNullOrEmpty(_selectedKeyId) || !ids.Contains(_selectedKeyId))
+        if (string.IsNullOrEmpty(_selectedKeyId) || !ids.Contains(_selectedKeyId!))
         {
             var prefer = _state.Settings.IconKeyId;
-            _selectedKeyId = !string.IsNullOrEmpty(prefer) && ids.Contains(prefer)
+            _selectedKeyId = !string.IsNullOrEmpty(prefer) && ids.Contains(prefer!)
                 ? prefer
                 : _entries.Count > 0 ? _entries[0].Id : null;
         }
@@ -379,13 +379,13 @@ public sealed class DashboardForm : Form
     {
         if (rec == null || !rec.Ok) return 101;
         if (rec.Exhausted) return 0;
-        return Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
+        return MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
     }
 
     private LatestRecord? CurrentRecord()
     {
         if (_state == null || string.IsNullOrEmpty(_selectedKeyId)) return null;
-        return _state.Latest.TryGetValue(_selectedKeyId, out var rec) ? rec : null;
+        return _state.Latest.TryGetValue(_selectedKeyId!, out var rec) ? rec : null;
     }
 
     private string SelectedKeyLabel()
@@ -417,7 +417,7 @@ public sealed class DashboardForm : Form
     {
         var list = new List<ChartPanel.CurvePoint>();
         if (_state == null || string.IsNullOrEmpty(_selectedKeyId)) return list;
-        if (!_state.History.TryGetValue(_selectedKeyId, out var byDay)) return list;
+        if (!_state.History.TryGetValue(_selectedKeyId!, out var byDay)) return list;
         var key = DayKeyOf(DateOfOffset(off));
         if (!byDay.TryGetValue(key, out var pts)) return list;
         foreach (var p in pts)
@@ -536,7 +536,7 @@ public sealed class DashboardForm : Form
     {
         try
         {
-            _dayOffset = Math.Clamp(off, 0, MaxOff);
+            _dayOffset = MathCompat.Clamp(off, 0, MaxOff);
             _tab = "curve";
             Render();
         }
@@ -735,7 +735,7 @@ public sealed class DashboardForm : Form
         try
         {
             var now = _flyoutClock.ElapsedMilliseconds;
-            var dt = Math.Clamp(now - _flyoutLastTickMs, 0L, 100L);
+            var dt = MathCompat.Clamp(now - _flyoutLastTickMs, 0L, 100L);
             _flyoutLastTickMs = now;
             var duration = _flyoutOpen ? FlyoutOpenMs : FlyoutCloseMs;
             var step = dt / (float)duration;
@@ -759,7 +759,7 @@ public sealed class DashboardForm : Form
 
     private static float EaseOutCubic(float p)
     {
-        var inv = 1f - Math.Clamp(p, 0f, 1f);
+        var inv = 1f - MathCompat.Clamp(p, 0f, 1f);
         return 1f - inv * inv * inv;
     }
 
@@ -834,7 +834,7 @@ public sealed class DashboardForm : Form
         var max = MaxKeyScroll();
         if (max <= 0) return;
         var step = delta > 0 ? -KeyRowH : KeyRowH;
-        _keyScroll = Math.Clamp(_keyScroll + step, 0, max);
+        _keyScroll = MathCompat.Clamp(_keyScroll + step, 0, max);
         _flyout?.Invalidate();
     }
 
@@ -847,7 +847,7 @@ public sealed class DashboardForm : Form
 
     private void ClampKeyScroll()
     {
-        _keyScroll = Math.Clamp(_keyScroll, 0, MaxKeyScroll());
+        _keyScroll = MathCompat.Clamp(_keyScroll, 0, MaxKeyScroll());
     }
 
     private void EnsureSelectedRowVisible()
@@ -1170,8 +1170,13 @@ public sealed class DashboardForm : Form
 
     // ================= 布局 =================
 
+#if NETFRAMEWORK
+    // net48 的 TextRenderer 忽略 NoPadding（会多算 ~7~13px），用与 net10 同口径的测量（见 TextCompat）
+    private static float Measure(string text, Font font) => TextCompat.MeasureWidthNoPadding(text, font);
+#else
     private static float Measure(string text, Font font) =>
         TextRenderer.MeasureText(text, font, new Size(1000, 100), TextFormatFlags.NoPadding).Width;
+#endif
 
     private static float Ascent(Font f) =>
         f.FontFamily.GetCellAscent(f.Style) / (float)f.FontFamily.GetEmHeight(f.Style) * f.Size;
@@ -1305,7 +1310,7 @@ public sealed class DashboardForm : Form
     {
         var rec = CurrentRecord();
         var hasData = rec != null && rec.Ok;
-        var pct = hasData ? (rec!.Exhausted ? 0 : Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : 0;
+        var pct = hasData ? (rec!.Exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : 0;
 
         // 品牌小圆环（22×22 视口：中心 PadX+8, HeaderH/2, r=6.5, 环宽 2.6）
         const float cx = PadX + 8f;
@@ -1458,7 +1463,7 @@ public sealed class DashboardForm : Form
         var hasKey = !string.IsNullOrEmpty(_selectedKeyId);
         var ok = hasKey && rec != null && rec.Ok;
         var exhausted = ok && rec!.Exhausted;
-        var pct = ok ? (exhausted ? 0 : Math.Clamp((int)Math.Round(rec!.Pct ?? 0), 0, 100)) : -1;
+        var pct = ok ? (exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec!.Pct ?? 0), 0, 100)) : -1;
 
         DrawRing(g, pct, ok, exhausted);
 
@@ -1733,7 +1738,7 @@ public sealed class DashboardForm : Form
                 if (selected) DrawUtil.FillRound(g, row, 6f, _pal.PanelActive);
                 else if (i == _flyoutHoverRow) DrawUtil.FillRound(g, row, 6f, _pal.Panel2);
 
-                var pct = rec != null && rec.Ok ? (rec.Exhausted ? 0 : Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : -1;
+                var pct = rec != null && rec.Ok ? (rec.Exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : -1;
                 var dotColor = pct >= 0 ? TierColor(pct) : _pal.LineStrong;
                 using (var bDot = new SolidBrush(dotColor))
                     g.FillEllipse(bDot, row.X + 10f, row.Y + 12f, 9f, 9f);

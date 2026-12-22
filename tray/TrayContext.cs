@@ -257,15 +257,15 @@ public sealed class TrayContext : ApplicationContext
             // 竖排任务栏（左/右）：面板出现在任务栏内侧
             var taskbarOnLeft = widgetBounds.Left < screen.Bounds.Left + screen.Bounds.Width / 2;
             x = taskbarOnLeft ? wa.Left + 8 : wa.Right - w - 8;
-            y = Math.Clamp(widgetBounds.Bottom - h, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - h - 8));
+            y = MathCompat.Clamp(widgetBounds.Bottom - h, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - h - 8));
         }
         else
         {
             // 横排任务栏（上/下）：面板出现在组件上方（底部任务栏）或下方（顶部任务栏）
-            x = Math.Clamp(widgetBounds.Right - w, wa.Left + 8, Math.Max(wa.Left + 8, wa.Right - w - 8));
+            x = MathCompat.Clamp(widgetBounds.Right - w, wa.Left + 8, Math.Max(wa.Left + 8, wa.Right - w - 8));
             var taskbarAtTop = widgetBounds.Top < screen.Bounds.Top + screen.Bounds.Height / 2;
             y = taskbarAtTop ? widgetBounds.Bottom + 8 : widgetBounds.Top - h - 8;
-            y = Math.Clamp(y, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - h - 8));
+            y = MathCompat.Clamp(y, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - h - 8));
         }
         popup.ShowHover(new Point(x, y));
     }
@@ -360,7 +360,7 @@ public sealed class TrayContext : ApplicationContext
         _timer.Stop();
         var min = CurrentState.Settings.IntervalMin;
         if (min <= 0) min = 10;
-        _timer.Interval = Math.Clamp(min, 1, 120) * 60000;
+        _timer.Interval = MathCompat.Clamp(min, 1, 120) * 60000;
         _timer.Start();
     }
 
@@ -467,8 +467,8 @@ public sealed class TrayContext : ApplicationContext
         var wa = Screen.FromPoint(cursor).WorkingArea;
         var w = popup.Width;
         var h = popup.Height;
-        var x = Math.Clamp(cursor.X - w / 2, wa.Left, Math.Max(wa.Left, wa.Right - w));
-        var y = Math.Clamp(cursor.Y - h - 12, wa.Top, Math.Max(wa.Top, wa.Bottom - h));
+        var x = MathCompat.Clamp(cursor.X - w / 2, wa.Left, Math.Max(wa.Left, wa.Right - w));
+        var y = MathCompat.Clamp(cursor.Y - h - 12, wa.Top, Math.Max(wa.Top, wa.Bottom - h));
         popup.Location = new Point(x, y);
         popup.Show();
         popup.Activate();

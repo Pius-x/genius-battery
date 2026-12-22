@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 
@@ -33,6 +34,15 @@ public sealed class TaskbarWidget : Form
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_SHOWWINDOW = 0x0040;
     private static readonly IntPtr HWND_TOPMOST = new(-1);
+
+    // 进程 ID 只读一次：避让其它任务栏组件时每秒都要比对
+    private static readonly uint SelfPid = GetSelfPid();
+
+    private static uint GetSelfPid()
+    {
+        using var p = Process.GetCurrentProcess();
+        return (uint)p.Id;
+    }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
@@ -288,11 +298,10 @@ public sealed class TaskbarWidget : Form
     {
         var list = new List<Rectangle>();
         GetWindowThreadProcessId(hTaskbar, out var explorerPid);
-        var selfPid = (uint)Environment.ProcessId;
         EnumChildWindows(hTaskbar, (h, _) =>
         {
             GetWindowThreadProcessId(h, out var pid);
-            if (pid == explorerPid || pid == selfPid) return true;
+            if (pid == explorerPid || pid == SelfPid) return true;
             if (!IsWindowVisible(h)) return true;
             var r = RectOf(h);
             if (r.Width < 24 || r.Height < 24) return true;
@@ -478,7 +487,7 @@ public sealed class TaskbarWidget : Form
             }
             else if (rec.Pct is double p && rec.Total is double tot && tot > 0)
             {
-                var v = Math.Clamp((int)Math.Round(p), 0, 100);
+                var v = MathCompat.Clamp((int)Math.Round(p), 0, 100);
                 text = v + "%";
                 color = TierColor(v);
             }
@@ -627,7 +636,7 @@ public sealed class TaskbarWidget : Form
         var spanMs = CurveWindowHours * 3600000.0;
         var startMs = nowMs - (long)spanMs;
         var pts = new List<(long T, double V)>();
-        if (_state != null && !string.IsNullOrEmpty(keyId) && _state.History.TryGetValue(keyId, out var byDay))
+        if (_state != null && !string.IsNullOrEmpty(keyId) && _state.History.TryGetValue(keyId!, out var byDay))
         {
             var startDay = DateTimeOffset.FromUnixTimeMilliseconds(startMs).LocalDateTime.Date;
             var endDay = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime.Date;
@@ -662,7 +671,7 @@ public sealed class TaskbarWidget : Form
         var centerY = (top + bottom) / 2f;
         float X(long t) => single
             ? centerX
-            : (float)(left + Math.Clamp((t - startMs) / spanMs, 0.0, 1.0) * (right - left));
+            : (float)(left + MathCompat.Clamp((t - startMs) / spanMs, 0.0, 1.0) * (right - left));
         float Y(double v) => axis.Flat
             ? centerY
             : (float)(bottom - (v - axis.Lo) / (axis.Hi - axis.Lo) * (bottom - top));

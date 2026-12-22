@@ -256,17 +256,18 @@ internal static class SelfTest
 
     private static void TestTheme()
     {
-        Eq(Palette.NormalizeTheme(null), Palette.ThemeSystem, "theme: null -> system");
-        Eq(Palette.NormalizeTheme(""), Palette.ThemeSystem, "theme: 空 -> system");
-        Eq(Palette.NormalizeTheme("weird"), Palette.ThemeSystem, "theme: 非法 -> system");
+        Eq(Palette.NormalizeTheme(null), Palette.ThemeDark, "theme: null -> dark");
+        Eq(Palette.NormalizeTheme(""), Palette.ThemeDark, "theme: 空 -> dark");
+        Eq(Palette.NormalizeTheme("weird"), Palette.ThemeDark, "theme: 非法 -> dark");
         Eq(Palette.NormalizeTheme("light"), Palette.ThemeLight, "theme: light");
         Eq(Palette.NormalizeTheme("dark"), Palette.ThemeDark, "theme: dark");
+        Eq(Palette.NormalizeTheme("system"), Palette.ThemeSystem, "theme: system");
 
         var state = new AppState();
         state.Settings.Theme = "weird";
         Storage.Normalize(state);
-        Eq(state.Settings.Theme, Palette.ThemeSystem, "theme: Normalize 修正非法值");
-        Eq(new Settings().Theme, Palette.ThemeSystem, "theme: 默认跟随系统");
+        Eq(state.Settings.Theme, Palette.ThemeDark, "theme: Normalize 修正非法值");
+        Eq(new Settings().Theme, Palette.ThemeDark, "theme: 默认深色");
     }
 
     private static void TestDefaults()
@@ -281,7 +282,7 @@ internal static class SelfTest
         Eq(def.Groups[0].Keys[0].Name, "主账号", "default: 密钥名");
         Eq(def.Groups[0].Keys[0].Secret, "", "default: Secret 留空");
         Eq(def.Settings.IntervalMin, 10, "default: 采样周期 10");
-        Eq(def.Settings.Theme, Palette.ThemeSystem, "default: 主题跟随系统");
+        Eq(def.Settings.Theme, Palette.ThemeDark, "default: 主题默认深色");
         Eq(def.Settings.ShowWidget, true, "default: 任务栏组件开启");
         Eq(def.Settings.TrayIconStyle, TrayIconStyles.App, "default: 托盘图标应用图标");
 

@@ -30,4 +30,4 @@ jobs:
       - name: Build and self-test tray
         run: |
           dotnet build tray/BloodBarTray.csproj -c Release
-          .\tray\bin\Release\net10.0-windows\BloodBarTray.exe --selftest
+          .\tray\bin\Release\net48\BloodBarTray.exe --selftest

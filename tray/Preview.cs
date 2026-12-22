@@ -81,7 +81,10 @@ internal static class Preview
 
     private static void InitApp()
     {
+#if !NETFRAMEWORK
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+#endif
+        // net48 的 PerMonitorV2 由 app.config 的 DpiAwareness 配置启用（见 tray/app.config）
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
     }

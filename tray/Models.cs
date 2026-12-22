@@ -12,8 +12,8 @@ public sealed class Settings
 {
     public int IntervalMin { get; set; } = 10;
     public string? IconKeyId { get; set; }
-    /// <summary>主题：system（跟随系统，默认）/ light / dark</summary>
-    public string Theme { get; set; } = "system";
+    /// <summary>主题：dark（默认）/ light / system（跟随系统）</summary>
+    public string Theme { get; set; } = "dark";
     /// <summary>任务栏监控组件开关（默认开启）</summary>
     public bool ShowWidget { get; set; } = true;
     /// <summary>托盘图标样式：app（应用图标，默认）/ ring（环形剩余百分比）</summary>

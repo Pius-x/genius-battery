@@ -2,16 +2,33 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
     <AssemblyName>BloodBarTray</AssemblyName>
     <RootNamespace>BloodBarTray</RootNamespace>
     <Version>0.2.0</Version>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- 固定 x64：与 64 位安装包、注册表视图（开机自启 / 卸载项）保持一致 -->
+    <PlatformTarget>x64</PlatformTarget>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- net48 的隐式 using 不包含 System.Net.Http，需要显式引用程序集并补上全局 using -->
+    <Reference Include="System.Net.Http" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 目标机是 Windows 10 1903+ / Windows 11（系统自带 .NET Framework 4.8）：用引用程序集让非 Windows 也能构建 -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <!-- .NET Framework 4.8 不自带 System.Text.Json：用 NuGet 包保持与 net10 版一致的状态文件格式与解析行为 -->
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- 托盘图标直接复用浏览器扩展的静态图标（PNG 位图，嵌入后在 IconPainter 中加载） -->
