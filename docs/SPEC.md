@@ -487,7 +487,7 @@ genius-battery/
   - 首次安装 `focusSecret: true` 时 `OnShown` 聚焦 Secret 输入框；底栏提示（错误红 / 成功绿 2.2s）+ 取消 / 保存；校验错误在窗内提示，不弹 MessageBox。供主程序调用 `ApplyTheme()` / `SyncTheme(theme)` / `SyncTrayIcon(style)`。
 
 ### 14.5 验收（托盘）
-- [ ] `dotnet build tray/BloodBarTray.csproj -c Release` 0 警告 0 错误；`tray/bin/Release/net48/BloodBarTray.exe --selftest` 全部通过（127 项）；`node --test` 扩展单测全部通过
+- [ ] `dotnet build tray/BloodBarTray.csproj -c Release` 0 警告 0 错误；`tray/bin/Release/net48/BloodBarTray.exe --selftest` 全部通过（139 项）；`node --test` 扩展单测全部通过
 - [ ] `scripts/build_installer.ps1` 生成 `dist/BloodBarTray-v<version>-setup.exe`（约 500 KB）；安装向导无欢迎页 / 组件页（目录 → 安装 → 完成，标题 `Genius Battery v<version> 安装`）、自动创建桌面快捷方式、完成页可选立即运行；默认 `C:\Program Files\BloodBarTray` 或自定义路径均可，开始菜单/桌面快捷方式可用、`--selftest` 通过；覆盖安装前提示退出运行中的程序、开机自启改指向新路径；卸载后程序/快捷方式/卸载项/Run 项清理干净，不勾选时保留 `%APPDATA%\BloodBarTray`，勾选「同时删除用户数据」时连同 `%APPDATA%\BloodBarTray` 一起删除
 - [ ] 启动总是显示大面板；无密钥时叠加设置窗聚焦 Secret，设置窗取消 / 保存 / 关闭后回到大面板；粘贴 Secret 保存后开始采样；托盘显示应用图标，tooltip 显示剩余额
 - [ ] 任务栏组件显示「剩余 %」+「今日 +¥x」+ 曲线（曲线区贴底、保持面板 300×140 比例、Y 轴自适应）：窗口铺满任务栏厚度、底板内缩 4px 半透明，内容随厚度缩放（横向基准 184×40、竖向 120×68），嵌入时压缩任务按钮区占位，避让 Argus 等其它组件，任务栏太小不画曲线；设置关闭「任务栏组件」后组件隐藏、重新开启恢复

@@ -184,7 +184,7 @@ git push origin v0.3.0
 **Windows 托盘应用（setup 安装版）**
 
 1. 双击 `BloodBarTray-v<version>-setup.exe`（需要管理员权限 / UAC）。
-2. 安装向导仅两页：选择安装目录（默认 `C:\Program Files\BloodBarTray`，可自选）→ 安装完成；会自动创建开始菜单「Genius Battery → 血条余额 / 卸载 BloodBarTray」与桌面快捷方式「血条余额」。
+2. 安装向导只有三步：选择安装目录（默认 `C:\Program Files\BloodBarTray`，可自选）→ 正在安装 → 完成（无欢迎页、无组件页）；会自动创建开始菜单「Genius Battery → 血条余额 / 卸载 BloodBarTray」与桌面快捷方式「血条余额」。
 3. 安装完成页可勾选「立即运行 Genius Battery」；启动时直接显示大面板，若还没有填写任何密钥（Secret）会再弹出设置页并聚焦 Secret，粘贴 Secret 保存即可开始采样；设置页取消 / 保存 / 关闭后都回到大面板。
 4. 启动后常驻**系统托盘**（不一定有窗口，看右下角托盘图标）；左键托盘图标打开大面板，右键菜单可「主题 / 设置… / 立即刷新 / 开机自启 / 退出」；关闭窗口不会退出进程，退出请用托盘右键「退出」。
 5. 覆盖升级：安装前请先在托盘右键「退出」（安装器检测到程序在运行会提示先关闭）；已开启的「开机自启」会自动改指向新安装路径。
@@ -219,7 +219,7 @@ git push origin v0.3.0
 ```bash
 dotnet build tray/BloodBarTray.csproj -c Release
 dotnet run --project tray -c Release                              # 启动托盘（启动即显示大面板；无密钥时叠加设置窗）
-./tray/bin/Release/net48/BloodBarTray.exe --selftest              # 无 UI 自检（127 项）
+./tray/bin/Release/net48/BloodBarTray.exe --selftest              # 无 UI 自检（139 项）
 ./tray/bin/Release/net48/BloodBarTray.exe --preview out.png popup-curve dark   # 开发用：导出预览图（popup-curve|popup-stats|popup-curve-prev|settings|icons|widget-h|widget-v|widgets（虚拟数据拼图）|dashboard|dashboard-stats|dashboard-flyout|dashboard-sidehover|dashboard-single|dashboard-empty|dashboard-long 等；预览使用独立临时数据目录，不读写真实 state.json）
 ```
 
