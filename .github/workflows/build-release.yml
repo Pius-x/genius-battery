@@ -55,18 +55,26 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
-      - name: Build and publish tray exe
-        run: |
-          dotnet publish tray/BloodBarTray.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:Version=${{ needs.validate-tag.outputs.version }} -o dist
-      - name: Self-test published exe
+      - name: Publish framework-dependent tray exe (default, needs .NET Desktop Runtime)
+        run: dotnet publish tray/BloodBarTray.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:Version=${{ needs.validate-tag.outputs.version }} -o dist/framework-dependent
+      - name: Publish self-contained tray exe (no runtime required)
+        run: dotnet publish tray/BloodBarTray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:Version=${{ needs.validate-tag.outputs.version }} -o dist/self-contained
+      - name: Self-test published exes
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "./dist/BloodBarTray.exe" -ArgumentList "--selftest" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "BloodBarTray --selftest failed with exit code $($p.ExitCode)" }
+          foreach ($dir in @('framework-dependent', 'self-contained')) {
+            $p = Start-Process -FilePath "./dist/$dir/BloodBarTray.exe" -ArgumentList "--selftest" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "BloodBarTray --selftest failed ($dir) with exit code $($p.ExitCode)" }
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: tray-exe
-          path: dist/BloodBarTray.exe
+          path: dist/framework-dependent/BloodBarTray.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tray-exe-self-contained
+          path: dist/self-contained/BloodBarTray.exe
           if-no-files-found: error
 
   release:
@@ -83,6 +91,7 @@ jobs:
           mkdir -p release
           cp artifacts/extension-zip/*.zip release/
           cp artifacts/tray-exe/BloodBarTray.exe "release/BloodBarTray-${GITHUB_REF_NAME}-win-x64.exe"
+          cp artifacts/tray-exe-self-contained/BloodBarTray.exe "release/BloodBarTray-${GITHUB_REF_NAME}-win-x64-self-contained.exe"
           gh release create "$GITHUB_REF_NAME" release/* \
             --repo "${{ github.repository }}" \
             --title "Genius Battery ${GITHUB_REF_NAME}" \

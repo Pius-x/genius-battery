@@ -6,6 +6,36 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 
 > 状态：**设计定稿，已实现**。唯一事实源是 [`docs/SPEC.md`](docs/SPEC.md)，视觉原型在 `prototype/`。
 
+## 界面预览
+
+> 以下截图均使用**演示数据**，不是真实密钥或余额。托盘截图由 `--preview` 用实际界面渲染导出，扩展截图为实际 popup / 设置页。
+
+### 浏览器扩展
+
+| Popup · 深色 | Popup · 浅色 |
+|---|---|
+| ![扩展 Popup 深色](docs/screenshots/ext-popup-dark.png) | ![扩展 Popup 浅色](docs/screenshots/ext-popup-light.png) |
+
+![扩展设置页 · 深色](docs/screenshots/ext-options-dark.png)
+
+### Windows 托盘应用
+
+| 大面板 · 深色 | 大面板 · 浅色 |
+|---|---|
+| ![托盘大面板深色](docs/screenshots/tray-dashboard-dark.png) | ![托盘大面板浅色](docs/screenshots/tray-dashboard-light.png) |
+
+| 大面板 · 密钥浮窗（点右缘总剩余进度条展开） | 设置页 · 深色 |
+|---|---|
+| ![托盘密钥浮窗](docs/screenshots/tray-dashboard-flyout-dark.png) | ![托盘设置页](docs/screenshots/tray-settings-dark.png) |
+
+小面板（悬停任务栏组件展开，深色）：
+
+![托盘小面板](docs/screenshots/tray-popup-dark.png)
+
+任务栏组件曲线（10 组虚拟数据：左侧竖向 148×60 / 右侧横向 176×40）：
+
+![任务栏组件虚拟数据](docs/screenshots/tray-widgets-dark.png)
+
 ## 定稿信息
 
 | 项 | 值 |
@@ -42,7 +72,8 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 .
 ├── README.md                 本文件
 ├── docs/
-│   └── SPEC.md               完整实现规格（数据模型、适配器、采样规则、UI 规格、验收清单）
+│   ├── SPEC.md               完整实现规格（数据模型、适配器、采样规则、UI 规格、验收清单）
+│   └── screenshots/          README 用截图（演示数据）
 ├── extension/                Chrome MV3 扩展（chrome://extensions 加载这一层目录）
 │   ├── manifest.json         扩展清单（MV3）
 │   ├── background.js         service worker（alarm、采样、消息）
@@ -121,9 +152,10 @@ Chrome 扩展（Manifest V3）：在浏览器工具栏用「圆环血条」图�
 - `.github/workflows/build-release.yml`：**只在推送 `v*` tag 时运行**（`ci.yml` 之外的构建/发布以 tag 为唯一触发条件）：
   1. `validate-tag`：校验 tag 必须为 `vMAJOR.MINOR.PATCH`（如 `v0.3.0`，不接受 `v0.3` / 预发布后缀），且必须**严格大于仓库已有全部版本 tag**（单调递增）；不合法直接失败。
   2. `test-extension` / `build-extension` / `build-tray`：**版本号以 tag 为准**（tag 去掉 `v`）——自动注入 zip 内 `manifest.json` 的 `version`，并通过 `-p:Version=` 写入托盘 exe 文件版本；**不需要在代码里改版本号**（仓库内 `manifest.json` / `.csproj` 的版本字段只是本地开发默认值）。
-  3. `release`：创建 GitHub Release，附件：
+  3. `release`：创建 GitHub Release，附件（托盘两个版本功能完全相同，仅是否自带 .NET 运行时不同）：
      - `genius-battery-extension-v<version>.zip`（Chrome 扩展）
-     - `BloodBarTray-v<version>-win-x64.exe`（Windows 托盘单文件 exe）
+     - `BloodBarTray-v<version>-win-x64.exe`（Windows 托盘单文件 exe，**框架依赖**，需 .NET 10 Desktop Runtime，约 370 KB）
+     - `BloodBarTray-v<version>-win-x64-self-contained.exe`（Windows 托盘单文件 exe，**自包含**，免装运行时，约 110 MB）
 
 发布新版本只需打 tag 并推送（tag 必须递增）：
 
@@ -135,6 +167,17 @@ git push origin v0.3.0
 ## Windows 托盘应用（`tray/`）
 
 方案 A：托盘独立运行——自己存配置、独立采样，**不依赖 Chrome，浏览器关着也能更新**。算法与展示口径与扩展一致（今日消耗/额度重置/今日上限滚动算法、圆环图标配色、余额进度条、已用尽/失败处理）。
+
+### 下载与安装（两个版本）
+
+从 [Releases](https://github.com/Pius-x/genius-battery/releases) 下载托盘 exe（功能完全相同，只是是否自带 .NET 运行时不同；仅支持 **Windows 10 / 11 x64**）：
+
+| 版本 | Release 附件 | 大小 | 适用机器 | 安装 / 使用说明 |
+|---|---|---|---|---|
+| **框架依赖**（默认） | `BloodBarTray-v<version>-win-x64.exe` | 约 370 KB | 已装（或愿意装）.NET 10 Desktop Runtime 的 Windows 10/11 x64 | ① 先装一次 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)（x64，WinForms 需要，约 55 MB；可用 `dotnet --list-runtimes` 确认出现 `Microsoft.WindowsDesktop.App 10.x`）；② 把 exe 放到任意目录，**双击即可运行**（无需安装、不写注册表，除了启用开机自启）；③ 首次启动自动弹出设置页，粘贴密钥保存即可开始采样。 |
+| **自包含**（免运行时） | `BloodBarTray-v<version>-win-x64-self-contained.exe` | 约 110 MB | 没装 .NET、不想装运行时的 Windows 10/11 x64 | 运行时已打进 exe，**直接双击运行，不需要安装 .NET**（首次启动会把运行时解压到临时目录，比框架依赖版慢几秒）；其余同上。 |
+
+两个版本的通用说明：启动后常驻**系统托盘**（不一定有窗口，看右下角托盘图标）；左键托盘图标打开大面板，右键菜单可「设置…／立即刷新／开机自启／退出」；关闭窗口不会退出进程，退出请用托盘右键「退出」。开机自启会写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值为当前 exe 路径（移动 exe 位置后需重新勾选）。
 
 - **任务栏监控组件**（Argus 风格）：贴在 Windows 任务栏通知区旁边的指标块，无边框圆角底色（悬停提亮）。**竖向任务栏**（`148×60` 逻辑像素）：左列上下两组——上「剩余（小字）/ 63%（档位色大字）」，左下角「今日（小字）/ +¥36.40（白色数值）」；右侧曲线区按面板图表 **300×140（≈2.14:1）的长宽比**绘制并**贴底**（竖向底边距 3px / 横向 2px）。**横向任务栏**（`176×40`）：左侧两列（剩余 / 今日，各自上下分组）+ 右侧曲线区（同比例、贴底）。曲线为 2px 线 + 极淡渐变，按**最近 4 小时滑动窗口**映射（窗口内点按时间戳线性铺满曲线区、跨零点合并前一天 + 当天数据）；**Y 轴自适应（不从 0 开始）**：按窗口内 min–max 上下各留 10%，曲线居中占约 83% 高度、最高点不贴顶，窗口内出现更高点时等比缩小；平线 / 单点画 50% 高度，无数据只画基线。设置页「任务栏组件」可关闭组件（默认开启）；**鼠标悬停**展开小面板，移出自动收起；**点击组件打开大面板**；右键组件弹菜单。**避让任务栏上的其它第三方组件**（如 Argus 的 CPU/内存块）：检测任务栏子窗口中其它进程的组件，重叠时自动沿任务栏方向顺延让位（其它组件消失后自动回到原位）。配色跟随 **Windows 任务栏深浅**（`SystemUsesLightTheme`）。Win10 直接 `SetParent` 嵌入 `Shell_TrayWnd`；Win11 等无法嵌入时退化为贴靠任务栏的 TopMost 悬浮条。
 - **大面板**（逻辑 900×700，按 DPI 缩放；点击任务栏组件打开）：顶栏（小圆环 + 「Genius Battery」+ 关闭，**不再放密钥切换下拉框**）；主体全宽：余额卡片（128px 圆环图 + 密钥名 + 剩余金额 + 4 项指标：剩余 / 已用 / 今日消耗 / 今日上限，右上角刷新按钮）+ 图表卡片（当日曲线 / 每日统计 + 日期导航或 7/14/30 天 + 图表铺满 + 汇总行）；多密钥时**右边缘中部**显示「总剩余」**半边竖向进度条**（22×120、左圆角 11；填充高度 = 全部密钥总剩余 / 总额、档位色渐变 + 顶部亮线；**无文字数字**，左侧居中线性 chevron 左拉符号；悬停加宽到 28 并浮出「全部密钥 · 总剩余 ¥x / ¥y 元（z%）」提示；单密钥不显示；浮窗展开时隐藏）——点击从右侧**滑入密钥浮窗**（宽 288，圆点 + 名称 + 剩余金额 + 余额进度条，点击切换并收起；点外部 / Esc 收起；220ms 滑入 / 150ms 收起）；底栏 48px 设置齿轮图标（仅图标 30px）+ 更新时间。
@@ -161,16 +204,18 @@ dotnet run --project tray -c Release                              # 启动托盘
 ./tray/bin/Release/net10.0-windows/BloodBarTray.exe --preview out.png popup-curve dark   # 开发用：导出预览图（popup-curve|popup-stats|popup-curve-prev|settings|icons|widget-h|widget-v|widgets（虚拟数据拼图）|dashboard|dashboard-stats|dashboard-flyout|dashboard-sidehover|dashboard-single|dashboard-empty|dashboard-long 等；预览使用独立临时数据目录，不读写真实 state.json）
 ```
 
-发布分发产物（单文件 exe，直接输出到 `dist/`，已 gitignore）：
+发布分发产物（单文件 exe，直接输出到 `dist/`，已 gitignore）——对应 Release 的两个版本：
 
 ```bash
-dotnet publish tray/BloodBarTray.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o dist
-# 产物：dist/BloodBarTray.exe（单文件，双击即可运行）
+# 框架依赖（默认，约 370 KB，目标机器需 .NET 10 Desktop Runtime）
+dotnet publish tray/BloodBarTray.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o dist/framework-dependent
+
+# 自包含（免运行时，约 110 MB，运行时打进 exe）
+dotnet publish tray/BloodBarTray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o dist/self-contained
+# 产物分别是：dist/<目录>/BloodBarTray.exe（单文件，双击即可运行）
 ```
 
 > 开机自启：托盘右键菜单勾选「开机自启」即可（写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值为当前 exe 路径；移动 exe 位置后需重新勾选）。
-
-- 默认发布为**框架依赖**单文件（约 270 KB）：目标机器需要安装 .NET 10 Desktop Runtime（WinForms）；若需要免运行时，把 `--self-contained false` 改为 `true`（体积约 150 MB）。
 
 > 托盘与 Chrome 扩展的数据相互独立：托盘不读取 `chrome.storage.local`，首次运行需在设置窗重新填写分组与密钥。
 
