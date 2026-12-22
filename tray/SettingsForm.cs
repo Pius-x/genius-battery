@@ -790,7 +790,7 @@ public sealed class SettingsForm : Form
         var labels = _draft.Groups
             .Select(g => string.IsNullOrWhiteSpace(g.Name) ? "未命名分组" : g.Name)
             .ToList();
-        _groupIdx = labels.Count == 0 ? -1 : Math.Clamp(select, 0, labels.Count - 1);
+        _groupIdx = labels.Count == 0 ? -1 : MathCompat.Clamp(select, 0, labels.Count - 1);
         _groupSelect.SetItems(labels, _groupIdx);
         _loading = false;
         LoadGroup();
@@ -816,7 +816,7 @@ public sealed class SettingsForm : Form
         _loading = true;
         var g = CurrentGroup;
         var count = g?.Keys.Count ?? 0;
-        _keyIdx = count == 0 ? -1 : Math.Clamp(select, 0, count - 1);
+        _keyIdx = count == 0 ? -1 : MathCompat.Clamp(select, 0, count - 1);
         _loading = false;
         SyncKeyList();
         LoadKey();
@@ -960,7 +960,7 @@ public sealed class SettingsForm : Form
 
         var allKeys = _draft.Groups.SelectMany(g => g.Keys).ToList();
         var ids = allKeys.Select(k => k.Id).ToHashSet();
-        if (string.IsNullOrEmpty(_draft.Settings.IconKeyId) || !ids.Contains(_draft.Settings.IconKeyId))
+        if (string.IsNullOrEmpty(_draft.Settings.IconKeyId) || !ids.Contains(_draft.Settings.IconKeyId!))
             _draft.Settings.IconKeyId = allKeys.Count > 0 ? allKeys[0].Id : null;
 
         Storage.PruneOrphans(_draft);
@@ -1860,13 +1860,13 @@ public sealed class SettingsForm : Form
         {
             if (delta == 0) return;
             var step = delta > 0 ? -ItemH : ItemH;
-            _scroll = Math.Clamp(_scroll + step, 0, MaxScroll);
+            _scroll = MathCompat.Clamp(_scroll + step, 0, MaxScroll);
             Invalidate();
         }
 
         private void ClampScroll()
         {
-            _scroll = Math.Clamp(_scroll, 0, MaxScroll);
+            _scroll = MathCompat.Clamp(_scroll, 0, MaxScroll);
         }
 
         private void EnsureVisible()

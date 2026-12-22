@@ -138,12 +138,12 @@ public sealed class Palette
     public const string ThemeLight = "light";
     public const string ThemeDark = "dark";
 
-    /// <summary>非法值统一回退为跟随系统</summary>
+    /// <summary>非法值统一回退为深色（默认主题）</summary>
     public static string NormalizeTheme(string? theme) =>
-        theme == ThemeLight || theme == ThemeDark ? theme : ThemeSystem;
+        theme == ThemeLight || theme == ThemeSystem ? theme : ThemeDark;
 
-    /// <summary>当前主题设置（system / light / dark），由 TrayContext 在状态变化时写入</summary>
-    public static string ThemeSetting = ThemeSystem;
+    /// <summary>当前主题设置（system / light / dark，默认 dark），由 TrayContext 在状态变化时写入</summary>
+    public static string ThemeSetting = ThemeDark;
 
     /// <summary>预览/测试用：强制指定深浅主题（优先于 ThemeSetting）</summary>
     public static bool? ForceLight;

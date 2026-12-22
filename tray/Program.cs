@@ -52,7 +52,7 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             CrashLog.Write("Unhandled", e.ExceptionObject as Exception);
 
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        // PerMonitorV2 由 app.config 的 DpiAwareness 配置启用（见 tray/app.config）
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 

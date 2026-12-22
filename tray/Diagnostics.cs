@@ -16,7 +16,7 @@ internal static class CrashLog
             var info = new FileInfo(LogPath);
             if (info.Length > 512 * 1024)
             {
-                File.Move(LogPath, LogPath + ".old", true);
+                FileCompat.MoveReplace(LogPath, LogPath + ".old");
             }
         }
         catch

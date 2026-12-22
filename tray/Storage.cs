@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -26,7 +27,28 @@ public static class Storage
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new ShortDoubleConverter() },
     };
+
+    /// <summary>
+    /// net48 的 System.Text.Json 用 G17 写 double（185.4 → 185.40000000000001）；
+    /// 改用 .NET Framework 的 "R" 往返格式输出简洁数值，state.json 里保持 185.4 这样干净的写法。
+    /// </summary>
+    private sealed class ShortDoubleConverter : JsonConverter<double>
+    {
+        public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.GetDouble();
+
+        public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+            {
+                writer.WriteNumberValue(value);
+                return;
+            }
+            writer.WriteRawValue(value.ToString("R", CultureInfo.InvariantCulture), skipInputValidation: false);
+        }
+    }
 
     public static AppState Load()
     {
@@ -42,7 +64,7 @@ public static class Storage
             catch
             {
                 // 文件损坏时保留现场，从空白状态开始
-                try { File.Move(StatePath, StatePath + ".bad", true); } catch { }
+                try { FileCompat.MoveReplace(StatePath, StatePath + ".bad"); } catch { }
                 return DefaultState();
             }
         }
@@ -78,7 +100,7 @@ public static class Storage
             var json = JsonSerializer.Serialize(state, JsonOpts);
             var tmp = StatePath + ".tmp";
             File.WriteAllText(tmp, json);
-            File.Move(tmp, StatePath, true);
+            FileCompat.MoveReplace(tmp, StatePath);
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Win32;
 
 namespace BloodBarTray;
@@ -38,7 +39,7 @@ public static class Startup
             }
             if (on)
             {
-                var exe = Environment.ProcessPath;
+                var exe = Process.GetCurrentProcess().MainModule?.FileName;
                 if (string.IsNullOrEmpty(exe))
                 {
                     error = "无法确定当前程序路径";

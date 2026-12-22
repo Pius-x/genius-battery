@@ -61,6 +61,7 @@ internal static class SelfTest
         TestDefaults();
         TestSumUsage();
         TestCurveAxis();
+        TestWidgetSize();
         TestAdapter();
 
         Console.WriteLine((_fail == 0 ? "ALL PASS " : "FAILED ") + _pass + " passed, " + _fail + " failed");
@@ -256,17 +257,18 @@ internal static class SelfTest
 
     private static void TestTheme()
     {
-        Eq(Palette.NormalizeTheme(null), Palette.ThemeSystem, "theme: null -> system");
-        Eq(Palette.NormalizeTheme(""), Palette.ThemeSystem, "theme: 空 -> system");
-        Eq(Palette.NormalizeTheme("weird"), Palette.ThemeSystem, "theme: 非法 -> system");
+        Eq(Palette.NormalizeTheme(null), Palette.ThemeDark, "theme: null -> dark");
+        Eq(Palette.NormalizeTheme(""), Palette.ThemeDark, "theme: 空 -> dark");
+        Eq(Palette.NormalizeTheme("weird"), Palette.ThemeDark, "theme: 非法 -> dark");
         Eq(Palette.NormalizeTheme("light"), Palette.ThemeLight, "theme: light");
         Eq(Palette.NormalizeTheme("dark"), Palette.ThemeDark, "theme: dark");
+        Eq(Palette.NormalizeTheme("system"), Palette.ThemeSystem, "theme: system");
 
         var state = new AppState();
         state.Settings.Theme = "weird";
         Storage.Normalize(state);
-        Eq(state.Settings.Theme, Palette.ThemeSystem, "theme: Normalize 修正非法值");
-        Eq(new Settings().Theme, Palette.ThemeSystem, "theme: 默认跟随系统");
+        Eq(state.Settings.Theme, Palette.ThemeDark, "theme: Normalize 修正非法值");
+        Eq(new Settings().Theme, Palette.ThemeDark, "theme: 默认深色");
     }
 
     private static void TestDefaults()
@@ -281,7 +283,7 @@ internal static class SelfTest
         Eq(def.Groups[0].Keys[0].Name, "主账号", "default: 密钥名");
         Eq(def.Groups[0].Keys[0].Secret, "", "default: Secret 留空");
         Eq(def.Settings.IntervalMin, 10, "default: 采样周期 10");
-        Eq(def.Settings.Theme, Palette.ThemeSystem, "default: 主题跟随系统");
+        Eq(def.Settings.Theme, Palette.ThemeDark, "default: 主题默认深色");
         Eq(def.Settings.ShowWidget, true, "default: 任务栏组件开启");
         Eq(def.Settings.TrayIconStyle, TrayIconStyles.App, "default: 托盘图标应用图标");
 
@@ -358,6 +360,34 @@ internal static class SelfTest
         // 空列表 / null 安全
         Eq(Algorithms.CurveAxisOf(Array.Empty<double>()).Flat, true, "curveAxis: 空 flat=true");
         Eq(Algorithms.CurveAxisOf(null!).Flat, true, "curveAxis: null flat=true");
+    }
+
+    private static void TestWidgetSize()
+    {
+        // 横向任务栏：窗口铺满任务栏高度；40px（96 DPI 基准）→ 宽 176+8=184、高 40
+        var s = TaskbarWidget.ComputeWidgetSize(false, 1920, 40, 96);
+        Eq(s.Width, 184, "widgetSize: 横向 40 宽");
+        Eq(s.Height, 40, "widgetSize: 横向 40 高");
+        // 横向变高：48px → k=(48-8)/32=1.25 → 宽 round(176*1.25+8)=228、高 48
+        s = TaskbarWidget.ComputeWidgetSize(false, 1920, 48, 96);
+        Eq(s.Width, 228, "widgetSize: 横向 48 宽");
+        Eq(s.Height, 48, "widgetSize: 横向 48 高");
+        // 横向变矮（32px）→ k=(32-8)/32=0.75 → 宽 round(176*0.75+8)=140、高 32
+        s = TaskbarWidget.ComputeWidgetSize(false, 1920, 32, 96);
+        Eq(s.Width, 140, "widgetSize: 横向 32 宽");
+        Eq(s.Height, 32, "widgetSize: 横向 32 高");
+        // 竖向任务栏：窗口铺满任务栏宽度；120px（96 DPI 基准）→ 宽 120、高 60+8=68
+        s = TaskbarWidget.ComputeWidgetSize(true, 120, 1080, 96);
+        Eq(s.Width, 120, "widgetSize: 竖向 120 宽");
+        Eq(s.Height, 68, "widgetSize: 竖向 120 高");
+        // 竖向变宽：160px → k=(160-8)/112=1.3571 → 高 round(60*1.3571+8)=89、宽 160
+        s = TaskbarWidget.ComputeWidgetSize(true, 160, 1080, 96);
+        Eq(s.Width, 160, "widgetSize: 竖向 160 宽");
+        Eq(s.Height, 89, "widgetSize: 竖向 160 高");
+        // 120 DPI：40 逻辑 px 厚的横向任务栏（物理 50px）→ 高 50，宽 round(184*1.25)=230
+        s = TaskbarWidget.ComputeWidgetSize(false, 2560, 50, 120);
+        Eq(s.Height, 50, "widgetSize: 横向 120DPI 高");
+        Eq(s.Width, 230, "widgetSize: 横向 120DPI 宽");
     }
 
     private static void TestAdapter()

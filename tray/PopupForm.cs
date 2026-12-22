@@ -78,7 +78,7 @@ public sealed class PopupForm : Form
         _curveChart.BarClicked += _ => { };
         _barChart.BarClicked += off =>
         {
-            _dayOffset = Math.Clamp(off, 0, MaxOff);
+            _dayOffset = MathCompat.Clamp(off, 0, MaxOff);
             _tab = "curve";
             Render();
         };
@@ -129,7 +129,7 @@ public sealed class PopupForm : Form
 
     public void SetDayOffset(int off)
     {
-        _dayOffset = Math.Clamp(off, 0, MaxOff);
+        _dayOffset = MathCompat.Clamp(off, 0, MaxOff);
         Render();
     }
 
@@ -139,9 +139,9 @@ public sealed class PopupForm : Form
     {
         if (_state == null) return;
         var ids = _state.Groups.SelectMany(g => g.Keys).Select(k => k.Id).ToHashSet();
-        if (!string.IsNullOrEmpty(_selectedKeyId) && ids.Contains(_selectedKeyId)) return;
+        if (!string.IsNullOrEmpty(_selectedKeyId) && ids.Contains(_selectedKeyId!)) return;
         var prefer = _state.Settings.IconKeyId;
-        _selectedKeyId = !string.IsNullOrEmpty(prefer) && ids.Contains(prefer)
+        _selectedKeyId = !string.IsNullOrEmpty(prefer) && ids.Contains(prefer!)
             ? prefer
             : ids.Count > 0 ? _state.Groups.SelectMany(g => g.Keys).First().Id : null;
     }
@@ -149,7 +149,7 @@ public sealed class PopupForm : Form
     private LatestRecord? CurrentRecord()
     {
         if (_state == null || string.IsNullOrEmpty(_selectedKeyId)) return null;
-        return _state.Latest.TryGetValue(_selectedKeyId, out var rec) ? rec : null;
+        return _state.Latest.TryGetValue(_selectedKeyId!, out var rec) ? rec : null;
     }
 
     private string CurrentKeyLabel()
@@ -183,7 +183,7 @@ public sealed class PopupForm : Form
     {
         var list = new List<ChartPanel.CurvePoint>();
         if (_state == null || string.IsNullOrEmpty(_selectedKeyId)) return list;
-        if (!_state.History.TryGetValue(_selectedKeyId, out var byDay)) return list;
+        if (!_state.History.TryGetValue(_selectedKeyId!, out var byDay)) return list;
         var key = DayKeyOf(DateOfOffset(off));
         if (!byDay.TryGetValue(key, out var pts)) return list;
         foreach (var p in pts)
@@ -499,7 +499,7 @@ public sealed class PopupForm : Form
     {
         var rec = CurrentRecord();
         var hasRec = rec != null && rec.Ok;
-        var pct = hasRec ? (rec!.Exhausted ? 0 : Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : 0;
+        var pct = hasRec ? (rec!.Exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : 0;
         var ringColor = hasRec ? (rec!.Exhausted ? _pal.Red : TierColor(pct)) : _pal.LineStrong;
 
         // 小圆环 22px（原型 .mini-ring）
@@ -569,7 +569,7 @@ public sealed class PopupForm : Form
         }
         else if (hasKey && rec != null && rec.Ok)
         {
-            var v = Math.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
+            var v = MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
             pct = v;
             bigText = v + "%";
             bigColor = TierColor(v);
@@ -787,8 +787,8 @@ public sealed class PopupForm : Form
 
     // ================= 布局 =================
 
-    private static float Measure(string text, Font font) =>
-        TextRenderer.MeasureText(text, font, new Size(1000, 100), TextFormatFlags.NoPadding).Width;
+    // net48 的 TextRenderer 忽略 NoPadding（会多算 ~7~13px），统一用 TextCompat 的零边距测量
+    private static float Measure(string text, Font font) => TextCompat.MeasureWidthNoPadding(text, font);
 
     private void LayoutAll()
     {
