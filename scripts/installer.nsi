@@ -1,7 +1,7 @@
 ﻿Unicode true
 ManifestDPIAware true
 
-; Genius Battery（血条余额）Windows 托盘应用安装包
+; Genius Battery Windows 托盘应用安装包
 ; 用法：makensis /DVERSION=0.3.0 scripts\installer.nsi
 ; 产物：dist\BloodBarTray-v<version>-setup.exe
 
@@ -26,13 +26,13 @@ ManifestDPIAware true
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define STARTMENU_DIR "$SMPROGRAMS\Genius Battery"
 
-Name "${APP_NAME}（血条余额）v${VERSION}"
+Name "${APP_NAME} v${VERSION}"
 OutFile "${ROOT}\dist\BloodBarTray-v${VERSION}-setup.exe"
 InstallDir "$PROGRAMFILES64\BloodBarTray"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
-BrandingText "Genius Battery · 血条余额"
+BrandingText "Genius Battery"
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -40,9 +40,8 @@ BrandingText "Genius Battery · 血条余额"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "立即运行 Genius Battery（显示在系统托盘）"
 
-!insertmacro MUI_PAGE_WELCOME
+; 无欢迎页、无组件页：安装目录 → 安装 → 完成（桌面快捷方式总是创建）
 !insertmacro MUI_PAGE_DIRECTORY
-!insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 
@@ -105,7 +104,7 @@ Function .onInit
 FunctionEnd
 
 ; ---------- 安装区 ----------
-Section "Genius Battery 主程序（必需）" SecMain
+Section "Genius Battery" SecMain
   SectionIn RO
   SetRegView 64
   SetOutPath "$INSTDIR"
@@ -114,15 +113,16 @@ Section "Genius Battery 主程序（必需）" SecMain
   File "${SRCDIR}\*.dll"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; 开始菜单（所有用户）
+  ; 开始菜单 + 桌面快捷方式（所有用户）
   SetShellVarContext all
   CreateDirectory "${STARTMENU_DIR}"
   CreateShortcut "${STARTMENU_DIR}\血条余额.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   CreateShortcut "${STARTMENU_DIR}\卸载 BloodBarTray.lnk" "$INSTDIR\uninstall.exe"
+  CreateShortcut "$DESKTOP\血条余额.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
 
   ; 「应用和功能」卸载项（64 位视图）
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
-  WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP_NAME}（血条余额）"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${APP_NAME}"
   WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
@@ -140,19 +140,6 @@ Section "Genius Battery 主程序（必需）" SecMain
     WriteRegStr HKCU "${RUN_KEY}" "BloodBarTray" '"$INSTDIR\${APP_EXE}"'
   ${EndIf}
 SectionEnd
-
-Section "桌面快捷方式" SecDesktop
-  SetShellVarContext all
-  CreateShortcut "$DESKTOP\血条余额.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
-SectionEnd
-
-LangString DESC_SecMain ${LANG_SIMPCHINESE} "血条余额主程序（托盘图标、大面板、小面板、设置页、任务栏组件）。需要 Windows 10 1903+ / Windows 11 x64，系统自带 .NET Framework 4.8，无需另装运行时。"
-LangString DESC_SecDesktop ${LANG_SIMPCHINESE} "在桌面创建「血条余额」快捷方式。"
-
-!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} $(DESC_SecMain)
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} $(DESC_SecDesktop)
-!insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ; ---------- 卸载 ----------
 Function un.onInit

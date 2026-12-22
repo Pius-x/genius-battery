@@ -1,6 +1,5 @@
-#if NETFRAMEWORK
-// .NET Framework 4.8 没有 .NET Core 的少量新 API / 编译器所需类型：这里集中提供最小 polyfill，
-// 不改变任何行为，让同一份 C#（选择 latest 语言版本）可以在 net48 与 net10 上编译。
+// .NET Framework 4.8 缺少的少量新 API / 编译器所需类型：这里集中提供最小 polyfill。
+// 组件目标框架固定为 net48（Windows 10 1903+ / Windows 11 系统自带 .NET Framework 4.8）。
 
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -78,9 +77,9 @@ namespace BloodBarTray
     }
 
     /// <summary>
-    /// 无内边距文本宽度：net48 的 TextRenderer.MeasureText 会忽略 TextFormatFlags.NoPadding（多算 ~7~13px），
-    /// 这里按 net10 的内部实现（FontCache.FromFont 建 HFONT → DrawTextEx(DT_CALCRECT) 零边距）复刻一份，
-    /// 让 tab 宽度、日期导航等布局在两种运行时下逐像素一致（含 net10 字号取整的浮点细节）。
+    /// 无内边距文本宽度：net48 的 TextRenderer.MeasureText 会忽略 TextFormatFlags.NoPadding（多算 ~7~13px）。
+    /// 这里按 GDI 字体缓存口径（HFONT 高度按 DPI 取整 → DrawTextEx(DT_CALCRECT) 零边距）自行测量，
+    /// 保证 tab 宽度、日期导航等布局精确。
     /// </summary>
     internal static class TextCompat
     {
@@ -145,7 +144,7 @@ namespace BloodBarTray
             if (string.IsNullOrEmpty(text)) return 0;
             int dpi = (int)GetDpiForSystem();
             if (dpi <= 0) dpi = 96;
-            // 与 net10 的 FontCache.FromFont 完全一致：int * float 的浮点结果再向上取整（如 14px@120dpi → 15）
+            // 字体高度取整：int * float 的浮点结果再向上取整（如 14px@120dpi → 15）
             var pixelsY = (int)Math.Ceiling(dpi * font.SizeInPoints / 72);
             var face = font.FontFamily.Name;
             if (face.Length > 1 && face[0] == '@') face = face.Substring(1);
@@ -158,7 +157,7 @@ namespace BloodBarTray
                 LfUnderline = (byte)((style & FontStyle.Underline) == FontStyle.Underline ? 1 : 0),
                 LfStrikeOut = (byte)((style & FontStyle.Strikeout) == FontStyle.Strikeout ? 1 : 0),
                 LfCharSet = (byte)font.GdiCharSet,
-                LfOutPrecision = 3, // OUT_TT_PRECIS，与 net10 FontCache 相同
+                LfOutPrecision = 3, // OUT_TT_PRECIS
                 LfQuality = 0,      // DEFAULT_QUALITY
                 LfFaceName = face,
             };
@@ -188,4 +187,3 @@ namespace BloodBarTray
         }
     }
 }
-#endif

@@ -31,8 +31,8 @@ public static class Storage
     };
 
     /// <summary>
-    /// net48 的 System.Text.Json 用 G17 写 double（185.4 → 185.40000000000001，和 net10 写出的 185.4 不一致）；
-    /// 改用 .NET Framework 的 "R" 往返格式输出简洁数值，让 state.json 与 net10 版本保持一致。
+    /// net48 的 System.Text.Json 用 G17 写 double（185.4 → 185.40000000000001）；
+    /// 改用 .NET Framework 的 "R" 往返格式输出简洁数值，state.json 里保持 185.4 这样干净的写法。
     /// </summary>
     private sealed class ShortDoubleConverter : JsonConverter<double>
     {

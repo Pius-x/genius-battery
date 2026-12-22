@@ -897,7 +897,7 @@ public sealed class DashboardForm : Form
         }
         if (_settingsRect.Contains(lx, ly))
         {
-            Hide();
+            // 打开设置页时不关闭大面板：设置页取消 / 保存 / 关闭后仍回到面板
             _ctx.ShowSettings();
             return;
         }
@@ -1170,13 +1170,8 @@ public sealed class DashboardForm : Form
 
     // ================= 布局 =================
 
-#if NETFRAMEWORK
-    // net48 的 TextRenderer 忽略 NoPadding（会多算 ~7~13px），用与 net10 同口径的测量（见 TextCompat）
+    // net48 的 TextRenderer 忽略 NoPadding（会多算 ~7~13px），统一用 TextCompat 的零边距测量
     private static float Measure(string text, Font font) => TextCompat.MeasureWidthNoPadding(text, font);
-#else
-    private static float Measure(string text, Font font) =>
-        TextRenderer.MeasureText(text, font, new Size(1000, 100), TextFormatFlags.NoPadding).Width;
-#endif
 
     private static float Ascent(Font f) =>
         f.FontFamily.GetCellAscent(f.Style) / (float)f.FontFamily.GetEmHeight(f.Style) * f.Size;

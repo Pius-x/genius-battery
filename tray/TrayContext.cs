@@ -25,6 +25,7 @@ public sealed class TrayContext : ApplicationContext
     private bool _resampleRequested;
     private Icon? _icon;
     private bool _widgetVisible = true;
+    private bool _exiting;
 
     // 任务栏组件悬停状态
     private long _hoverEnterAt;
@@ -116,16 +117,14 @@ public sealed class TrayContext : ApplicationContext
     private void OnFirstIdle(object? sender, EventArgs e)
     {
         Application.Idle -= OnFirstIdle;
-        // 首次安装只预置了空密钥（Secret 未填写）：直接打开设置并聚焦 Secret 输入框
+        // 启动即显示大面板；没有任何已填 Secret 的密钥时再叠加设置页并聚焦 Secret 输入框
+        // （打开设置页不关闭面板：设置页取消 / 保存 / 关闭后仍回到面板）
+        ShowDashboard();
         var hasSecret = CurrentState.Groups.Any(g => g.Keys.Any(k => !string.IsNullOrWhiteSpace(k.Secret)));
         if (!hasSecret)
-        {
             ShowSettings(focusSecret: true);
-        }
         else if (NeedsSample())
-        {
             StartSample();
-        }
     }
 
     private static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -530,6 +529,8 @@ public sealed class TrayContext : ApplicationContext
         form.FormClosed += (_, __) =>
         {
             if (ReferenceEquals(_settings, form)) _settings = null;
+            // 设置页取消 / 保存 / 关闭后回到大面板（应用退出时不触发）
+            if (!_exiting) ShowDashboard();
         };
         form.Show();
         form.Activate();
@@ -559,6 +560,7 @@ public sealed class TrayContext : ApplicationContext
     {
         try
         {
+            _exiting = true;
             Application.Idle -= OnFirstIdle;
             _hoverTimer.Stop();
             _timer.Stop();

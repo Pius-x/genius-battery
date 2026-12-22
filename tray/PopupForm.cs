@@ -787,13 +787,8 @@ public sealed class PopupForm : Form
 
     // ================= 布局 =================
 
-#if NETFRAMEWORK
-    // net48 的 TextRenderer 忽略 NoPadding（会多算 ~7~13px），用与 net10 同口径的测量（见 TextCompat）
+    // net48 的 TextRenderer 忽略 NoPadding（会多算 ~7~13px），统一用 TextCompat 的零边距测量
     private static float Measure(string text, Font font) => TextCompat.MeasureWidthNoPadding(text, font);
-#else
-    private static float Measure(string text, Font font) =>
-        TextRenderer.MeasureText(text, font, new Size(1000, 100), TextFormatFlags.NoPadding).Width;
-#endif
 
     private void LayoutAll()
     {

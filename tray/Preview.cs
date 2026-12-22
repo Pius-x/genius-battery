@@ -81,10 +81,7 @@ internal static class Preview
 
     private static void InitApp()
     {
-#if !NETFRAMEWORK
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-#endif
-        // net48 的 PerMonitorV2 由 app.config 的 DpiAwareness 配置启用（见 tray/app.config）
+        // PerMonitorV2 由 app.config 的 DpiAwareness 配置启用（见 tray/app.config）
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
     }
@@ -277,7 +274,7 @@ internal static class Preview
         return null;
     }
 
-    /// <summary>任务栏组件虚拟数据拼图：每行一个场景（名称 + 说明 + 竖向 148×60 + 横向 176×40）</summary>
+    /// <summary>任务栏组件虚拟数据拼图：每行一个场景（名称 + 说明 + 竖向 128×68 + 横向 184×40，窗口含四周 4px 透明边距）</summary>
     private static int RunWidgetShowcase(string outPng, bool light)
     {
         Palette.ForceLight = light;
@@ -286,12 +283,13 @@ internal static class Preview
         using var widget = new TaskbarWidget(() => state0);
         widget.StartPosition = FormStartPosition.Manual;
         widget.Location = new Point(60, 60);
+        widget.SetPreviewMode();
         widget.Show();
         Application.DoEvents();
         var scale = widget.DeviceDpi > 0 ? widget.DeviceDpi / 96.0 : 1.0;
-        var wv = (int)Math.Round(148 * scale);
-        var hv = (int)Math.Round(60 * scale);
-        var wh = (int)Math.Round(176 * scale);
+        var wv = (int)Math.Round(128 * scale);
+        var hv = (int)Math.Round(68 * scale);
+        var wh = (int)Math.Round(184 * scale);
         var hh = (int)Math.Round(40 * scale);
         var rowH = Math.Max(hv, hh) + (int)Math.Round(24 * scale);
         var textX = (int)Math.Round(18 * scale);
@@ -367,8 +365,8 @@ internal static class Preview
         widget.Show();
         var scale = widget.DeviceDpi > 0 ? widget.DeviceDpi / 96.0 : 1.0;
         widget.Size = vertical
-            ? new Size((int)Math.Round(148 * scale), (int)Math.Round(60 * scale))
-            : new Size((int)Math.Round(176 * scale), (int)Math.Round(40 * scale));
+            ? new Size((int)Math.Round(128 * scale), (int)Math.Round(68 * scale))
+            : new Size((int)Math.Round(184 * scale), (int)Math.Round(40 * scale));
         widget.UpdateState(state);
         for (var i = 0; i < 10; i++)
         {

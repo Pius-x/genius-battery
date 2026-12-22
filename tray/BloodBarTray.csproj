@@ -26,7 +26,7 @@
   <ItemGroup>
     <!-- 目标机是 Windows 10 1903+ / Windows 11（系统自带 .NET Framework 4.8）：用引用程序集让非 Windows 也能构建 -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-    <!-- .NET Framework 4.8 不自带 System.Text.Json：用 NuGet 包保持与 net10 版一致的状态文件格式与解析行为 -->
+    <!-- .NET Framework 4.8 不自带 System.Text.Json：用 NuGet 包读写 state.json 与解析 packy 响应 -->
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
   </ItemGroup>
 

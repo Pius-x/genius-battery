@@ -61,6 +61,7 @@ internal static class SelfTest
         TestDefaults();
         TestSumUsage();
         TestCurveAxis();
+        TestWidgetSize();
         TestAdapter();
 
         Console.WriteLine((_fail == 0 ? "ALL PASS " : "FAILED ") + _pass + " passed, " + _fail + " failed");
@@ -359,6 +360,34 @@ internal static class SelfTest
         // 空列表 / null 安全
         Eq(Algorithms.CurveAxisOf(Array.Empty<double>()).Flat, true, "curveAxis: 空 flat=true");
         Eq(Algorithms.CurveAxisOf(null!).Flat, true, "curveAxis: null flat=true");
+    }
+
+    private static void TestWidgetSize()
+    {
+        // 横向任务栏：窗口铺满任务栏高度；40px（96 DPI 基准）→ 宽 176+8=184、高 40
+        var s = TaskbarWidget.ComputeWidgetSize(false, 1920, 40, 96);
+        Eq(s.Width, 184, "widgetSize: 横向 40 宽");
+        Eq(s.Height, 40, "widgetSize: 横向 40 高");
+        // 横向变高：48px → k=(48-8)/32=1.25 → 宽 round(176*1.25+8)=228、高 48
+        s = TaskbarWidget.ComputeWidgetSize(false, 1920, 48, 96);
+        Eq(s.Width, 228, "widgetSize: 横向 48 宽");
+        Eq(s.Height, 48, "widgetSize: 横向 48 高");
+        // 横向变矮（32px）→ k=(32-8)/32=0.75 → 宽 round(176*0.75+8)=140、高 32
+        s = TaskbarWidget.ComputeWidgetSize(false, 1920, 32, 96);
+        Eq(s.Width, 140, "widgetSize: 横向 32 宽");
+        Eq(s.Height, 32, "widgetSize: 横向 32 高");
+        // 竖向任务栏：窗口铺满任务栏宽度；120px（96 DPI 基准）→ 宽 120、高 60+8=68
+        s = TaskbarWidget.ComputeWidgetSize(true, 120, 1080, 96);
+        Eq(s.Width, 120, "widgetSize: 竖向 120 宽");
+        Eq(s.Height, 68, "widgetSize: 竖向 120 高");
+        // 竖向变宽：160px → k=(160-8)/112=1.3571 → 高 round(60*1.3571+8)=89、宽 160
+        s = TaskbarWidget.ComputeWidgetSize(true, 160, 1080, 96);
+        Eq(s.Width, 160, "widgetSize: 竖向 160 宽");
+        Eq(s.Height, 89, "widgetSize: 竖向 160 高");
+        // 120 DPI：40 逻辑 px 厚的横向任务栏（物理 50px）→ 高 50，宽 round(184*1.25)=230
+        s = TaskbarWidget.ComputeWidgetSize(false, 2560, 50, 120);
+        Eq(s.Height, 50, "widgetSize: 横向 120DPI 高");
+        Eq(s.Width, 230, "widgetSize: 横向 120DPI 宽");
     }
 
     private static void TestAdapter()
