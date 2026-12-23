@@ -550,6 +550,8 @@ public sealed class PopupForm : Form
         {
             sf.LineAlignment = StringAlignment.Center;
             g.DrawString("Genius Battery", f, b, new RectangleF(46f, 0, 260f, HeadH), sf);
+            using var fTag = DrawUtil.NumFont(9.5f, FontStyle.Bold);
+            DrawVersionTag(g, 46f + Measure("Genius Battery", f) + 6f, HeadH / 2f, fTag);
         }
 
         // 更新提醒按钮（关闭按钮左侧，有新版本才显示）
@@ -564,6 +566,20 @@ public sealed class PopupForm : Form
 
         using var sep = new Pen(_pal.Line, 1f);
         g.DrawLine(sep, 0, HeadH - 0.5f, WinW, HeadH - 0.5f);
+    }
+
+    /// <summary>标题右侧的版本号小标签（圆角胶囊：Panel2 底 + Line 细边 + Muted 字；开发构建显示 dev）</summary>
+    private void DrawVersionTag(Graphics g, float x, float centerY, Font f)
+    {
+        var text = UpdateChecker.DisplayVersion;
+        var w = Measure(text, f) + 10f;
+        const float h = 17f;
+        var r = new RectangleF(x, centerY - h / 2f, w, h);
+        DrawUtil.FillRound(g, r, 4.5f, _pal.Panel2);
+        DrawUtil.DrawRound(g, new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f), 4.5f, _pal.Line, 1f);
+        using var b = new SolidBrush(_pal.Muted);
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(text, f, b, r, sf);
     }
 
     /// <summary>顶栏更新按钮：空闲=下载图标+橙点，下载中=进度环，已下载=绿勾；悬停显示简要提示</summary>

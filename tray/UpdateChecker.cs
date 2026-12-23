@@ -44,6 +44,16 @@ public static class UpdateChecker
 
     public static bool IsDevBuild => CurrentVersion == new Version(0, 0, 0);
 
+    /// <summary>界面展示用版本号：正式构建 "v0.4.3"，本地开发构建 "dev"</summary>
+    public static string DisplayVersion
+    {
+        get
+        {
+            var v = CurrentVersion;
+            return v == new Version(0, 0, 0) ? "dev" : "v" + v.Major + "." + v.Minor + "." + v.Build;
+        }
+    }
+
     /// <summary>解析 "v0.4.2" / "0.4.2" 为三段版本号；格式不合法（含预发布后缀等）返回 null</summary>
     public static Version? ParseVersion(string? text)
     {

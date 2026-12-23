@@ -1382,18 +1382,35 @@ public sealed class DashboardForm : Form
             g.DrawArc(arc, cx - r, cy - r, r * 2, r * 2, -90f, pct / 100f * 360f);
         }
 
-        // 标题：小圆环 20px + gap 10
+        // 标题：小圆环 20px + gap 10；右侧版本号小标签
         using var fTitle = DrawUtil.Font(18f, FontStyle.Bold);
         using var bText = new SolidBrush(_pal.Text);
         using var sf = DrawUtil.Typo();
         sf.LineAlignment = StringAlignment.Center;
-        g.DrawString("Genius Battery", fTitle, bText, new RectangleF(PadX + 30f, 0, 240f, HeaderH), sf);
+        const float titleX = PadX + 30f;
+        g.DrawString("Genius Battery", fTitle, bText, new RectangleF(titleX, 0, 240f, HeaderH), sf);
+        DrawVersionTag(g, titleX + Measure("Genius Battery", fTitle) + 7f, HeaderH / 2f);
 
         DrawUpdateButton(g);
         DrawCloseButton(g);
 
         using var sep = new Pen(_pal.Line, 1f);
         g.DrawLine(sep, 0, HeaderH - 0.5f, WinW, HeaderH - 0.5f);
+    }
+
+    /// <summary>标题右侧的版本号小标签（圆角胶囊：Panel2 底 + Line 细边 + Muted 字；开发构建显示 dev）</summary>
+    private void DrawVersionTag(Graphics g, float x, float centerY)
+    {
+        var text = UpdateChecker.DisplayVersion;
+        using var f = DrawUtil.NumFont(10.5f, FontStyle.Bold);
+        var w = Measure(text, f) + 12f;
+        const float h = 19f;
+        var r = new RectangleF(x, centerY - h / 2f, w, h);
+        DrawUtil.FillRound(g, r, 5f, _pal.Panel2);
+        DrawUtil.DrawRound(g, new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f), 5f, _pal.Line, 1f);
+        using var b = new SolidBrush(_pal.Muted);
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(text, f, b, r, sf);
     }
 
     private void DrawCloseButton(Graphics g)
