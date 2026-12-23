@@ -247,16 +247,16 @@ internal static class Preview
     /// <summary>任务栏组件曲线虚拟数据场景（点 = 距现在 N 分钟前的当日累计消耗）：覆盖常规上升 / 尾段拉升 / 放缓 / 台阶 / 平稳 / 跨零点回落 / 2 点 / 单点 / 无数据 / 大金额</summary>
     private static readonly (string Key, string Name, string Desc, (int Min, double V)[] Pts)[] WidgetScenes =
     {
-        ("rise", "① 持续上升（常规）", "22.6 → 36.4 缓慢爬升 · Y 轴 21.22–37.78", new[] { (230, 22.6), (180, 25.1), (130, 27.2), (90, 30.8), (50, 33.4), (8, 36.4) }),
-        ("late", "② 尾段拉升", "20.0 横盘 → 最后 1h 冲到 36.4", new[] { (230, 20.0), (180, 20.1), (140, 20.2), (100, 20.3), (60, 21.0), (30, 27.5), (8, 36.4) }),
-        ("slowdown", "③ 先升后平（放缓）", "10.0 → 34.0 快速上涨后横向 36.4", new[] { (230, 10.0), (170, 22.0), (120, 34.0), (60, 36.2), (8, 36.4) }),
-        ("step", "④ 中途台阶（跳升）", "两段跳升 + 中间平台", new[] { (230, 18.0), (190, 18.1), (170, 26.0), (120, 26.1), (90, 31.5), (40, 31.6), (8, 36.4) }),
-        ("flat", "⑤ 基本平稳", "26.2 → 26.5 · 小幅波动会被自适应放大", new[] { (230, 26.2), (160, 26.3), (90, 26.4), (8, 26.5) }),
-        ("drop", "⑥ 跨零点示意（高位→低位）", "前一天 36.4 → 当天从 0.2 起：等比缩小到 0–40.02", new[] { (230, 36.4), (170, 0.2), (100, 0.5), (8, 0.8) }),
-        ("two", "⑦ 仅 2 个点", "25.0 → 36.4 两点连线", new[] { (120, 25.0), (8, 36.4) }),
-        ("one", "⑧ 单点", "只有 1 个采样点：画在 50% 高度", new[] { (30, 36.4) }),
+        ("rise", "① 持续上升（常规）", "22.6 → 36.4 缓慢爬升 · Y 轴 21.22–37.78", new[] { (58, 22.6), (46, 25.1), (34, 27.2), (24, 30.8), (14, 33.4), (4, 36.4) }),
+        ("late", "② 尾段拉升", "20.0 横盘 → 尾段冲到 36.4", new[] { (58, 20.0), (44, 20.1), (32, 20.2), (22, 20.3), (14, 21.0), (9, 27.5), (4, 36.4) }),
+        ("slowdown", "③ 先升后平（放缓）", "10.0 → 34.0 快速上涨后横向 36.4", new[] { (58, 10.0), (42, 22.0), (28, 34.0), (14, 36.2), (4, 36.4) }),
+        ("step", "④ 中途台阶（跳升）", "两段跳升 + 中间平台", new[] { (58, 18.0), (48, 18.1), (42, 26.0), (30, 26.1), (22, 31.5), (10, 31.6), (4, 36.4) }),
+        ("flat", "⑤ 基本平稳", "26.2 → 26.5 · 小幅波动会被自适应放大", new[] { (58, 26.2), (40, 26.3), (22, 26.4), (4, 26.5) }),
+        ("drop", "⑥ 跨零点（只画当天）", "昨天 36.4 不画 → 今天 0.2→0.8 从 0 重新开始", new[] { (58, 0.2), (30, 0.5), (4, 0.8) }),
+        ("two", "⑦ 仅 2 个点", "25.0 → 36.4 两点连线", new[] { (48, 25.0), (4, 36.4) }),
+        ("one", "⑧ 单点", "只有 1 个采样点：画在 50% 高度", new[] { (24, 36.4) }),
         ("none", "⑨ 无数据", "窗口内无采样点：只画底部基线", Array.Empty<(int, double)>()),
-        ("big", "⑩ 大金额", "480.4 → 1234.5（Y 轴 ±10% 同样成立）", new[] { (230, 480.4), (170, 760.7), (110, 1020.2), (50, 1180.6), (8, 1234.5) }),
+        ("big", "⑩ 大金额", "480.4 → 1234.5（4 位消耗金额，Y 轴 ±10% 同样成立）", new[] { (58, 480.4), (44, 760.7), (30, 1020.2), (16, 1180.6), (4, 1234.5) }),
     };
 
     /// <summary>按场景 key 构造任务栏组件预览状态；未知 key 返回 null（交给 BuildState）</summary>
@@ -268,13 +268,15 @@ internal static class Preview
             var state = DemoState();
             state.History = new Dictionary<string, Dictionary<string, List<HistoryPoint>>>();
             foreach (var (min, v) in WidgetScenes[i].Pts) AddPoint(state, "k1", Ago(min), v);
+            // 跨零点场景：补一个昨天 23:30 的高位点——方案 2 零点后只画当天，它不会被画出来（也不参与 Y 轴）
+            if (WidgetScenes[i].Key == "drop") AddPoint(state, "k1", Ts(1, 23, 30), 36.4);
             if (WidgetScenes[i].Pts.Length > 0) state.Latest["k1"].Today = WidgetScenes[i].Pts[^1].V;
             return state;
         }
         return null;
     }
 
-    /// <summary>任务栏组件虚拟数据拼图：每行一个场景（名称 + 说明 + 竖向 128×68 + 横向 184×40，窗口含四周 4px 透明边距）</summary>
+    /// <summary>任务栏组件虚拟数据拼图：每行一个场景（名称 + 说明 + 竖向 120×68 + 横向 K1 紧凑约 129×40，窗口含四周 4px 透明边距）</summary>
     private static int RunWidgetShowcase(string outPng, bool light)
     {
         Palette.ForceLight = light;
@@ -284,13 +286,16 @@ internal static class Preview
         widget.StartPosition = FormStartPosition.Manual;
         widget.Location = new Point(60, 60);
         widget.SetPreviewMode();
+        widget.SetPreviewBackdrop(light ? ColorTranslator.FromHtml("#e9ecf0") : ColorTranslator.FromHtml("#17181c"));
         widget.Show();
         Application.DoEvents();
         var scale = widget.DeviceDpi > 0 ? widget.DeviceDpi / 96.0 : 1.0;
-        var wv = (int)Math.Round(128 * scale);
-        var hv = (int)Math.Round(68 * scale);
-        var wh = (int)Math.Round(184 * scale);
-        var hh = (int)Math.Round(40 * scale);
+        var vSize = TaskbarWidget.ComputeWidgetSize(true, 120, 1080, 96);
+        var hSize = TaskbarWidget.ComputeWidgetSize(false, 1920, 40, 96);
+        var wv = (int)Math.Round(vSize.Width * scale);
+        var hv = (int)Math.Round(vSize.Height * scale);
+        var wh = (int)Math.Round(hSize.Width * scale);
+        var hh = (int)Math.Round(hSize.Height * scale);
         var rowH = Math.Max(hv, hh) + (int)Math.Round(24 * scale);
         var textX = (int)Math.Round(18 * scale);
         var textW = (int)Math.Round(292 * scale);
@@ -362,11 +367,13 @@ internal static class Preview
         widget.StartPosition = FormStartPosition.Manual;
         widget.Location = new Point(60, 60);
         widget.SetPreviewOrientation(vertical);
+        widget.SetPreviewBackdrop(light ? ColorTranslator.FromHtml("#e9ecf0") : ColorTranslator.FromHtml("#17181c"));
         widget.Show();
         var scale = widget.DeviceDpi > 0 ? widget.DeviceDpi / 96.0 : 1.0;
-        widget.Size = vertical
-            ? new Size((int)Math.Round(128 * scale), (int)Math.Round(68 * scale))
-            : new Size((int)Math.Round(184 * scale), (int)Math.Round(40 * scale));
+        var size = vertical
+            ? TaskbarWidget.ComputeWidgetSize(true, 120, 1080, 96)
+            : TaskbarWidget.ComputeWidgetSize(false, 1920, 40, 96);
+        widget.Size = new Size((int)Math.Round(size.Width * scale), (int)Math.Round(size.Height * scale));
         widget.UpdateState(state);
         for (var i = 0; i < 10; i++)
         {
@@ -428,7 +435,7 @@ internal static class Preview
             for (var i = 0; i < states.Length; i++)
             {
                 // 第一行：应用图标（默认）；第二行：环形剩余百分比
-                using var app = IconPainter.Create(states[i]);
+                using var app = IconPainter.Create(states[i], null, 128);
                 using var appBmp = app.ToBitmap();
                 g.DrawImage(appBmp, 8 + i * 104, 8, 96, 96);
                 using var ring = IconPainter.DrawRingBitmap(states[i], 32);

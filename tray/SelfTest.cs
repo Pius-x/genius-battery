@@ -284,8 +284,26 @@ internal static class SelfTest
         Eq(def.Groups[0].Keys[0].Secret, "", "default: Secret 留空");
         Eq(def.Settings.IntervalMin, 10, "default: 采样周期 10");
         Eq(def.Settings.Theme, Palette.ThemeDark, "default: 主题默认深色");
-        Eq(def.Settings.ShowWidget, true, "default: 任务栏组件开启");
+        Eq(def.Settings.WidgetPct, true, "default: 组件剩余百分比开启");
+        Eq(def.Settings.WidgetToday, true, "default: 组件今日消耗开启");
+        Eq(def.Settings.WidgetCurve, true, "default: 组件曲线展示开启");
+        Eq(def.Settings.WidgetVisible, true, "default: 组件可见");
+        Eq(def.Settings.ShowWidget, null, "default: 不再写旧 showWidget");
         Eq(def.Settings.TrayIconStyle, TrayIconStyles.App, "default: 托盘图标应用图标");
+
+        // 旧版 showWidget:false → 三项全关迁移；showWidget:true → 三项保持默认开且清掉旧字段
+        var legacyOff = new Settings { ShowWidget = false };
+        Storage.Normalize(new AppState { Settings = legacyOff });
+        Eq(legacyOff.WidgetPct, false, "migrate: showWidget:false -> pct false");
+        Eq(legacyOff.WidgetToday, false, "migrate: showWidget:false -> today false");
+        Eq(legacyOff.WidgetCurve, false, "migrate: showWidget:false -> curve false");
+        Eq(legacyOff.WidgetVisible, false, "migrate: showWidget:false -> 组件隐藏");
+        Eq(legacyOff.ShowWidget, null, "migrate: 清理 showWidget");
+        var legacyOn = new Settings { ShowWidget = true };
+        Storage.Normalize(new AppState { Settings = legacyOn });
+        Eq(legacyOn.WidgetVisible, true, "migrate: showWidget:true -> 组件可见");
+        Eq(legacyOn.ShowWidget, null, "migrate: showWidget:true 清理旧字段");
+        Eq(new Settings { WidgetPct = false, WidgetToday = false, WidgetCurve = false }.WidgetVisible, false, "widgetVisible: 三项全关");
 
         var st = new Settings { TrayIconStyle = "weird" };
         Storage.Normalize(new AppState { Settings = st });
@@ -364,30 +382,99 @@ internal static class SelfTest
 
     private static void TestWidgetSize()
     {
-        // 横向任务栏：窗口铺满任务栏高度；40px（96 DPI 基准）→ 宽 176+8=184、高 40
+        // 横向 K1：底板高 = 任务栏高 − 8；窗口高铺满任务栏高
         var s = TaskbarWidget.ComputeWidgetSize(false, 1920, 40, 96);
-        Eq(s.Width, 184, "widgetSize: 横向 40 宽");
         Eq(s.Height, 40, "widgetSize: 横向 40 高");
-        // 横向变高：48px → k=(48-8)/32=1.25 → 宽 round(176*1.25+8)=228、高 48
-        s = TaskbarWidget.ComputeWidgetSize(false, 1920, 48, 96);
-        Eq(s.Width, 228, "widgetSize: 横向 48 宽");
-        Eq(s.Height, 48, "widgetSize: 横向 48 高");
-        // 横向变矮（32px）→ k=(32-8)/32=0.75 → 宽 round(176*0.75+8)=140、高 32
-        s = TaskbarWidget.ComputeWidgetSize(false, 1920, 32, 96);
-        Eq(s.Width, 140, "widgetSize: 横向 32 宽");
-        Eq(s.Height, 32, "widgetSize: 横向 32 高");
-        // 竖向任务栏：窗口铺满任务栏宽度；120px（96 DPI 基准）→ 宽 120、高 60+8=68
+        var l = TaskbarWidget.ComputeTileLayout(false, 0, 32, true, true, true, "63%", "+¥36.40");
+        // K1 全开：底板宽 = 7 + pctW + 3 + todayW + 3 + 36 + 5
+        Eq(Math.Round(l.TileW, 2), Math.Round(l.PctW + l.TodayW + 54f, 2), "widgetLayout: K1 底板宽公式");
+        Eq(Math.Round(l.CurveW, 2), 36.0, "widgetLayout: K1 曲线固定 36");
+        Eq(s.Width, (int)Math.Round(l.TileW + 8f), "widgetSize: 横向 40 窗口宽 = 底板 + 8");
+        Eq(Math.Round(l.PctFont, 2), 14.5, "widgetLayout: K1 63% 14.5px");
+        Eq(Math.Round(l.TodayFont, 2), 10.5, "widgetLayout: K1 今日 10.5px");
+        Assert(s.Width < 160, "widgetSize: K1 比旧 156 更紧凑（窄于 H1 全开）");
+
+        // 横向 48：k=1.25 → 底板高 40、字号 ×1.25、曲线 45、窗口高 48
+        var l48 = TaskbarWidget.ComputeTileLayout(false, 0, 40, true, true, true, "63%", "+¥36.40");
+        Eq(Math.Round(l48.K, 2), 1.25, "widgetLayout: 横向 48 k=1.25");
+        Eq(Math.Round(l48.PctFont, 3), 18.125, "widgetLayout: 横向 48 字号 ×1.25");
+        Eq(Math.Round(l48.CurveW, 2), 45.0, "widgetLayout: 横向 48 曲线 45");
+        Eq(TaskbarWidget.ComputeWidgetSize(false, 1920, 48, 96).Height, 48, "widgetSize: 横向 48 高");
+        // 横向 32：k=0.75
+        var l32 = TaskbarWidget.ComputeTileLayout(false, 0, 24, true, true, true, "63%", "+¥36.40");
+        Eq(Math.Round(l32.K, 2), 0.75, "widgetLayout: 横向 32 k=0.75");
+        Eq(Math.Round(l32.CurveW, 2), 27.0, "widgetLayout: 横向 32 曲线 27");
+
+        // 横向：关某项只收缩底板，曲线仍固定 36k（不放大）
+        var lNoToday = TaskbarWidget.ComputeTileLayout(false, 0, 32, true, false, true, "63%", "+¥36.40");
+        Eq(Math.Round(lNoToday.CurveW, 2), 36.0, "widgetLayout: 去今日曲线仍 36");
+        Assert(lNoToday.TileW < l.TileW, "widgetLayout: 去今日底板收缩");
+        Eq(Math.Round(lNoToday.TileW, 2), Math.Round(l.PctW + 51f, 2), "widgetLayout: 去今日底板公式");
+        var lNoPct = TaskbarWidget.ComputeTileLayout(false, 0, 32, false, true, true, "63%", "+¥36.40");
+        Eq(Math.Round(lNoPct.CurveW, 2), 36.0, "widgetLayout: 去剩余曲线仍 36");
+        Assert(lNoPct.TileW < l.TileW, "widgetLayout: 去剩余底板收缩");
+        var lCurveOnly = TaskbarWidget.ComputeTileLayout(false, 0, 32, false, false, true, "63%", "+¥36.40");
+        Eq(Math.Round(lCurveOnly.TileW, 2), 48.0, "widgetLayout: 仅曲线底板 7+36+5=48");
+        Eq(Math.Round(lCurveOnly.CurveW, 2), 36.0, "widgetLayout: 仅曲线 36");
+        // 横向：关曲线 → 底板 = 7 + 文字宽 + 5
+        var lNoCurve = TaskbarWidget.ComputeTileLayout(false, 0, 32, true, true, false, "63%", "+¥36.40");
+        Eq(lNoCurve.ShowCurve, false, "widgetLayout: 横向曲线开关关闭");
+        Eq(Math.Round(lNoCurve.CurveW, 2), 0.0, "widgetLayout: 无曲线 CurveW=0");
+        Eq(Math.Round(lNoCurve.TileW, 2), Math.Round(l.PctW + l.TodayW + 15f, 2), "widgetLayout: 无曲线底板公式");
+        // 横向：4 位金额 → 曲线仍 36、底板随文字变宽
+        var l4 = TaskbarWidget.ComputeTileLayout(false, 0, 32, true, true, true, "63%", "+¥1234.5");
+        Eq(Math.Round(l4.CurveW, 2), 36.0, "widgetLayout: 4 位金额曲线仍 36");
+        Assert(l4.TileW > l.TileW, "widgetLayout: 4 位金额底板变宽");
+        // 横向：三项全关 → 底板仅左右边距 12（实际会被隐藏）
+        var lNone = TaskbarWidget.ComputeTileLayout(false, 0, 32, false, false, false, "63%", "+¥36.40");
+        Eq(Math.Round(lNone.TileW, 2), 12.0, "widgetLayout: 三项全关底板 12");
+
+        // 竖向 V2：标准 120 逻辑宽 → 底板 112×60、窗口 120×68
         s = TaskbarWidget.ComputeWidgetSize(true, 120, 1080, 96);
         Eq(s.Width, 120, "widgetSize: 竖向 120 宽");
         Eq(s.Height, 68, "widgetSize: 竖向 120 高");
-        // 竖向变宽：160px → k=(160-8)/112=1.3571 → 高 round(60*1.3571+8)=89、宽 160
+        l = TaskbarWidget.ComputeTileLayout(true, 112, 60, true, true, true, "63%", "+¥36.40");
+        Eq(Math.Round(l.TileH, 2), 60.0, "widgetLayout: 竖向 112 底板高 60");
+        Eq(Math.Round(l.PctFont, 3), 16.464, "widgetLayout: 竖向 112 63% 字号");
+        Eq(Math.Round(l.TodayFont, 2), 11.5, "widgetLayout: 竖向 112 今日 11.5px");
+        Eq(l.ShowCurve, true, "widgetLayout: 竖向 112 保留曲线");
+        Eq(Math.Round(l.CurveW, 2), 96.0, "widgetLayout: 竖向 112 曲线宽 96");
+
+        // 竖向阈值：底板宽 ≥ 88 保留曲线；< 88 去曲线
+        l = TaskbarWidget.ComputeTileLayout(true, 88, 47, true, true, true, "63%", "+¥1234.5");
+        Eq(l.ShowCurve, true, "widgetLayout: 竖向底板 88 保留曲线");
+        l = TaskbarWidget.ComputeTileLayout(true, 80, 43, true, true, true, "63%", "+¥1234.5");
+        Eq(l.ShowCurve, false, "widgetLayout: 竖向底板 80 去曲线");
+        l = TaskbarWidget.ComputeTileLayout(true, 112, 60, true, true, false, "63%", "+¥1234.5");
+        Eq(l.ShowCurve, false, "widgetLayout: 竖向曲线开关关闭");
+        Eq(l.ShowPct && l.ShowToday, true, "widgetLayout: 竖向去曲线仍保留文字");
+        // 竖向 V2 下限：窄底板不再等比缩到看不清（高 ≥ 46、63% ≥ 12.5、今日 ≥ 9）
+        l = TaskbarWidget.ComputeTileLayout(true, 80, 43, true, true, true, "63%", "+¥1234.5");
+        Eq(Math.Round(l.TileH, 2), 46.0, "widgetLayout: 竖向 80 底板高下限 46");
+        Eq(Math.Round(l.PctFont, 2), 12.5, "widgetLayout: 竖向 80 63% 下限 12.5");
+        Eq(Math.Round(l.TodayFont, 2), 9.0, "widgetLayout: 竖向 80 今日下限 9");
+        l = TaskbarWidget.ComputeTileLayout(true, 64, 34, true, true, true, "63%", "+¥1234.5");
+        Eq(Math.Round(l.TileH, 2), 46.0, "widgetLayout: 竖向 64 底板高下限 46");
+        Eq(Math.Round(l.PctFont, 2), 12.5, "widgetLayout: 竖向 64 63% 下限 12.5");
+        Eq(Math.Round(l.TodayFont, 2), 9.0, "widgetLayout: 竖向 64 今日下限 9");
+        l = TaskbarWidget.ComputeTileLayout(true, 56, 30, true, true, true, "63%", "+¥36.40");
+        Eq(Math.Round(l.TileH, 2), 46.0, "widgetLayout: 竖向 56 底板高下限 46");
+        Eq(Math.Round(l.PctFont, 2), 12.5, "widgetLayout: 竖向 56 63% 下限 12.5");
+
+        // 竖向窗口尺寸随宽度变化（V2）：88 逻辑宽 → 底板 80×46、窗口 88×54；高上限 60（160 宽也是 68 高）
+        s = TaskbarWidget.ComputeWidgetSize(true, 88, 1080, 96);
+        Eq(s.Width, 88, "widgetSize: 竖向 88 宽");
+        Eq(s.Height, 54, "widgetSize: 竖向 88 高（46+8）");
         s = TaskbarWidget.ComputeWidgetSize(true, 160, 1080, 96);
         Eq(s.Width, 160, "widgetSize: 竖向 160 宽");
-        Eq(s.Height, 89, "widgetSize: 竖向 160 高");
-        // 120 DPI：40 逻辑 px 厚的横向任务栏（物理 50px）→ 高 50，宽 round(184*1.25)=230
+        Eq(s.Height, 68, "widgetSize: 竖向 160 高（上限 60+8）");
+        // 120 DPI 横向：40 逻辑高（物理 50）→ 窗口高 50
         s = TaskbarWidget.ComputeWidgetSize(false, 2560, 50, 120);
         Eq(s.Height, 50, "widgetSize: 横向 120DPI 高");
-        Eq(s.Width, 230, "widgetSize: 横向 120DPI 宽");
+        // 120 DPI 竖向：120 逻辑宽（物理 150）→ 窗口 150×85
+        s = TaskbarWidget.ComputeWidgetSize(true, 150, 1440, 120);
+        Eq(s.Width, 150, "widgetSize: 竖向 120DPI 宽");
+        Eq(s.Height, 85, "widgetSize: 竖向 120DPI 高");
     }
 
     private static void TestAdapter()

@@ -7,14 +7,17 @@ using System.Runtime.InteropServices;
 namespace BloodBarTray;
 
 /// <summary>
-/// 任务栏监控组件：贴在 Windows 任务栏上的小指标块（剩余 % + 档位色 + 最近 4 小时累计消耗细线曲线）。
-/// 窗口铺满任务栏厚度（横向任务栏取任务栏高度、竖向任务栏取任务栏宽度），可见底板在窗内四周各留 4 逻辑像素，
-/// 内容按任务栏厚度自适应缩放（横向 40 逻辑像素为基准、竖向 120 逻辑像素为基准）；
+/// 任务栏监控组件：贴在 Windows 任务栏上的小指标块（剩余 % + 今日消耗 + 最近 4 小时累计消耗曲线）。
+/// 窗口铺满任务栏厚度（横向任务栏取任务栏高度、竖向任务栏取任务栏宽度），可见底板在窗内四周各留 4 逻辑像素；
+/// 文字样式 D：无标签，只保留 63%（档位色粗体）与 +¥xx（白色粗体，支持 4 位以上消耗金额自适应）。
+/// 横向：K1 紧凑（底板按内容算：左 7k + 文字 + 3k + 固定曲线 36k + 右 5k，标准约 121×32 / 窗口 129×40），文字左 + 曲线右。
+/// 竖向：方案 C，曲线作底板背景（宽 = 底板宽 − 16k，2.14:1，55% 不透明度，贴底 2k），63% 左上、今日消耗右下；
+/// 底板宽 ≥ 88 保留曲线、&lt; 88 去曲线；字号 / 高度设下限（V2：63% ≥ 12.5、今日 ≥ 9、高 ≥ 46）。
+/// 按任务栏方向与宽高自适应：每秒读 Shell_TrayWnd 矩形 / DPI，方向或厚度变化时重算尺寸、圆角与布局并重绘。
 /// 嵌入任务栏时还会压缩任务按钮区（MSTaskSwWClass）为自己让位，像任务栏自身的一个占位块，而不是浮在任务栏上的卡片。
 /// 底板用分层窗口（WS_EX_LAYERED + UpdateLayeredWindow）画半透明浅色块，能和任务栏底色融为一体（与 Argus 一致）。
-/// 曲线只取最近 4 小时内的点（跨零点合并前一天 + 当天的 history 点），按数据自身时间范围铺满曲线区（单点居中）；
-/// Y 轴按窗口内 min–max 上下各留 10% 自适应（不从 0 开始），平线 / 单点画在 50% 高度。
-/// 任务栏太薄 / 太窄放不下曲线时只显示文字、不画曲线。
+/// 曲线只取最近 4 小时内的当天数据（窗口起点 = max(now − 4h, 当天 00:00)，零点后从 0 重新开始、不接昨天），
+/// 按数据自身时间范围铺满曲线区（单点居中）；Y 轴按窗口内 min–max 上下各留 10% 自适应，平线 / 单点画在 50% 高度。
 /// Win10 直接 SetParent 嵌入 Shell_TrayWnd；Win11 等无法嵌入时退化为贴靠任务栏的 TopMost 悬浮条。
 /// </summary>
 public sealed class TaskbarWidget : Form
@@ -64,10 +67,31 @@ public sealed class TaskbarWidget : Form
 
     // 任务栏组件的几何基准：内容底板在 40 逻辑像素高的横向任务栏 / 120 逻辑像素宽的竖向任务栏下的尺寸
     public const int TileInset = 4; // 底板距窗口四边各 4 逻辑像素
-    private const float BaseContentHeightH = 32f; // 40 - 2*4（横向任务栏厚度 40 时底板高）
-    private const float BaseContentHeightV = 60f;
-    private const float BaseContentWidthH = 176f;
-    private const float BaseContentWidthV = 112f; // 120 - 2*4（竖向任务栏厚度 120 时底板宽）
+    private const float BaseTileHeightH = 32f;      // 横向任务栏 40 逻辑厚度时底板高
+    // 横向 K1 紧凑：左右 7/5、文字间距 3、曲线间距 3；63% 14.5px + 今日 10.5px；曲线固定 36×16.8（k=1）
+    private const float HorizontalPadL = 7f;
+    private const float HorizontalPadR = 5f;
+    private const float HorizontalTextGap = 3f;
+    private const float HorizontalCurveGap = 3f;
+    private const float HorizontalPctFont = 14.5f;
+    private const float HorizontalTodayFont = 10.5f;
+    private const float HorizontalCurveWidth = 36f;
+    // 竖向 V2：曲线阈值 88，字号 / 高度设下限，宽度窄时不再等比缩到看不清
+    private const float VerticalCurveMinTileWidth = 88f; // 竖向底板宽 < 88 去曲线
+    private const float VerticalCurvePadX = 8f;
+    private const float VerticalCurveBottom = 2f;
+    private const float VerticalTextPad = 8f;
+    private const float VerticalTextTop = 5f;
+    private const float VerticalTextBottom = 5f;
+    private const float VerticalPctRatio = 0.147f;
+    private const float VerticalTodayRatio = 0.103f;
+    private const float VerticalHeightRatio = 0.54f;
+    private const float VerticalPctMin = 12.5f;
+    private const float VerticalPctMax = 16.5f;
+    private const float VerticalTodayMin = 9f;
+    private const float VerticalTodayMax = 11.5f;
+    private const float VerticalHeightMin = 46f;
+    private const float VerticalHeightMax = 60f;
 
     // 进程 ID 只读一次：避让其它任务栏组件时每秒都要比对
     private static readonly uint SelfPid = GetSelfPid();
@@ -153,6 +177,7 @@ public sealed class TaskbarWidget : Form
     private bool _embedded;
     private bool _hover;
     private bool _preview;          // 预览截图模式：不启用分层窗口，底板用不透明配色画到透明位图上
+    private Color? _previewBackdrop; // 预览模式的窗口外底色（模拟任务栏底色，避免透明边距变黑）
     private bool _layered;          // 实际使用了分层窗口（逐像素半透明底板）
     private bool _reserved;         // 已压缩任务按钮区为自己让位
     private IntPtr _reservedButtons; // 被压缩的 MSTaskSwWClass 窗口句柄
@@ -285,11 +310,19 @@ public sealed class TaskbarWidget : Form
         ReleaseTaskButtons();
     }
 
-    /// <summary>状态变化时刷新显示</summary>
+    /// <summary>状态变化时刷新显示；设置页「组件样式」开关变化可能改变组件宽度，顺带重新定位</summary>
     public void UpdateState(AppState state)
     {
         _state = state;
-        if (IsHandleCreated && Visible) Render();
+        if (!IsHandleCreated) return;
+        if (_preview)
+        {
+            Render();
+            return;
+        }
+        if (!Visible) return;
+        UpdatePlacement();
+        Render();
     }
 
     /// <summary>重新按任务栏主题取色并重绘（组件跟随任务栏深浅，不随应用主题变白）</summary>
@@ -320,6 +353,13 @@ public sealed class TaskbarWidget : Form
     {
         _preview = true;
         _layered = false;
+        Invalidate();
+    }
+
+    /// <summary>预览截图模式：窗口四周透明边距的填充底色（模拟任务栏底色）</summary>
+    internal void SetPreviewBackdrop(Color color)
+    {
+        _previewBackdrop = color;
     }
 
     internal void SetPreviewOrientation(bool vertical)
@@ -506,24 +546,104 @@ public sealed class TaskbarWidget : Form
 
     /// <summary>
     /// 组件窗口尺寸：铺满任务栏厚度（横向取任务栏高度、竖向取任务栏宽度），内容随厚度缩放。
-    /// 横向：厚度基准 40 逻辑 px（底板高 32，宽 176），窗口 = 176·k + 8 × 任务栏高；竖向：厚度基准 120 逻辑 px（底板宽 112，高 60），窗口 = 任务栏宽 × 60·k + 8。
+    /// 横向（K1 紧凑）：底板高 = 任务栏高 − 8，k = clamp(底板高/32, .7, 1.4)；底板宽按内容算——左 7k + 文字宽 + 间距 3k + 固定曲线 36k + 右 5k，
+    /// 关掉某项只收缩底板、曲线保持 36k 不变宽。
+    /// 竖向（V2）：底板宽 = 任务栏宽 − 8，底板高 = clamp(底板宽×0.54, 46, 60)，字号设下限（63% ≥ 12.5、今日 ≥ 9）。
     /// </summary>
-    public static Size ComputeWidgetSize(bool vertical, int taskbarWidth, int taskbarHeight, int dpi)
+    public static Size ComputeWidgetSize(bool vertical, int taskbarWidth, int taskbarHeight, int dpi,
+        bool showPct = true, bool showToday = true, bool showCurve = true,
+        string pctText = "63%", string todayText = "+¥36.40")
     {
         var scale = (dpi < 96 ? 96 : dpi) / 96.0;
-        var inset = 2 * TileInset;
+        var inset = 2f * TileInset;
         if (vertical)
         {
-            var thick = taskbarWidth / scale;
-            var k = MathCompat.Clamp((thick - inset) / BaseContentWidthV, 0.7, 1.4);
-            return new Size(taskbarWidth, (int)Math.Round((BaseContentHeightV * k + inset) * scale));
+            var tileW = (float)(taskbarWidth / scale) - inset;
+            if (tileW < 1f) tileW = 1f;
+            var tileH = MathCompat.Clamp(tileW * VerticalHeightRatio, VerticalHeightMin, VerticalHeightMax);
+            return new Size(taskbarWidth, (int)Math.Round((tileH + inset) * scale));
         }
-        else
+        var tileHLogical = (float)(taskbarHeight / scale) - inset;
+        if (tileHLogical < 1f) tileHLogical = 1f;
+        var layout = ComputeTileLayout(false, 0f, tileHLogical, showPct, showToday, showCurve, pctText, todayText);
+        return new Size((int)Math.Round((layout.TileW + inset) * scale), taskbarHeight);
+    }
+
+    /// <summary>任务栏组件布局（逻辑 px）：底板尺寸、k、文字 / 曲线字号与曲线区尺寸。</summary>
+    public readonly record struct WidgetLayout(
+        bool Vertical,
+        float K,
+        float TileW,
+        float TileH,
+        float PctFont,
+        float TodayFont,
+        bool ShowPct,
+        bool ShowToday,
+        bool ShowCurve,
+        float PctW,
+        float TodayW,
+        float CurveW,
+        float CurveH);
+
+    /// <summary>按字形路径测量文字宽度（逻辑 px，与绘制用的 GraphicsPath.AddString 完全同口径）</summary>
+    private static float MeasureGlyphWidth(string text, float px)
+    {
+        if (string.IsNullOrEmpty(text)) return 0f;
+        using var font = DrawUtil.NumFont(px, FontStyle.Bold);
+        using var path = new GraphicsPath();
+        path.AddString(text, font.FontFamily, (int)font.Style, font.Size, PointF.Empty, StringFormat.GenericTypographic);
+        return path.GetBounds().Width;
+    }
+
+    /// <summary>
+    /// 计算组件内部布局（逻辑 px）：
+    /// 竖向（V2）—— 底板高 = clamp(底板宽×0.54, 46, 60)；63% = clamp(底板宽×0.147, 12.5, 16.5) 左上、今日 = clamp(底板宽×0.103, 9, 11.5) 右下
+    /// （4 位金额超宽时继续缩字号，下限 8）；底板宽 ≥ 88 时曲线作背景（宽 = 底板宽 − 16，高 = 宽/2.14），&lt; 88 去曲线；
+    /// 横向（K1 紧凑）—— k = clamp(底板高/32, .7, 1.4)，63% 14.5k + 间距 3k + 今日 10.5k 一行；
+    /// 有曲线时曲线固定 36k，底板宽 = 左 7k + 文字宽 + 间距 + 曲线 36k + 右 5k（内容越少底板越窄、曲线不变宽）；无曲线时底板宽由文字宽度决定。
+    /// </summary>
+    public static WidgetLayout ComputeTileLayout(bool vertical, float tileW, float tileH,
+        bool showPct, bool showToday, bool showCurve, string pctText, string todayText)
+    {
+        if (vertical)
         {
-            var thick = taskbarHeight / scale;
-            var k = MathCompat.Clamp((thick - inset) / BaseContentHeightH, 0.7, 1.4);
-            return new Size((int)Math.Round((BaseContentWidthH * k + inset) * scale), taskbarHeight);
+            var k = MathCompat.Clamp(tileW / 112f, 0.5f, 1.4f);
+            var h = MathCompat.Clamp(tileW * VerticalHeightRatio, VerticalHeightMin, VerticalHeightMax);
+            var pctFont = MathCompat.Clamp(tileW * VerticalPctRatio, VerticalPctMin, VerticalPctMax);
+            var todayFont = MathCompat.Clamp(tileW * VerticalTodayRatio, VerticalTodayMin, VerticalTodayMax);
+            var vCurve = showCurve && tileW >= VerticalCurveMinTileWidth;
+            var vCurveW = vCurve ? Math.Max(4f, tileW - 2f * VerticalCurvePadX) : 0f;
+            var vCurveH = vCurve ? vCurveW / ChartAspect : 0f;
+            var pctW = showPct ? MeasureGlyphWidth(pctText, pctFont) : 0f;
+            var todayW = showToday ? MeasureGlyphWidth(todayText, todayFont) : 0f;
+            if (showToday && todayW > 0f)
+            {
+                var avail = Math.Max(1f, tileW - 2f * VerticalTextPad);
+                if (todayW > avail)
+                {
+                    todayFont = Math.Max(8f, todayFont * avail / todayW);
+                    todayW = MeasureGlyphWidth(todayText, todayFont);
+                }
+            }
+            return new WidgetLayout(true, k, tileW, h, pctFont, todayFont, showPct, showToday, vCurve, pctW, todayW, vCurveW, vCurveH);
         }
+
+        var kh = MathCompat.Clamp(tileH / BaseTileHeightH, 0.7f, 1.4f);
+        var padL = HorizontalPadL * kh;
+        var padR = HorizontalPadR * kh;
+        var gapT = HorizontalTextGap * kh;
+        var gapC = HorizontalCurveGap * kh;
+        var hPctFont = HorizontalPctFont * kh;
+        var hTodayFont = HorizontalTodayFont * kh;
+        var hPctW = showPct ? MeasureGlyphWidth(pctText, hPctFont) : 0f;
+        var hTodayW = showToday ? MeasureGlyphWidth(todayText, hTodayFont) : 0f;
+        var bothText = showPct && showToday;
+        var textW = hPctW + (bothText ? gapT : 0f) + hTodayW;
+        var hasText = showPct || showToday;
+        var hCurveW = showCurve ? HorizontalCurveWidth * kh : 0f;
+        var hTileW = padL + textW + (hasText && showCurve ? gapC : 0f) + hCurveW + padR;
+        var hCurveH = showCurve ? hCurveW / ChartAspect : 0f;
+        return new WidgetLayout(false, kh, hTileW, tileH, hPctFont, hTodayFont, showPct, showToday, showCurve, hPctW, hTodayW, hCurveW, hCurveH);
     }
 
     private void UpdatePlacement(bool force = false)
@@ -558,7 +678,10 @@ public sealed class TaskbarWidget : Form
         if (dpi < 96) dpi = 96;
         var scale = dpi / 96.0;
         var gap = (int)Math.Round(4 * scale);
-        var size = ComputeWidgetSize(vertical, taskbar.Width, taskbar.Height, dpi);
+        var st = _state?.Settings;
+        var (_, pctText, _, todayText) = GetDisplayTexts(_pal);
+        var size = ComputeWidgetSize(vertical, taskbar.Width, taskbar.Height, dpi,
+            st?.WidgetPct ?? true, st?.WidgetToday ?? true, st?.WidgetCurve ?? true, pctText, todayText);
         var w = size.Width;
         var h = size.Height;
 
@@ -671,7 +794,11 @@ public sealed class TaskbarWidget : Form
         _reservedButtons = buttons;
     }
 
-    /// <summary>恢复任务按钮区（组件关闭/退出/卸载时调用）：恢复到通知区边界，同时保留其它任务栏组件的占位</summary>
+    /// <summary>
+    /// 恢复任务按钮区（组件关闭/退出/卸载时调用）：铺回到通知区边界（与未安装组件时一致）。
+    /// 不能因为任务栏上还有其它第三方悬浮组件（如 Argus）就提前截断——它们本来就是浮在按钮区上的独立窗口，
+    /// 截断会在组件下方留出一块没人占的空白。
+    /// </summary>
     private void ReleaseTaskButtons()
     {
         if (!_reserved) return;
@@ -687,29 +814,17 @@ public sealed class TaskbarWidget : Form
         var bRect = RectOf(buttons);
         if (bRect.Width <= 0 || bRect.Height <= 0) return;
         var vertical = taskbar.Height > taskbar.Width;
-        var dpi = (int)GetDpiForWindow(hTaskbar);
-        if (dpi < 96) dpi = 96;
-        var gap = (int)Math.Round(4 * (dpi / 96.0));
-        var obstacles = OtherComponents(hTaskbar);
 
         if (vertical)
         {
             var edge = notify != Rectangle.Empty ? notify.Top : taskbar.Bottom;
-            foreach (var ob in obstacles)
-            {
-                if (ob.Top > bRect.Top && ob.Top < edge) edge = ob.Top;
-            }
-            var newH = Math.Max(0, edge - gap - bRect.Top);
+            var newH = Math.Max(0, edge - bRect.Top);
             SetWindowPos(buttons, IntPtr.Zero, 0, 0, bRect.Width, newH, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         else
         {
             var edge = notify != Rectangle.Empty ? notify.Left : taskbar.Right;
-            foreach (var ob in obstacles)
-            {
-                if (ob.Left > bRect.Left && ob.Left < edge) edge = ob.Left;
-            }
-            var newW = Math.Max(0, edge - gap - bRect.Left);
+            var newW = Math.Max(0, edge - bRect.Left);
             SetWindowPos(buttons, IntPtr.Zero, 0, 0, newW, bRect.Height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
@@ -736,20 +851,8 @@ public sealed class TaskbarWidget : Form
     /// <summary>曲线长宽比：与面板图表（300×140）保持一致</summary>
     private const float ChartAspect = 300f / 140f;
 
-    private void PaintWidget(Graphics g, bool layered)
+    private (string? KeyId, string Text, Color Color, string TodayText) GetDisplayTexts(Palette pal)
     {
-        DrawUtil.InitGraphics(g);
-        // 分层窗口按 alpha 合成：文字用灰度抗锯齿（ClearType 会写死像素 alpha，叠到任务栏上发花）
-        if (layered) g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-
-        var pal = _pal;
-        // 底板在窗口内四周各留 TileInset 逻辑像素；窗口本身铺满任务栏厚度
-        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
-        var w = Width / scale;
-        var h = Height / scale;
-        g.Clear(Color.Transparent);
-        g.ScaleTransform(scale, scale);
-
         var state = _state;
         string? keyId = state?.Settings.IconKeyId;
         LatestRecord? rec = null;
@@ -781,15 +884,34 @@ public sealed class TaskbarWidget : Form
         var todayText = "—";
         if (keyId != null && rec != null && rec.Ok && rec.Today is double td)
             todayText = "+¥" + Algorithms.FmtMoney(td);
+        return (keyId, text, color, todayText);
+    }
+
+    private void PaintWidget(Graphics g, bool layered)
+    {
+        DrawUtil.InitGraphics(g);
+        // 分层窗口按 alpha 合成：文字用灰度抗锯齿（ClearType 会写死像素 alpha，叠到任务栏上发花）
+        if (layered) g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+        var pal = _pal;
+        // 底板在窗口内四周各留 TileInset 逻辑像素；窗口本身铺满任务栏厚度
+        var scale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        var w = Math.Max(1f, Width / scale);
+        var h = Math.Max(1f, Height / scale);
+        g.Clear(_previewBackdrop ?? Color.Transparent);
+        g.ScaleTransform(scale, scale);
+
+        var (keyId, text, color, todayText) = GetDisplayTexts(pal);
+        var st = _state?.Settings;
+        var showPct = st?.WidgetPct ?? true;
+        var showToday = st?.WidgetToday ?? true;
+        var showCurve = st?.WidgetCurve ?? true;
 
         var tile = new RectangleF(
             TileInset, TileInset,
             Math.Max(1f, w - 2 * TileInset), Math.Max(1f, h - 2 * TileInset));
-        // 内容随任务栏厚度缩放：横向以底板高 32 / 竖向以底板宽 120 为 1 倍基准
-        var k = _vertical
-            ? MathCompat.Clamp((float)(tile.Width / BaseContentWidthV), 0.7f, 1.4f)
-            : MathCompat.Clamp((float)(tile.Height / BaseContentHeightH), 0.7f, 1.4f);
-        var radius = 5f * k;
+        var layout = ComputeTileLayout(_vertical, tile.Width, tile.Height, showPct, showToday, showCurve, text, todayText);
+        var radius = 5f * MathCompat.Clamp(layout.K, 0.8f, 1.4f);
 
         Color tileFill;
         Color halo;
@@ -799,7 +921,10 @@ public sealed class TaskbarWidget : Form
             tileFill = _taskbarLight
                 ? (_hover ? Color.FromArgb(26, 0, 0, 0) : Color.FromArgb(14, 0, 0, 0))
                 : (_hover ? Color.FromArgb(28, 255, 255, 255) : Color.FromArgb(16, 255, 255, 255));
-            halo = Color.Empty; // 分层模式下文字不再描底色光晕（会盖住半透明底板）
+            // 竖向曲线作背景时文字叠在曲线上：用近似任务栏底色的光晕隔开；横向曲线在右侧，不需要
+            halo = layout.Vertical && layout.ShowCurve
+                ? (_taskbarLight ? Color.FromArgb(170, 240, 243, 248) : Color.FromArgb(170, 26, 28, 32))
+                : Color.Empty;
         }
         else
         {
@@ -813,89 +938,73 @@ public sealed class TaskbarWidget : Form
         using (var clip = DrawUtil.RoundRect(tile, radius))
             g.SetClip(clip, CombineMode.Intersect);
         g.TranslateTransform(tile.X, tile.Y);
-        if (_vertical)
-            PaintVertical(g, pal, halo, keyId, text, color, todayText, tile.Width, tile.Height, k);
+        if (layout.Vertical)
+            PaintVertical(g, pal, halo, keyId, text, color, todayText, tile.Width, tile.Height, layout);
         else
-            PaintHorizontal(g, pal, halo, keyId, text, color, todayText, tile.Width, tile.Height, k);
+            PaintHorizontal(g, pal, halo, keyId, text, color, todayText, tile.Width, tile.Height, layout);
         g.Restore(clipState);
     }
 
-    /// <summary>竖向任务栏：左上「剩余 / %」、左下「今日 / +¥金额」，右侧曲线区（保持面板比例）</summary>
-    private void PaintVertical(Graphics g, Palette pal, Color halo, string? keyId, string text, Color color, string todayText, float w, float h, float k)
+    /// <summary>
+    /// 竖向任务栏（方案 C + 文字样式 D）：曲线作底板背景（宽 = 底板宽 − 16k、2.14:1、55% 不透明度、贴底 2k），
+    /// 63% 档位色左上 (8k, 5k)，今日消耗白色右下（右 8k / 底 5k）；底板宽 &lt; 88 去曲线（由 layout.ShowCurve 决定）。
+    /// </summary>
+    private void PaintVertical(Graphics g, Palette pal, Color halo, string? keyId, string text, Color color, string todayText, float w, float h, WidgetLayout layout)
     {
-        var padL = 10f * k;
-        var padR = 4f * k;
-        var padT = 4f * k;
-        var padB = 4f * k;
-        using var fLabel = DrawUtil.Font(9.5f * k);
-        using var fBig = DrawUtil.NumFont(15.5f * k, FontStyle.Bold);
-        using var fVal = DrawUtil.NumFont(11.5f * k, FontStyle.Bold);
+        if (layout.ShowCurve && layout.CurveW > 4f)
+        {
+            var cRect = new RectangleF(VerticalCurvePadX, h - VerticalCurveBottom - layout.CurveH, layout.CurveW, layout.CurveH);
+            DrawCurve(g, pal, keyId, color, cRect, 0.55f);
+        }
 
-        var labelH = HaloHeight(fLabel, "剩余");
-        var tValH = HaloHeight(fVal, "+¥00.00");
-        var tLabelH = HaloHeight(fLabel, "今日");
-
-        // 左上：剩余 / 百分比
-        DrawHaloText(g, "剩余", fLabel, pal.Muted, halo, padL, padT);
-        DrawHaloText(g, text, fBig, color, halo, padL, padT + labelH + 1f * k);
-
-        // 左下：今日 / +¥金额
-        var tValY = h - padB - tValH;
-        var tLabelY = tValY - 1.5f * k - tLabelH;
-        DrawHaloText(g, "今日", fLabel, pal.Muted, halo, padL, tLabelY);
-        DrawHaloText(g, todayText, fVal, pal.Text, halo, padL, tValY);
-
-        // 右侧曲线区：按面板比例尽量放大，贴底（见下方 y 计算）；任务栏太窄（组件太小）时不画曲线，只留文字
-        var showCurve = w >= 88f;
-        if (!showCurve) return;
-        var colW = Math.Max(Math.Max(HaloWidth(fLabel, "剩余"), HaloWidth(fBig, text)),
-            Math.Max(HaloWidth(fLabel, "今日"), HaloWidth(fVal, todayText)));
-        var curveLeft = padL + colW + 6f * k;
-        var availW = w - curveLeft - padR;
-        var availH = h - padT - padB;
-        var cw = Math.Min(availW, availH * ChartAspect);
-        if (cw < 28f) return;
-        var ch = cw / ChartAspect;
-        if (ch < 12f) return;
-        // 曲线区贴底：底边距 3px（顶部留白 18.7px），不再上下居中悬浮
-        DrawCurve(g, pal, keyId, color, new RectangleF(curveLeft + (availW - cw) / 2f, h - 3f * k - ch, cw, ch));
+        if (layout.ShowPct)
+        {
+            using var fPct = DrawUtil.NumFont(layout.PctFont, FontStyle.Bold);
+            DrawHaloText(g, text, fPct, color, halo, VerticalTextPad, VerticalTextTop);
+        }
+        if (layout.ShowToday)
+        {
+            using var fToday = DrawUtil.NumFont(layout.TodayFont, FontStyle.Bold);
+            var todayH = HaloHeight(fToday, todayText);
+            DrawHaloText(g, todayText, fToday, pal.Text, halo, 0f, h - VerticalTextBottom - todayH, w - VerticalTextPad);
+        }
     }
 
-    /// <summary>横向任务栏：左侧两列（剩余、今日，各自上下两行），右侧曲线区（保持面板比例）</summary>
-    private void PaintHorizontal(Graphics g, Palette pal, Color halo, string? keyId, string text, Color color, string todayText, float w, float h, float k)
+    /// <summary>
+    /// 横向任务栏（H1 紧凑 148×32 底板 + 文字样式 D）：63%（15k 档位色）+ 4k 间距 + 今日消耗（11k 白色，4 位自动收字号）
+    /// 一行基线对齐靠左；曲线右对齐、右缘距底板 6k、贴底 2k；无曲线时底板宽由文字实际宽度决定。
+    /// </summary>
+    private void PaintHorizontal(Graphics g, Palette pal, Color halo, string? keyId, string text, Color color, string todayText, float w, float h, WidgetLayout layout)
     {
-        var padL = 10f * k;
-        var padR = 4f * k;
-        var colGap = 10f * k;
-        using var fLabel = DrawUtil.Font(9.5f * k);
-        using var fBig = DrawUtil.NumFont(14.5f * k, FontStyle.Bold);
-        using var fVal = DrawUtil.NumFont(11.5f * k, FontStyle.Bold);
+        var k = layout.K;
+        var padL = HorizontalPadL * k;
+        var padR = HorizontalPadR * k;
+        var gapT = HorizontalTextGap * k;
 
-        var labelH = HaloHeight(fLabel, "剩余");
-        var valH = HaloHeight(fBig, "100%");
-        var top = (h - (labelH + 1f * k + valH)) / 2f;
-
-        var col1W = Math.Max(HaloWidth(fLabel, "剩余"), HaloWidth(fBig, text));
-        var col2W = Math.Max(HaloWidth(fLabel, "今日"), HaloWidth(fVal, todayText));
+        using var fPct = DrawUtil.NumFont(layout.PctFont, FontStyle.Bold);
+        using var fToday = DrawUtil.NumFont(layout.TodayFont, FontStyle.Bold);
+        var pctH = HaloHeight(fPct, text);
+        var todayH = HaloHeight(fToday, todayText);
+        var pctY = (h - pctH) / 2f;
+        var todayY = pctY + pctH - todayH;
 
         var x = padL;
-        DrawHaloText(g, "剩余", fLabel, pal.Muted, halo, x, top);
-        DrawHaloText(g, text, fBig, color, halo, x, top + labelH + 1f * k);
-        x += col1W + colGap;
-        DrawHaloText(g, "今日", fLabel, pal.Muted, halo, x, top);
-        DrawHaloText(g, todayText, fVal, pal.Text, halo, x, top + labelH + 1f * k);
-        x += col2W + 6f * k;
+        if (layout.ShowPct)
+        {
+            DrawHaloText(g, text, fPct, color, halo, x, pctY);
+            x += layout.PctW;
+        }
+        if (layout.ShowToday)
+        {
+            if (layout.ShowPct) x += gapT;
+            DrawHaloText(g, todayText, fToday, pal.Text, halo, x, todayY);
+        }
 
-        // 任务栏太薄（组件太小）时不画曲线，只留文字
-        if (h < 26f) return;
-        var availW = w - x - padR;
-        var availH = h - 4f * k;
-        var cw = Math.Min(availW, availH * ChartAspect);
-        if (cw < 28f) return;
-        var ch = cw / ChartAspect;
-        if (ch < 12f) return;
-        // 曲线区贴底：底边距 2px（顶部留白 7.2px）
-        DrawCurve(g, pal, keyId, color, new RectangleF(w - padR - cw, h - 2f * k - ch, cw, ch));
+        if (layout.ShowCurve && layout.CurveW > 4f)
+        {
+            var cRect = new RectangleF(w - padR - layout.CurveW, h - 2f * k - layout.CurveH, layout.CurveW, layout.CurveH);
+            DrawCurve(g, pal, keyId, color, cRect);
+        }
     }
 
     private Color TierColor(int pct) =>
@@ -956,11 +1065,14 @@ public sealed class TaskbarWidget : Form
     /// Y 轴自适应（不从 0 开始）：按窗口内 min–max 上下各留 10%，曲线居中占约 83% 高度，不再顶到最上沿；
     /// 窗口内出现更高点时上限自动扩大、曲线整体等比例缩小（不裁剪点）。平线 / 单点画在 50% 高度；无数据只画底部基线。
     /// </summary>
-    private void DrawCurve(Graphics g, Palette pal, string? keyId, Color color, RectangleF rect)
+    private void DrawCurve(Graphics g, Palette pal, string? keyId, Color color, RectangleF rect, float opacity = 1f)
     {
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var spanMs = CurveWindowHours * 3600000.0;
-        var startMs = nowMs - (long)spanMs;
+        // 跨零点（方案 2）：窗口起点不早于当天 00:00——零点后只画当天，曲线从 0 重新开始，不与昨天连线
+        var localNow = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).ToLocalTime();
+        var dayStartMs = new DateTimeOffset(localNow.Year, localNow.Month, localNow.Day, 0, 0, 0, localNow.Offset).ToUnixTimeMilliseconds();
+        var startMs = Math.Max(nowMs - (long)spanMs, dayStartMs);
         var pts = new List<(long T, double V)>();
         if (_state != null && !string.IsNullOrEmpty(keyId) && _state.History.TryGetValue(keyId!, out var byDay))
         {
@@ -982,7 +1094,8 @@ public sealed class TaskbarWidget : Form
         var bottom = rect.Bottom;
         var top = rect.Top;
 
-        using var baseline = new Pen(pal.Line, 1f);
+        byte Alpha(byte a) => (byte)MathCompat.Clamp((int)Math.Round(a * opacity), 0, 255);
+        using var baseline = new Pen(Color.FromArgb(Alpha(255), pal.Line), 1f);
         if (pts.Count == 0)
         {
             g.DrawLine(baseline, left, bottom, right, bottom);
@@ -997,7 +1110,7 @@ public sealed class TaskbarWidget : Form
         var single = pts.Count == 1 || dataSpan <= 0;
         var centerX = (left + right) / 2f;
         var centerY = (top + bottom) / 2f;
-        // 点按自身时间范围铺满曲线区（居中）；数据太少时曲线区居中并列
+        // 点按自身时间范围铺满曲线区（居中）；只有一个点 / 跨度不足 1 秒画在水平中央
         float X(long t) => single
             ? centerX
             : (float)(left + MathCompat.Clamp((double)(t - dataStart) / dataSpan, 0.0, 1.0) * (right - left));
@@ -1015,9 +1128,9 @@ public sealed class TaskbarWidget : Form
             area.CloseFigure();
             using var grad = new LinearGradientBrush(
                 new PointF(0, top), new PointF(0, bottom),
-                Color.FromArgb(56, color), Color.FromArgb(8, color));
+                Color.FromArgb(Alpha(56), color), Color.FromArgb(Alpha(8), color));
             g.FillPath(grad, area);
-            using var pen = new Pen(Color.FromArgb(210, color), 2f)
+            using var pen = new Pen(Color.FromArgb(Alpha(210), color), 2f)
             {
                 LineJoin = LineJoin.Round,
                 StartCap = LineCap.Round,
@@ -1027,7 +1140,7 @@ public sealed class TaskbarWidget : Form
         }
 
         // 端点小圆点
-        using var endDot = new SolidBrush(Color.FromArgb(230, color));
+        using var endDot = new SolidBrush(Color.FromArgb(Alpha(230), color));
         var end = poly[^1];
         g.FillEllipse(endDot, end.X - 2.5f, end.Y - 2.5f, 5f, 5f);
     }

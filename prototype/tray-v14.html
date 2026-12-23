@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Genius Battery · 托盘 v14 原型（横向 H1 紧凑 · 竖向保留曲线 · 4 位消耗数字 · 组件样式三开关）</title>
+<style>
+  :root, html[data-theme="dark"] {
+    --page: #17181c; --panel: #26282e; --panel-2: #30333a; --panel-active: #3b3f48;
+    --card: #202227; --line: #383c45; --line-strong: #505662; --win-border: #565d6a;
+    --text: #f1f2f4; --muted: #969ca7; --faint: #6f7682;
+    --green: #3ddc97; --orange: #f5a524; --red: #f2565a; --blue: #59b8ff;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #303b4c 0%, transparent 62%), linear-gradient(160deg, #22252d, #16181d 72%);
+    --tb: #2a2c31; --tile: rgba(255,255,255,.06);
+  }
+  html[data-theme="light"] {
+    --page: #e9ecf0; --panel: #f7f8fa; --panel-2: #ebedf1; --panel-active: #dfe3e9;
+    --card: #f0f2f5; --line: #e2e5ea; --line-strong: #c2c8d2; --win-border: #b8c0cc;
+    --text: #1a1c20; --muted: #6a717c; --faint: #98a0ab;
+    --green: #10a36d; --orange: #cc7a05; --red: #d92d20; --blue: #2b7de0;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #d5e2f2 0%, transparent 62%), linear-gradient(160deg, #e8edf5, #cfd6e1 72%);
+    --tb: #dfe3e9; --tile: rgba(0,0,0,.05);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text);
+    font: 13px/1.55 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .num { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+  svg { display: block; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 28px 24px 80px; }
+  header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
+  header.top h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: .2px; }
+  header.top .sub { color: var(--muted); font-size: 12.5px; }
+  .seg { display: inline-flex; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+  .seg button.active { background: var(--panel-active); color: var(--text); font-weight: 600; }
+
+  .section-title { font-size: 15px; font-weight: 700; margin: 28px 0 4px; }
+  .section-lead { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; line-height: 1.75; }
+  .section-lead b { color: var(--text); }
+  .section-lead code, .proto-note code, .rule-table code {
+    font-family: Consolas, "Microsoft YaHei UI", monospace; font-size: 11.5px;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .proto-note { margin-top: 14px; font-size: 12.5px; color: var(--muted); background: var(--panel);
+    border: 1px dashed var(--line-strong); border-radius: 10px; padding: 12px 14px; line-height: 1.75; }
+  .proto-note b { color: var(--text); }
+  .proto-note ul { margin: 6px 0 0; padding-left: 18px; }
+  .proto-note li { margin: 3px 0; }
+  .pill { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 4px; white-space: nowrap; }
+  .pill.rec { background: rgba(61,220,151,.15); color: var(--green); }
+  .pill.plain { background: var(--panel-active); color: var(--text); }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card.rec { border-color: rgba(61,220,151,.45); }
+  .card h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card p { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+  .card p b, .card li b { color: var(--text); }
+  .card ul { margin: 0 0 8px; padding-left: 18px; font-size: 12px; color: var(--muted); line-height: 1.75; }
+  .card .mockrow { background: var(--tb); border-radius: 8px; padding: 14px 16px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin: 8px 0 10px; }
+
+  .tile { background: var(--tile); border-radius: 5px; overflow: hidden; position: relative; flex: none;
+    color: var(--text); font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .tile .pct { color: var(--green); font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-weight: 700;
+    line-height: 1; white-space: nowrap; }
+  .tile .amt { color: var(--text); font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-weight: 700;
+    line-height: 1; white-space: nowrap; }
+  .tile.shadow .pct, .tile.shadow .amt { text-shadow: 0 0 3px var(--tb), 0 0 2px var(--tb); }
+
+  /* 横向：H1 紧凑 148×32，曲线右侧留 6px */
+  .tile.hf { display: flex; align-items: center; }
+  .tile.hf .txt { display: flex; align-items: baseline; flex: none; }
+  .tile.hf .curve { flex: none; line-height: 0; display: flex; align-items: flex-end; }
+
+  /* 竖向：方案 C 曲线背景 + 左上 63% + 右下 +¥ */
+  .tile.vf .curve { position: absolute; line-height: 0; opacity: .55; }
+  .tile.vf .pct { position: absolute; z-index: 1; }
+  .tile.vf .amt { position: absolute; z-index: 1; }
+
+  /* 设置页组件样式行 */
+  .set-mock { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px 16px; }
+  .set-mock .title { font-size: 13.5px; font-weight: 700; margin-bottom: 10px; }
+  .set-row { display: flex; align-items: center; gap: 18px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .set-row:first-of-type { border-top: 0; }
+  .set-row .lbl { width: 92px; font-size: 13px; color: var(--text); flex: none; }
+  .set-row .ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 7px;
+    border: 1px solid var(--line-strong); background: var(--panel-2); font-size: 12.5px; color: var(--text); cursor: pointer; }
+  .chip .box { width: 15px; height: 15px; border-radius: 4px; border: 1px solid var(--line-strong);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; background: transparent; }
+  .chip.on .box { background: var(--green); border-color: var(--green); color: #10241a; }
+  .chip .box svg { width: 10px; height: 10px; display: none; }
+  .chip.on .box svg { display: block; }
+  .set-hint { font-size: 12px; color: var(--muted); }
+  .set-hint b { color: var(--text); }
+  .set-hint.off { color: var(--orange); font-weight: 600; }
+
+  .grid8 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+  .combo { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 10px 8px; }
+  .combo h4 { margin: 0 0 8px; font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+  .combo .m { background: var(--tb); border-radius: 6px; padding: 8px 6px; display: flex; flex-direction: column; gap: 8px; align-items: center; min-height: 96px; justify-content: center; }
+  .combo .cap { margin-top: 6px; font-size: 10.5px; color: var(--muted); text-align: center; line-height: 1.4; }
+  .combo.off { opacity: .55; }
+
+  .rule-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; }
+  .rule-table th, .rule-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .rule-table th { color: var(--muted); font-weight: 600; }
+  .rule-table td { color: var(--muted); }
+  .rule-table td:first-child { color: var(--text); font-weight: 600; }
+  .rule-table td b { color: var(--text); }
+  .rule-table tr.rec td { background: rgba(61,220,151,.05); }
+
+  .pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .pair { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .pair h4 { margin: 0 0 8px; font-size: 13px; }
+  .pair .mock { background: var(--tb); border-radius: 8px; padding: 14px 10px; display: flex; justify-content: center; align-items: center; min-height: 80px; gap: 18px; flex-wrap: wrap; }
+  .pair .cap { margin-top: 8px; font-size: 11px; color: var(--muted); line-height: 1.55; }
+  .pair .cap b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <h1>Genius Battery · 托盘 v14 原型</h1>
+      <div class="sub">横向 H1 紧凑（曲线离边框 6px）· 竖向始终保留曲线 · 4 位消耗数字 · 组件样式三开关</div>
+    </div>
+    <div class="seg" aria-label="原型主题">
+      <button data-theme-set="dark" class="active">深色</button>
+      <button data-theme-set="light">浅色</button>
+    </div>
+  </header>
+
+  <div class="section-title">1 · 横向定稿：H1 紧凑（148×32 底板 / 156×40 窗口），曲线右侧留 6px</div>
+  <div class="section-lead">
+    与 v13 H1 相比：<b>曲线右缘不再贴边</b>，底板右边距 6px；左侧 63% + 今日金额保持一行。下面比较 3 位与 4 位消耗数字：<b>4 位金额更宽，曲线自动缩短</b>（不裁数字）。
+  </div>
+  <div class="pairs" id="hSec"></div>
+  <div class="card" style="margin-top:14px" id="hRule"></div>
+
+  <div class="section-title">2 · 竖向定稿：方案 C 始终保留曲线（4 位消耗数字）</div>
+  <div class="section-lead">
+    竖向不再「去曲线」：曲线始终作为背景（宽 = 底板宽 − 16，高度按 2.14:1，55% 不透明度，贴底 2px）；<code>63%</code> 左上、<code>+¥1234.5</code> 右下。宽度变窄只缩放字号与曲线，不取消内容。
+  </div>
+  <div class="card" id="vSec"></div>
+
+  <div class="section-title">3 · 设置页新增「组件样式」：剩余百分比 / 今日消耗 / 曲线展示 三项可选</div>
+  <div class="section-lead">
+    三项各自可关；<b>全部关闭 = 关闭任务栏组件</b>（与原来「任务栏组件」总开关等价，原开关移除）。点击下面选项可实时预览下方 8 种组合的组件样子。
+  </div>
+  <div class="set-mock" id="setMock"></div>
+  <div class="grid8" id="combo8"></div>
+
+  <div class="proto-note" id="ruleNote"></div>
+</div>
+
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var theme = q.get('theme') === 'light' ? 'light' : 'dark';
+    function applyTheme(t) {
+      document.documentElement.dataset.theme = t;
+      document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.themeSet === t);
+      });
+    }
+    applyTheme(theme);
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+      b.addEventListener('click', function () { theme = b.dataset.themeSet; applyTheme(theme); });
+    });
+
+    // ---- 数据 ----
+    var DAY = [
+      [0, 0.1], [0.3, 0.25], [0.6, 0.45], [0.8, 0.55], [1.0, 0.65],
+      [2, 0.9], [3, 1.4], [4, 1.9], [5, 2.7], [6, 3.6], [7, 5.2], [8, 6.8],
+      [9, 8.6], [10, 10.4], [11, 12.0], [12, 13.6], [13, 15.6], [14, 18.4],
+      [15, 21.5], [16, 25.6], [17, 29.8], [18, 33.4], [19, 35.6], [19.5, 36.4]
+    ];
+    var PTS = DAY.filter(function (p) { return p[0] >= 15.5 - 1e-9 && p[0] <= 19.5 + 1e-9; });
+
+    var uid = 0;
+    function curveSvg(pts, W, H) {
+      var out = '<svg width="' + W.toFixed(1) + '" height="' + H.toFixed(1) + '" viewBox="0 0 ' + W.toFixed(1) + ' ' + H.toFixed(1) + '" aria-hidden="true">';
+      if (!pts.length) {
+        out += '<line x1="0" y1="' + (H - 0.5).toFixed(1) + '" x2="' + W + '" y2="' + (H - 0.5).toFixed(1) + '" stroke="var(--line)" stroke-width="1"/></svg>';
+        return out;
+      }
+      var vals = pts.map(function (p) { return p[1]; });
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      var span = hi - lo, flat = span < 0.01, pad = span * 0.10;
+      var yLo = flat ? lo - 1 : Math.max(0, lo - pad);
+      var yHi = flat ? hi + 1 : hi + pad;
+      var t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+      var single = pts.length === 1 || (t1 - t0) <= 1e-9;
+      function X(t) { return single ? W / 2 : (t - t0) / (t1 - t0) * W; }
+      function Y(v) { return flat ? H / 2 : H - (v - yLo) / (yHi - yLo) * H; }
+      var gid = 'cg' + (++uid);
+      if (pts.length >= 2) {
+        var poly = pts.map(function (p) { return [X(p[0]), Y(p[1])]; });
+        var d = 'M' + poly[0][0].toFixed(1) + ' ' + poly[0][1].toFixed(1);
+        for (var i = 1; i < poly.length; i++) d += ' L' + poly[i][0].toFixed(1) + ' ' + poly[i][1].toFixed(1);
+        d += ' L' + poly[poly.length - 1][0].toFixed(1) + ' ' + H + ' L' + poly[0][0].toFixed(1) + ' ' + H + ' Z';
+        out += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="var(--green)" stop-opacity="0.24"/>' +
+          '<stop offset="1" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>';
+        out += '<path d="' + d + '" fill="url(#' + gid + ')"/>';
+        var line = poly.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+        out += '<polyline points="' + line + '" fill="none" stroke="var(--green)" stroke-width="2"' +
+          ' stroke-linecap="round" stroke-linejoin="round"/>';
+      }
+      var last = pts[pts.length - 1];
+      out += '<circle cx="' + X(last[0]).toFixed(1) + '" cy="' + Y(last[1]).toFixed(1) + '" r="' +
+        (pts.length === 1 ? 2.4 : 2.2) + '" fill="var(--green)"/>';
+      out += '</svg>';
+      return out;
+    }
+
+    // 文本测量（Segoe UI Bold）
+    var mctx = document.createElement('canvas').getContext('2d');
+    function tw(text, px, weight) {
+      mctx.font = (weight || 700) + ' ' + px + 'px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+      return mctx.measureText(text).width;
+    }
+    function fmtMoney(v) { return v >= 100 ? v.toFixed(1) : v.toFixed(2); }
+    function todayText(v) { return '+¥' + fmtMoney(v); }
+
+    // ---- 横向组件：H1 紧凑（高 32，左边距 8、右边距 6、文字与曲线间隔 4） ----
+    // opts: { pct, today, curve, todayV, height }
+    function hTile(o) {
+      var h = o.height || 32;
+      var padL = 8, padR = 6, gapT = 4, gapC = 4;
+      var pctText = '63%', amtText = todayText(o.todayV || 36.4);
+      var pctW = o.pct ? tw(pctText, 15) : 0;
+      var amtW = o.today ? tw(amtText, 11) : 0;
+      var textW = pctW + (o.pct && o.today ? gapT : 0) + amtW;
+      var tileW;
+      if (o.curve) {
+        var curveW;
+        if (textW > 0) {
+          // 有文字 + 曲线：宽度固定 148（H1），曲线 = 剩余宽度（4 位金额时自动变短）
+          tileW = 148;
+          curveW = Math.max(30, tileW - padL - padR - textW - gapC);
+        } else {
+          // 仅曲线：宽度 = 8 + 48 + 6 = 62
+          curveW = 48;
+          tileW = padL + curveW + padR;
+        }
+        var curveH = curveW / 2.14;
+        var curveHtml = '<div class="curve" style="margin-right:' + padR + 'px">' + curveSvg(PTS, curveW, curveH) + '</div>';
+        return '<div class="tile hf" style="width:' + tileW + 'px;height:' + h + 'px;padding-left:' + padL + 'px;gap:' + gapC + 'px">' +
+          (textW ? '<div class="txt" style="gap:' + gapT + 'px">' + textSpans(o, 15, 11) + '</div>' : '') +
+          curveHtml + '</div>';
+      }
+      tileW = Math.ceil(padL + textW + padR);
+      return '<div class="tile hf" style="width:' + tileW + 'px;height:' + h + 'px;padding-left:' + padL + 'px;padding-right:' + padR + 'px">' +
+        (textW ? '<div class="txt" style="gap:' + gapT + 'px">' + textSpans(o, 15, 11) + '</div>' : '') + '</div>';
+    }
+    function textSpans(o, pctPx, amtPx) {
+      var out = '';
+      if (o.pct) out += '<span class="pct" style="font-size:' + pctPx + 'px">63%</span>';
+      if (o.today) out += '<span class="amt" style="font-size:' + amtPx + 'px">' + todayText(o.todayV || 36.4) + '</span>';
+      return out;
+    }
+
+    // ---- 竖向组件：方案 C 始终保留曲线（宽 = 任务栏厚度，底板宽 = 宽，高 60） ----
+    // opts: { pct, today, curve, todayV, width, height }
+    function vTile(o) {
+      var w = o.width || 112, h = o.height || 60;
+      var padX = 8;
+      var pctPx = 16.5, amtPx = 11.5;
+      var amt = todayText(o.todayV || 36.4);
+      // 4 位金额在窄底板下自适应缩字号（可用宽 = 底板宽 − 16）
+      var avail = w - padX * 2;
+      if (o.today) {
+        var aw = tw(amt, amtPx);
+        if (aw > avail) amtPx = Math.max(8, amtPx * avail / aw);
+      }
+      var out = '';
+      if (o.curve) {
+        var cw = w - padX * 2, ch = cw / 2.14;
+        out += '<div class="curve" style="left:' + padX + 'px;bottom:2px">' + curveSvg(PTS, cw, ch) + '</div>';
+      }
+      if (o.pct) out += '<div class="pct" style="left:' + padX + 'px;top:5px;font-size:' + pctPx + 'px">63%</div>';
+      if (o.today) out += '<div class="amt" style="right:' + padX + 'px;bottom:5px;font-size:' + amtPx.toFixed(1) + 'px">' + amt + '</div>';
+      var shadow = o.curve ? ' shadow' : '';
+      return '<div class="tile vf' + shadow + '" style="width:' + w + 'px;height:' + h + 'px">' + out + '</div>';
+    }
+
+    // ---- 1 · 横向定稿 ----
+    var hSec = [
+      { title: '3 位消耗 · +¥36.40', html: hTile({ pct: true, today: true, curve: true, todayV: 36.4 }),
+        cap: '底板 148×32（窗口 156×40）：文字 63% + +¥36.40，曲线 49×22.9，右距 6px。' },
+      { title: '4 位消耗 · +¥1234.5', html: hTile({ pct: true, today: true, curve: true, todayV: 1234.5 }),
+        cap: '底板 148×32 不变：4 位金额更宽，曲线自动缩到 41×19.2（不裁数字），右距仍 6px。' },
+      { title: '4 位消耗 · +¥9999.9（上限示例）', html: hTile({ pct: true, today: true, curve: true, todayV: 9999.9 }),
+        cap: '4 位 + ¥ 符号：曲线缩到约 36×16.8；再长则今日金额字号 11→10 缩一档。' },
+      { title: '无曲线时（曲线展示关）', html: hTile({ pct: true, today: true, curve: false, todayV: 1234.5 }),
+        cap: '宽度由内容决定（约 100px）：63% + +¥1234.5，无曲线、不带曲线留白。' }
+    ];
+    document.getElementById('hSec').innerHTML = hSec.map(function (it) {
+      return '<div class="pair"><h4>' + it.title + '</h4><div class="mock">' + it.html + '</div><div class="cap">' + it.cap + '</div></div>';
+    }).join('');
+    document.getElementById('hRule').innerHTML =
+      '<h3>横向尺寸规则（H1 紧凑）</h3>' +
+      '<table class="rule-table">' +
+      '<tr><th>项</th><th>值（逻辑 px）</th><th>说明</th></tr>' +
+      '<tr class="rec"><td>底板</td><td><b>148 × 32</b>（窗口 156 × 40）</td><td>高度随任务栏厚度缩放（k），宽度固定 148；无曲线时宽 98–118 由内容决定</td></tr>' +
+      '<tr><td>左边距 / 右边距</td><td>8 / <b>6</b></td><td>曲线右缘距底板右缘 6px，不再贴边</td></tr>' +
+      '<tr><td>文字</td><td>63% 15px 粗体 + gap 4 + +¥xx 11px 粗体</td><td>4 位金额（+¥1234.5）宽约 52px，仍一行放下</td></tr>' +
+      '<tr><td>曲线</td><td>宽 = 148 − 8 − 6 − 文字宽 − 4；高 = 宽 ÷ 2.14</td><td>3 位约 49×22.9；4 位约 41×19.2；贴底 2px</td></tr>' +
+      '</table>';
+
+    // ---- 2 · 竖向定稿（保留曲线） ----
+    var vSecHtml =
+      '<h3>竖向方案 C · 4 位消耗 +¥1234.5 在各宽度下（始终保留曲线）</h3>' +
+      '<div class="mockrow" style="justify-content:center">' +
+      [112, 96, 88, 72, 56].map(function (w) {
+        var amt = todayText(1234.5);
+        var amtPx = 11.5, avail = w - 16, aw = tw(amt, amtPx);
+        if (aw > avail) amtPx = Math.max(8, amtPx * avail / aw);
+        var cw = w - 16, ch = cw / 2.14;
+        return '<div style="display:flex;flex-direction:column;align-items:center;gap:6px">' +
+          vTile({ pct: true, today: true, curve: true, todayV: 1234.5, width: w }) +
+          '<div style="font-size:10.5px;color:var(--muted);text-align:center;line-height:1.45">底板 ' + w + '×60（窗口 ' + (w + 8) + '×68）<br>' +
+          '曲线 ' + cw + '×' + ch.toFixed(1) + ' · 金额 ' + amtPx.toFixed(1) + 'px' +
+          (w === 56 ? '<br><b style="color:var(--orange)">56 宽：最低可读下限</b>' : '') + '</div></div>';
+      }).join('') +
+      '</div>' +
+      '<p style="margin-top:8px">宽度变窄时：曲线按 <code>底板宽 − 16</code> 等比例缩小（仍 2.14:1），<code>63%</code> 左上、<code>+¥1234.5</code> 右下；金额超出可用宽度时自动缩字号（11.5 → 8px 下限），<b>不取消曲线、不截断数字</b>。</p>' +
+      '<ul><li>标准任务栏厚度 120 → 底板 112：曲线 96×44.9，金额 11.5px，63% 16.5px（现行尺寸）</li>' +
+      '<li>厚度 88–104 → 曲线 72–96 宽；金额仍 11.5px（4 位 52px 放得下）</li>' +
+      '<li>厚度 64–72 → 金额缩到 9.5–10.3px；曲线 48–56 宽</li></ul>';
+    document.getElementById('vSec').innerHTML = vSecHtml;
+
+    // ---- 3 · 设置页组件样式 + 8 组合 ----
+    var state = { pct: true, today: true, curve: true };
+    var combos = [
+      [1, 1, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1],
+      [1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]
+    ];
+    function comboName(c) {
+      var names = [];
+      if (c[0]) names.push('剩余');
+      if (c[1]) names.push('今日');
+      if (c[2]) names.push('曲线');
+      return names.length ? names.join(' + ') : '全部关闭';
+    }
+    function renderSettings() {
+      var html = '<div class="title">通用</div>' +
+        '<div class="set-row"><div class="lbl">采样周期</div><div class="ctl"><span style="color:var(--text)">每 10 分钟 ▾</span><span class="set-hint">每 10 分钟自动采样一次</span></div></div>' +
+        '<div class="set-row"><div class="lbl">主题</div><div class="ctl"><span style="color:var(--text)">跟随系统 | 浅色 | 深色</span><span class="set-hint">点选立即生效</span></div></div>' +
+        '<div class="set-row"><div class="lbl">托盘图标</div><div class="ctl"><span style="color:var(--text)">应用图标 | 环形百分比</span></div></div>' +
+        '<div class="set-row"><div class="lbl">组件样式</div><div class="ctl">' +
+        chip('pct', '剩余百分比') + chip('today', '今日消耗') + chip('curve', '曲线展示') +
+        '<span class="set-hint' + (state.pct || state.today || state.curve ? '' : ' off') + '">' +
+        (state.pct || state.today || state.curve ? '至少保留一项；全部取消即关闭任务栏组件' : '三项全部关闭 → 任务栏组件已关闭（等同原「任务栏组件」开关）') +
+        '</span></div></div>' +
+        '<div class="set-row"><div class="lbl">开机自启</div><div class="ctl"><span style="color:var(--green);font-weight:600">● 已开启</span><span class="set-hint">登录 Windows 后自动启动托盘与任务栏组件</span></div></div>';
+      document.getElementById('setMock').innerHTML = html;
+      document.querySelectorAll('.chip').forEach(function (el) {
+        el.addEventListener('click', function () {
+          var k = el.dataset.k;
+          state[k] = !state[k];
+          renderSettings();
+          renderCombos();
+        });
+      });
+    }
+    function chip(k, label) {
+      return '<span class="chip' + (state[k] ? ' on' : '') + '" data-k="' + k + '">' +
+        '<span class="box"><svg viewBox="0 0 10 10"><path d="M1.5 5.2 L4 7.6 L8.5 2.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>' +
+        label + '</span>';
+    }
+    function renderCombos() {
+      document.getElementById('combo8').innerHTML = combos.map(function (c, i) {
+        var o = { pct: !!c[0], today: !!c[1], curve: !!c[2], todayV: 1234.5 };
+        var active = state.pct === o.pct && state.today === o.today && state.curve === o.curve;
+        var h = o.pct || o.today || o.curve ? hTile(o) : '';
+        var v = o.pct || o.today || o.curve ? vTile({ pct: o.pct, today: o.today, curve: o.curve, todayV: 1234.5, width: 96 }) : '';
+        return '<div class="combo' + (active ? ' rec' : '') + (o.pct || o.today || o.curve ? '' : ' off') + '" style="' + (active ? 'border-color:rgba(61,220,151,.55)' : '') + '">' +
+          '<h4>' + (i + 1) + ' · ' + comboName(c) + (active ? ' <span class="pill rec">当前</span>' : '') + '</h4>' +
+          '<div class="m">' +
+            (o.pct || o.today || o.curve
+              ? '<div style="font-size:10px;color:var(--faint)">横向</div>' + h +
+                '<div style="font-size:10px;color:var(--faint)">竖向（底板 96×60）</div>' + v
+              : '<div style="font-size:12px;color:var(--orange);text-align:center">组件关闭<br>不显示</div>') +
+          '</div>' +
+          '<div class="cap">' + (o.pct || o.today || o.curve ? comboCap(c) : '任务栏组件隐藏，只保留托盘图标') + '</div>' +
+        '</div>';
+      }).join('');
+    }
+    function comboCap(c) {
+      var parts = [];
+      if (c[0]) parts.push('63%');
+      if (c[1]) parts.push('+¥1234.5');
+      if (c[2]) parts.push(c[0] || c[1] ? '曲线' : '仅曲线');
+      return parts.join(' + ');
+    }
+    renderSettings();
+    renderCombos();
+
+    document.getElementById('ruleNote').innerHTML =
+      '<b>实现规则（确认后按此实现）</b>' +
+      '<ul>' +
+      '<li><b>横向</b>：H1 紧凑 148×32 底板 / 156×40 窗口；左 8 / <b>右 6</b>；文字 63% 15px + gap 4 + 今日 11px（4 位自动缩到 10px 上限）；曲线宽 = 148 − 8 − 6 − 文字宽 − 4，高 = 宽 ÷ 2.14，贴底 2px。</li>' +
+      '<li><b>竖向</b>：方案 C 始终保留曲线（宽 = 底板宽 − 16，2.14:1，55% 不透明度，贴底 2px）；63% 左上（8,5）16.5px、今日金额右下（右 8 / 底 5）11.5px，不足时缩到 ≥8px。</li>' +
+      '<li><b>4 位消耗金额</b>：+¥1234.5 / +¥9999.9 均按实际文本宽度测量后自适应（曲线缩短、字号收一档），不截断、不换行。</li>' +
+      '<li><b>设置页「组件样式」</b>：三个复选项 剩余百分比 / 今日消耗 / 曲线展示（默认全开）；<code>settings.widgetPct / widgetToday / widgetCurve</code>；任一项开 = 显示组件，<b>三项全关 = 关闭组件</b>（移除原「任务栏组件」开关；旧 state.json 的 <code>showWidget:false</code> 迁移为三项全关）。</li>' +
+      '<li><b>横向各组合宽度</b>：三项全开 148；文字+曲线组合宽度 = 8 + 文字宽 + 4 + 曲线(48) + 6；仅文字 = 8 + 文字宽 + 6；仅曲线 = 8 + 48 + 6 = 62。</li>' +
+      '</ul>';
+  })();
+</script>
+</body>
+</html>

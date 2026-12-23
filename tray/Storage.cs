@@ -116,6 +116,14 @@ public static class Storage
         if (!Intervals.Contains(state.Settings.IntervalMin)) state.Settings.IntervalMin = 10;
         state.Settings.Theme = Palette.NormalizeTheme(state.Settings.Theme);
         state.Settings.TrayIconStyle = TrayIconStyles.Normalize(state.Settings.TrayIconStyle);
+        // 旧版「任务栏组件」总开关迁移：showWidget:false → 三项全关；迁移后不再写 showWidget
+        if (state.Settings.ShowWidget == false)
+        {
+            state.Settings.WidgetPct = false;
+            state.Settings.WidgetToday = false;
+            state.Settings.WidgetCurve = false;
+        }
+        state.Settings.ShowWidget = null;
         foreach (var g in state.Groups)
         {
             g.Keys ??= new List<KeyConfig>();

@@ -148,9 +148,9 @@ function drawRingIcon(size, st) {
     ctx.stroke();
   }
 
-  // 中心数字 / !（尽量放大：1–2 位 = 0.66×尺寸，3 位 = 0.43×尺寸，!=0.72×尺寸）
+  // 中心数字 / !（按位数缩放，给内盘留出边距：1 位 / !=0.64×尺寸，2 位 = 0.60×尺寸，3 位 = 0.40×尺寸）
   const text = st.iconText || '';
-  const fontSize = text.length >= 3 ? size * 0.43 : text === '!' ? size * 0.72 : size * 0.66;
+  const fontSize = text.length >= 3 ? size * 0.40 : text.length === 2 ? size * 0.60 : size * 0.64;
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

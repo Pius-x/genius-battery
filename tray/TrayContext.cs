@@ -146,14 +146,14 @@ public sealed class TrayContext : ApplicationContext
         w.Clicked += () => ShowDashboard();
         w.ContextMenuRequested += pt => _menu.Show(pt);
         _widget = w;
-        _widgetVisible = CurrentState.Settings.ShowWidget;
+        _widgetVisible = CurrentState.Settings.WidgetVisible;
         if (_widgetVisible) w.Attach();
     }
 
-    /// <summary>设置页「任务栏组件」开关：按 ShowWidget 显示 / 隐藏组件（状态变化时才操作）</summary>
+    /// <summary>设置页「组件样式」三项开关：任一项开启即显示组件，三项全关隐藏组件（状态变化时才操作）</summary>
     private void ApplyWidgetVisibility(bool force = false)
     {
-        var show = CurrentState.Settings.ShowWidget;
+        var show = CurrentState.Settings.WidgetVisible;
         if (!force && show == _widgetVisible) return;
         _widgetVisible = show;
         if (show)
@@ -233,7 +233,7 @@ public sealed class TrayContext : ApplicationContext
             if (_hoverOutsideTicks < 3) return;
             _hoverTimer.Stop();
             _popupHoverOpen = false;
-            if (_popup != null && _popup.Visible) _popup.Hide();
+            if (_popup != null && _popup.Visible) _popup.HideAnimated();
         }
         catch (Exception ex)
         {
@@ -468,9 +468,7 @@ public sealed class TrayContext : ApplicationContext
         var h = popup.Height;
         var x = MathCompat.Clamp(cursor.X - w / 2, wa.Left, Math.Max(wa.Left, wa.Right - w));
         var y = MathCompat.Clamp(cursor.Y - h - 12, wa.Top, Math.Max(wa.Top, wa.Bottom - h));
-        popup.Location = new Point(x, y);
-        popup.Show();
-        popup.Activate();
+        popup.ShowAnimated(new Point(x, y));
     }
 
     public PopupForm ShowPopupAt(Point location)
@@ -495,7 +493,7 @@ public sealed class TrayContext : ApplicationContext
         {
             _popupHoverOpen = false;
             _hoverTimer.Stop();
-            _popup?.Hide();
+            _popup?.HideAnimated();
         }
         if (_dashboard == null)
         {
@@ -507,8 +505,16 @@ public sealed class TrayContext : ApplicationContext
             _dashboard = dash;
         }
         _dashboard.Bind(CurrentState);
-        if (!_dashboard.Visible) _dashboard.Show();
-        _dashboard.Activate();
+        if (!_dashboard.Visible)
+        {
+            _dashboard.ShowAnimated();
+        }
+        else
+        {
+            _dashboard.CancelHideAnimation();
+            if (_dashboard.WindowState == FormWindowState.Minimized) _dashboard.WindowState = FormWindowState.Normal;
+            _dashboard.Activate();
+        }
         return _dashboard;
     }
 
@@ -532,8 +538,7 @@ public sealed class TrayContext : ApplicationContext
             // 设置页取消 / 保存 / 关闭后回到大面板（应用退出时不触发）
             if (!_exiting) ShowDashboard();
         };
-        form.Show();
-        form.Activate();
+        form.ShowAnimated();
     }
 
     /// <summary>设置页点选托盘图标样式：立即持久化并刷新 NotifyIcon 图标</summary>

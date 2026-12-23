@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Genius Battery · 托盘 v11 原型（任务栏组件：竖向曲线位置 / 跨零点 / 文字样式 / 自适应）</title>
+<style>
+  :root, html[data-theme="dark"] {
+    --page: #17181c; --panel: #26282e; --panel-2: #30333a; --panel-active: #3b3f48;
+    --card: #202227; --line: #383c45; --line-strong: #505662; --win-border: #565d6a;
+    --text: #f1f2f4; --muted: #969ca7; --faint: #6f7682;
+    --green: #3ddc97; --orange: #f5a524; --red: #f2565a; --blue: #59b8ff;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #303b4c 0%, transparent 62%), linear-gradient(160deg, #22252d, #16181d 72%);
+    --tb: #2a2c31; --tile: rgba(255,255,255,.06);
+  }
+  html[data-theme="light"] {
+    --page: #e9ecf0; --panel: #f7f8fa; --panel-2: #ebedf1; --panel-active: #dfe3e9;
+    --card: #f0f2f5; --line: #e2e5ea; --line-strong: #c2c8d2; --win-border: #b8c0cc;
+    --text: #1a1c20; --muted: #6a717c; --faint: #98a0ab;
+    --green: #10a36d; --orange: #cc7a05; --red: #d92d20; --blue: #2b7de0;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #d5e2f2 0%, transparent 62%), linear-gradient(160deg, #e8edf5, #cfd6e1 72%);
+    --tb: #dfe3e9; --tile: rgba(0,0,0,.05);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text);
+    font: 13px/1.55 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .num { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+  svg { display: block; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 28px 24px 80px; }
+  header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
+  header.top h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: .2px; }
+  header.top .sub { color: var(--muted); font-size: 12.5px; }
+  .seg { display: inline-flex; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+  .seg button.active { background: var(--panel-active); color: var(--text); font-weight: 600; }
+
+  .section-title { font-size: 15px; font-weight: 700; margin: 30px 0 4px; }
+  .section-lead { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; line-height: 1.75; }
+  .section-lead b { color: var(--text); }
+  .section-lead code, .proto-note code, .formula code {
+    font-family: Consolas, "Microsoft YaHei UI", monospace; font-size: 11.5px;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .proto-note { margin-top: 14px; font-size: 12.5px; color: var(--muted); background: var(--panel);
+    border: 1px dashed var(--line-strong); border-radius: 10px; padding: 12px 14px; line-height: 1.75; }
+  .proto-note b { color: var(--text); }
+  .proto-note ul { margin: 6px 0 0; padding-left: 18px; }
+  .proto-note li { margin: 3px 0; }
+
+  /* 方案卡 */
+  .opt-list { display: flex; flex-direction: column; gap: 14px; }
+  .opt-card { display: grid; grid-template-columns: 440px 1fr; gap: 22px; align-items: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .opt-card.rec { border-color: rgba(61,220,151,.45); }
+  .opt-card.bad { border-color: rgba(242,86,90,.3); }
+  .opt-card.wide { grid-template-columns: 1fr; }
+  .opt-left { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .opt-right h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .opt-right p { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+  .opt-right p b, .opt-right li b { color: var(--text); }
+  .opt-right ul { margin: 0 0 8px; padding-left: 18px; font-size: 12px; color: var(--muted); line-height: 1.75; }
+  .formula { font-size: 11.5px; color: var(--muted); }
+  .pill { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 4px; white-space: nowrap; }
+  .pill.bad { background: rgba(242,86,90,.16); color: var(--red); }
+  .pill.rec { background: rgba(61,220,151,.15); color: var(--green); }
+  .pill.plain { background: var(--panel-active); color: var(--text); }
+  .pill.blue { background: rgba(89,184,255,.14); color: var(--blue); }
+
+  /* 竖向任务栏模拟：右侧任务栏 + 屏幕边缘 */
+  .vmock { display: flex; width: 100%; height: 190px; background: var(--wall); border: 1px solid var(--line);
+    border-radius: 10px; overflow: hidden; position: relative; }
+  .vmock .vdesk { flex: 1; position: relative; }
+  .vmock .vdesk::after { content: "桌面"; position: absolute; left: 12px; top: 10px; font-size: 10.5px; color: var(--muted); opacity: .8; }
+  .vmock .vbar { width: 127px; flex: none; background: var(--tb); display: flex; align-items: flex-end; justify-content: center;
+    padding-bottom: 14px; position: relative; }
+  .vmock .vbar::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 2px; background: var(--red); opacity: .5; }
+  .vmock .edge-cap { position: absolute; right: 8px; top: 10px; writing-mode: vertical-rl; font-size: 10px;
+    color: var(--muted); letter-spacing: .08em; }
+  .vmock-cap { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.5; }
+
+  /* 组件底板（只画可见底板，4px 透明边距省略） */
+  .tile { background: var(--tile); border-radius: 5px; overflow: hidden; position: relative; flex: none;
+    font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; color: var(--text); }
+  .tile .lbl { font-size: 9.5px; color: var(--muted); line-height: 1.05; white-space: nowrap; }
+  .tile .num { font-weight: 700; line-height: 1.05; white-space: nowrap; }
+  .tile .pct { color: var(--green); }
+  .tile .amt { color: var(--text); }
+  .tile .g { display: flex; flex-direction: column; line-height: 1.05; }
+  .tile .r { display: flex; align-items: baseline; line-height: 1.05; }
+
+  /* 竖向：现状（文字左 + 曲线右） */
+  .tile.vcur { width: 112px; height: 60px; padding: 4px 4px 3px 10px; display: flex; gap: 3px; }
+  .tile.vcur .vtxt { width: 43px; flex: none; display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0 2px; }
+  .tile.vcur .vcurv { margin-left: auto; align-self: flex-end; line-height: 0; }
+  .tile.vcur .pct { font-size: 15.5px; }
+  .tile.vcur .amt { font-size: 11.5px; }
+
+  /* 竖向方案 A：文字在上 + 曲线置底横跨 */
+  .tile.v2 { width: 112px; height: 85px; padding: 4px 8px 2px; display: flex; flex-direction: column; gap: 2px; }
+  .tile.v2 .vtext { height: 32px; flex: none; display: flex; align-items: center; }
+  .tile.v2 .vcurve { height: 45px; line-height: 0; }
+  .tile.v2[data-s="1"] .vtext { justify-content: space-between; }
+  .tile.v2[data-s="1"] .pct { font-size: 15.5px; }
+  .tile.v2[data-s="1"] .amt { font-size: 11.5px; }
+  .tile.v2[data-s="2"] .vtext { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; }
+  .tile.v2[data-s="2"] .r { gap: 4px; }
+  .tile.v2[data-s="2"] .pct { font-size: 13.5px; }
+  .tile.v2[data-s="2"] .amt { font-size: 11px; }
+  .tile.v2[data-s="3"] .vtext { justify-content: space-between; }
+  .tile.v2[data-s="3"] .pct { font-size: 20px; }
+  .tile.v2[data-s="3"] .amt { font-size: 11.5px; }
+  .tile.v2[data-s="4"] .vtext { justify-content: space-between; align-items: center; }
+  .tile.v2[data-s="4"] .pct { font-size: 17px; }
+  .tile.v2[data-s="4"] .amt { font-size: 11.5px; }
+  .tile.v2[data-s="5"] .vtext { justify-content: flex-start; }
+  .tile.v2[data-s="5"] .pct { font-size: 21px; }
+
+  /* 竖向方案 B：曲线左 + 文字右 */
+  .tile.vb { width: 112px; height: 60px; padding: 4px 10px 3px 4px; display: flex; gap: 3px; }
+  .tile.vb .vbcurv { align-self: flex-end; line-height: 0; }
+  .tile.vb .vtxt { width: 43px; margin-left: auto; display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0 2px; }
+  .tile.vb .pct { font-size: 15.5px; }
+  .tile.vb .amt { font-size: 11.5px; }
+
+  /* 竖向方案 C：曲线作背景 */
+  .tile.vc { width: 112px; height: 60px; padding: 4px 8px 3px 10px; position: relative; }
+  .tile.vc .vcbg { position: absolute; left: 8px; bottom: 2px; line-height: 0; opacity: .55; }
+  .tile.vc .vtxt { position: relative; z-index: 1; width: 43px; height: 100%; display: flex; flex-direction: column;
+    justify-content: space-between; padding: 1px 0 2px; }
+  .tile.vc .pct { font-size: 15.5px; }
+  .tile.vc .amt { font-size: 11.5px; }
+
+  /* 横向 */
+  .tile.h { width: 176px; height: 32px; padding: 0 4px 0 10px; display: flex; align-items: center; gap: 6px; }
+  .tile.h .txt { flex: none; display: flex; }
+  .tile.h .hcurve { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: flex-end; padding-bottom: 2px; }
+  .tile.h[data-s="1"] .txt { gap: 10px; align-items: center; }
+  .tile.h[data-s="1"] .pct { font-size: 14.5px; }
+  .tile.h[data-s="1"] .amt { font-size: 11.5px; }
+  .tile.h[data-s="2"] .txt { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; }
+  .tile.h[data-s="2"] .r { gap: 4px; }
+  .tile.h[data-s="2"] .lbl { font-size: 8.5px; }
+  .tile.h[data-s="2"] .pct { font-size: 12px; }
+  .tile.h[data-s="2"] .amt { font-size: 10px; }
+  .tile.h[data-s="3"] .txt { gap: 8px; align-items: center; }
+  .tile.h[data-s="3"] .pct { font-size: 18px; }
+  .tile.h[data-s="3"] .amt { font-size: 11.5px; }
+  .tile.h[data-s="4"] .txt { align-items: baseline; gap: 6px; }
+  .tile.h[data-s="4"] .pct { font-size: 15.5px; }
+  .tile.h[data-s="4"] .amt { font-size: 11.5px; }
+  .tile.h[data-s="5"] .pct { font-size: 19px; }
+  .tile.h.plain .hcurve { display: none; }
+
+  /* 文字样式卡 */
+  .styles-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .style-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .style-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .style-head b { font-size: 13.5px; }
+  .style-mocks { display: flex; gap: 14px; align-items: center; background: var(--card); border: 1px solid var(--line);
+    border-radius: 8px; padding: 12px; }
+  .style-mocks .hmock { flex: 1; min-width: 0; background: var(--tb); border-radius: 8px; padding: 12px 8px;
+    display: flex; align-items: center; justify-content: center; }
+  .style-mocks .vmock2 { width: 127px; flex: none; background: var(--tb); border-radius: 8px; padding: 12px 0;
+    display: flex; justify-content: center; }
+  .style-desc { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .style-desc b { color: var(--text); }
+
+  /* 尺寸示例行 */
+  .srow { display: flex; gap: 18px; align-items: flex-end; flex-wrap: wrap; background: var(--tb);
+    border-radius: 8px; padding: 14px 16px; }
+  .sitem { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .scap { font-size: 10.5px; color: var(--muted); text-align: center; line-height: 1.4; }
+  .scap b { color: var(--text); }
+  .sizewrap { position: relative; flex: none; }
+  .sizewrap > .inner { position: absolute; left: 0; top: 0; transform-origin: top left; }
+
+  /* 规则表 */
+  .rule-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+  .rule-table th, .rule-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .rule-table th { color: var(--muted); font-weight: 600; }
+  .rule-table td { color: var(--muted); }
+  .rule-table td:first-child { color: var(--text); font-weight: 600; }
+  .rule-table td b { color: var(--text); }
+  .rule-table .ok { color: var(--green); font-weight: 700; }
+  .rule-table .warn { color: var(--orange); font-weight: 700; }
+
+  @media (max-width: 1000px) {
+    .opt-card { grid-template-columns: 1fr; }
+    .styles-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <h1>Genius Battery · 托盘 v11 原型</h1>
+      <div class="sub">任务栏组件：竖向曲线位置（不贴屏幕边缘）· 跨零点从 0 重新开始不连续 · 文字样式候选 · 按任务栏方向与宽高自适应</div>
+    </div>
+    <div class="seg" aria-label="原型主题">
+      <button data-theme-set="dark" class="active">深色</button>
+      <button data-theme-set="light">浅色</button>
+    </div>
+  </header>
+
+  <div class="section-title">1 · 竖向任务栏：曲线位置（不再贴屏幕边缘）</div>
+  <div class="section-lead">
+    竖向任务栏贴在屏幕右侧时（模拟里右侧红线 = 屏幕边缘），现有「文字左列 + 曲线右列」布局的曲线右缘距屏幕边只有 <b>4 逻辑 px</b>，看起来紧贴屏幕边缘。
+    下面 3 个改法，重点看曲线离屏幕边缘的距离与组件高度 / 宽度。
+  </div>
+  <div class="opt-list" id="sec1"></div>
+
+  <div class="section-title">2 · 跨零点：零点后从 0 重新开始，不连续</div>
+  <div class="section-lead">
+    现在 4 小时窗口跨过零点时，会把昨天的高位与今天的数据<b>连成一条线</b>（大陡降），并且 Y 轴被昨天拉高、今天这段压在底部。
+    改为：<b>零点后只画当天</b>，从当天第一个点（¥0 起）重新开始，不接昨天。
+  </div>
+  <div class="opt-list" id="sec2"></div>
+
+  <div class="section-title">3 · 文字样式候选（例图：横向 176×32 / 竖向 112×85 底板）</div>
+  <div class="section-lead">
+    给设置页加一个「组件文字样式」选项 A–E。每个样式同时给横向和竖向（曲线置底）例图；数值示例：剩余 63%、今日 +¥36.40。
+  </div>
+  <div class="styles-grid" id="sec3"></div>
+
+  <div class="section-title">4 · 自适应方案（按任务栏方向与宽高）</div>
+  <div class="section-lead">
+    现状只按「厚度」连续缩放（k）。下面 3 个方案：① 保持连续缩放；② 厚度分三档（紧凑 / 标准 / 宽松）+ 不同文字样式与布局；③ 方向模板 + 宽度不足时按优先级降级内容。
+  </div>
+  <div class="opt-list" id="sec4"></div>
+
+  <div class="proto-note">
+    <b>组合建议</b>（确认后按此实现）：
+    <ul>
+      <li><b>竖向曲线位置</b>：方案 A —— 文字在上（两列并排）+ 曲线置底横跨（96×45，距屏幕边 4+8=12px）；组件 120×93（底板 112×85）。</li>
+      <li><b>跨零点</b>：方案 2 —— 窗口起点 <code>max(now − 4h, 当天 00:00)</code>，零点后只画当天数据、从 0 重新开始，不接昨天。</li>
+      <li><b>文字样式</b>：做成设置项「组件文字样式 A–E」，默认 A（上下分组）。</li>
+      <li><b>自适应</b>：方向模板（横向：右列曲线；竖向：曲线置底）+ 厚度三档（紧凑 / 标准 / 宽松）+ 可用宽度不足时按「去曲线 → 去今日 → 仅 %」降级。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var theme = q.get('theme') === 'light' ? 'light' : 'dark';
+    function applyTheme(t) {
+      document.documentElement.dataset.theme = t;
+      document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.themeSet === t);
+      });
+    }
+    applyTheme(theme);
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+      b.addEventListener('click', function () { theme = b.dataset.themeSet; applyTheme(theme); });
+    });
+
+    // ---------- 数据（小时相对“今天 00:00”，昨天为负） ----------
+    var DAY = [
+      [0, 0.1], [0.3, 0.25], [0.6, 0.45], [0.8, 0.55], [1.0, 0.65],
+      [2, 0.9], [3, 1.4], [4, 1.9], [5, 2.7], [6, 3.6], [7, 5.2], [8, 6.8],
+      [9, 8.6], [10, 10.4], [11, 12.0], [12, 13.6], [13, 15.6], [14, 18.4],
+      [15, 21.5], [16, 25.6], [17, 29.8], [18, 33.4], [19, 35.6], [19.5, 36.4]
+    ];
+    var YDAY = [
+      [-4, 22.0], [-3, 25.5], [-2, 29.8], [-1, 34.0], [-0.4, 36.4]
+    ];
+    var ALL = YDAY.concat(DAY);
+
+    function windowPts(now, hours, todayOnly) {
+      var from = now - hours;
+      if (todayOnly) from = Math.max(from, 0);
+      return ALL.filter(function (p) { return p[0] >= from - 1e-9 && p[0] <= now + 1e-9; });
+    }
+
+    // ---------- 曲线（X 按数据范围铺满 / Y min–max 上下各留 10% / 跨零点可分段） ----------
+    var curveUid = 0;
+    function splitByDay(pts) {
+      var segs = [];
+      pts.forEach(function (p) {
+        var day = p[0] < 0 ? -1 : 0;
+        if (!segs.length || segs[segs.length - 1].day !== day) segs.push({ day: day, arr: [] });
+        segs[segs.length - 1].arr.push(p);
+      });
+      return segs.map(function (s) { return s.arr; });
+    }
+
+    function curveSvg(pts, W, H, opt) {
+      opt = opt || {};
+      var gid = 'cg' + (++curveUid);
+      var out = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">';
+      if (!pts.length) {
+        out += '<line x1="0" y1="' + (H - 0.5).toFixed(1) + '" x2="' + W + '" y2="' + (H - 0.5).toFixed(1) +
+          '" stroke="var(--line)" stroke-width="1"/></svg>';
+        return out;
+      }
+      var vals = pts.map(function (p) { return p[1]; });
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      var span = hi - lo;
+      var flat = span < 0.01;
+      var pad = span * 0.10;
+      var yLo = flat ? lo - 1 : Math.max(0, lo - pad);
+      var yHi = flat ? hi + 1 : hi + pad;
+      var t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+      var single = pts.length === 1 || (t1 - t0) <= 1e-9;
+      function X(t) { return single ? W / 2 : (t - t0) / (t1 - t0) * W; }
+      function Y(v) { return flat ? H / 2 : H - (v - yLo) / (yHi - yLo) * H; }
+      var segs = opt.breakMidnight ? splitByDay(pts) : [pts];
+      var alpha = opt.opacity != null ? opt.opacity : 1;
+      segs.forEach(function (arr, si) {
+        if (!arr.length) return;
+        if (arr.length >= 2) {
+          var poly = arr.map(function (p) { return [X(p[0]), Y(p[1])]; });
+          var d = 'M' + poly[0][0].toFixed(1) + ' ' + poly[0][1].toFixed(1);
+          for (var i = 1; i < poly.length; i++) d += ' L' + poly[i][0].toFixed(1) + ' ' + poly[i][1].toFixed(1);
+          d += ' L' + poly[poly.length - 1][0].toFixed(1) + ' ' + H + ' L' + poly[0][0].toFixed(1) + ' ' + H + ' Z';
+          var g = gid + '_' + si;
+          out += '<defs><linearGradient id="' + g + '" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0" stop-color="var(--green)" stop-opacity="' + (0.24 * alpha).toFixed(2) + '"/>' +
+            '<stop offset="1" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>';
+          out += '<path d="' + d + '" fill="url(#' + g + ')"/>';
+          var line = poly.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+          out += '<polyline points="' + line + '" fill="none" stroke="var(--green)" stroke-width="2"' +
+            ' stroke-linecap="round" stroke-linejoin="round" opacity="' + alpha + '"/>';
+        }
+        var last = arr[arr.length - 1];
+        if (arr.length === 1) {
+          out += '<circle cx="' + X(last[0]).toFixed(1) + '" cy="' + Y(last[1]).toFixed(1) + '" r="2.4" fill="var(--green)" opacity="' + alpha + '"/>';
+        }
+      });
+      var lastPt = pts[pts.length - 1];
+      if (pts.length >= 2) {
+        out += '<circle cx="' + X(lastPt[0]).toFixed(1) + '" cy="' + Y(lastPt[1]).toFixed(1) + '" r="2.2" fill="var(--green)" opacity="' + alpha + '"/>';
+      }
+      out += '</svg>';
+      return out;
+    }
+
+    // ---------- 组件底板模板 ----------
+
+    // 文字分段（不同样式）
+    function hText(style) {
+      if (style === 1) {
+        return '<div class="txt" style="gap:10px;align-items:center">' +
+          '<div class="g"><span class="lbl">剩余</span><span class="num pct" style="font-size:14.5px">63%</span></div>' +
+          '<div class="g"><span class="lbl">今日</span><span class="num amt" style="font-size:11.5px">+¥36.40</span></div></div>';
+      }
+      if (style === 2) {
+        return '<div class="txt" style="flex-direction:column;align-items:flex-start;justify-content:center;gap:1px">' +
+          '<div class="r" style="gap:4px"><span class="lbl" style="font-size:8.5px">剩余</span><span class="num pct" style="font-size:12px">63%</span></div>' +
+          '<div class="r" style="gap:4px"><span class="lbl" style="font-size:8.5px">今日</span><span class="num amt" style="font-size:10px">+¥36.40</span></div></div>';
+      }
+      if (style === 3) {
+        return '<div class="txt" style="gap:8px;align-items:center">' +
+          '<div class="g"><span class="lbl">剩余</span><span class="num pct" style="font-size:18px">63%</span></div>' +
+          '<div class="g"><span class="lbl">今日</span><span class="num amt" style="font-size:11.5px">+¥36.40</span></div></div>';
+      }
+      if (style === 4) {
+        return '<div class="txt" style="align-items:baseline;gap:6px">' +
+          '<span class="num pct" style="font-size:15.5px">63%</span><span class="num amt" style="font-size:11.5px">+¥36.40</span></div>';
+      }
+      return '<div class="txt"><span class="num pct" style="font-size:19px">63%</span></div>';
+    }
+
+    function hTile(style, pts) {
+      var svg = curveSvg(pts, 60, 28, {});
+      return '<div class="tile h" data-s="' + style + '">' + hText(style) +
+        '<div class="hcurve">' + svg + '</div></div>';
+    }
+
+    function vText(style) {
+      if (style === 1) {
+        return '<div class="g"><span class="lbl">剩余</span><span class="num pct">63%</span></div>' +
+          '<div class="g"><span class="lbl">今日</span><span class="num amt">+¥36.40</span></div>';
+      }
+      if (style === 2) {
+        return '<div class="r"><span class="lbl">剩余</span><span class="num pct">63%</span></div>' +
+          '<div class="r"><span class="lbl">今日</span><span class="num amt">+¥36.40</span></div>';
+      }
+      if (style === 3) {
+        return '<div class="g"><span class="lbl">剩余</span><span class="num pct">63%</span></div>' +
+          '<div class="g"><span class="lbl">今日</span><span class="num amt">+¥36.40</span></div>';
+      }
+      if (style === 4) {
+        return '<span class="num pct">63%</span><span class="num amt">+¥36.40</span>';
+      }
+      return '<span class="num pct">63%</span>';
+    }
+
+    function vTile(style, pts, curveOpt) {
+      var svg = curveSvg(pts, 96, 45, curveOpt || {});
+      return '<div class="tile v2" data-s="' + style + '">' +
+        '<div class="vtext">' + vText(style) + '</div>' +
+        '<div class="vcurve">' + svg + '</div></div>';
+    }
+
+    // 现状：文字左 + 曲线右（贴屏幕边）
+    function vTileCur(pts) {
+      return '<div class="tile vcur">' +
+        '<div class="vtxt">' +
+          '<div class="g"><span class="lbl">剩余</span><span class="num pct">63%</span></div>' +
+          '<div class="g"><span class="lbl">今日</span><span class="num amt">+¥36.40</span></div>' +
+        '</div>' +
+        '<div class="vcurv">' + curveSvg(pts, 49, 23, {}) + '</div>' +
+      '</div>';
+    }
+
+    // 方案 B：曲线左 + 文字右
+    function vTileLeft(pts) {
+      return '<div class="tile vb">' +
+        '<div class="vbcurv">' + curveSvg(pts, 49, 23, {}) + '</div>' +
+        '<div class="vtxt">' +
+          '<div class="g"><span class="lbl">剩余</span><span class="num pct">63%</span></div>' +
+          '<div class="g"><span class="lbl">今日</span><span class="num amt">+¥36.40</span></div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    // 方案 C：曲线作背景
+    function vTileBg(pts) {
+      return '<div class="tile vc">' +
+        '<div class="vcbg">' + curveSvg(pts, 96, 45, { opacity: 0.55 }) + '</div>' +
+        '<div class="vtxt">' +
+          '<div class="g"><span class="lbl">剩余</span><span class="num pct">63%</span></div>' +
+          '<div class="g"><span class="lbl">今日</span><span class="num amt">+¥36.40</span></div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    function vMock(tileHtml, cap) {
+      return '<div class="vmock">' +
+        '<div class="vdesk"></div>' +
+        '<div class="vbar"><span class="edge-cap">屏幕边缘</span>' + tileHtml + '</div>' +
+      '</div><div class="vmock-cap">' + cap + '</div>';
+    }
+
+    function optCard(o) {
+      if ((o.cls || '').indexOf('wide') >= 0) {
+        return '<div class="opt-card ' + (o.cls || '') + '">' +
+          '<div class="opt-right"><h3>' + o.title + (o.pill || '') + '</h3>' + (o.lead || '') + '</div>' +
+          '<div class="opt-left">' + o.left + '</div>' +
+          (o.rest ? '<div class="opt-right">' + o.rest + '</div>' : '') +
+        '</div>';
+      }
+      return '<div class="opt-card ' + (o.cls || '') + '">' +
+        '<div class="opt-left">' + o.left + '</div>' +
+        '<div class="opt-right"><h3>' + o.title + (o.pill || '') + '</h3>' + o.html + '</div>' +
+      '</div>';
+    }
+
+    var PTS = windowPts(19.5, 4);
+
+    // ---------- 1 · 竖向曲线位置 ----------
+    document.getElementById('sec1').innerHTML = [
+      optCard({
+        cls: 'bad',
+        left: vMock(vTileCur(PTS), '现状：底板 112×60（窗口 120×68）；曲线 50×23 贴右，右缘距屏幕边 4px'),
+        title: '现状（对照）：文字左列 + 曲线贴右',
+        pill: '<span class="pill bad">问题</span>',
+        html: '<p>组件铺满任务栏宽度后，文字占左列、曲线占右列；曲线右缘只剩底板右内边距 <b>4 逻辑 px</b>，而竖向任务栏贴在屏幕右侧——曲线等于直接贴着屏幕边缘。</p>' +
+          '<ul><li>左列文字约占 40px，曲线只剩约 50px 宽</li>' +
+          '<li>曲线右缘 = 底板右缘（距屏幕边 4px）</li>' +
+          '<li>看起来像浮在屏幕边上的小卡片，不是任务栏内的一块</li></ul>' +
+          '<div class="formula"><code>curveLeft = padL(10) + colW(38) + 6；availW = 112 − curveLeft − padR(4) ≈ 50</code></div>'
+      }),
+      optCard({
+        cls: 'rec',
+        left: vMock(vTile(1, PTS), '方案 A：底板 112×85（窗口 120×93）；文字两列在上，曲线 96×45 置底，距屏幕边 4+8=12px'),
+        title: '方案 A · 曲线置底横跨（推荐）',
+        pill: '<span class="pill rec">推荐</span>',
+        html: '<p>竖向任务栏改成「<b>文字在上（两列并排）+ 曲线置底横跨整个底板</b>」：曲线宽 96（底板 112 − 左右各 8），距屏幕边 = 4（窗口边距）+ 8 = <b>12 逻辑 px</b>，不再贴边。</p>' +
+          '<ul><li>文字两列一行：左列「剩余 / 63%」、右列「今日 / +¥36.40」（右列靠右内边距 8）</li>' +
+          '<li>曲线 96×45（保持 2.14:1），底部留 2px；竖向任务栏高度充足，组件加高到约 120×93</li>' +
+          '<li>左右对称：任务栏在屏幕左 / 右侧都居中，不会偏一边</li></ul>' +
+          '<div class="formula"><code>曲线区 = (8, 34) → (104, 79)；距屏幕边 = 4 + 8 = 12px</code></div>'
+      }),
+      optCard({
+        left: vMock(vTileLeft(PTS), '方案 B：底板 112×60（窗口 120×68，不增高）；曲线 50×23 在左，文字列在右'),
+        title: '方案 B · 曲线置左、文字置右（不增高）',
+        html: '<p>保持原尺寸 120×68：曲线放到左侧，文字列放右侧。竖向任务栏在屏幕右缘时，曲线朝向屏幕内侧；若任务栏在屏幕左侧，则整体<b>镜像</b>（曲线仍在靠屏幕内侧一边）。</p>' +
+          '<ul><li>改动最小（只调换左右顺序 / 按停靠侧镜像）</li>' +
+          '<li>不增加组件高度，仍是 120×68</li>' +
+          '<li>缺点：曲线仍只有 50×23，偏小；需要判断任务栏停靠在哪一侧</li></ul>' +
+          '<div class="formula"><code>任务栏在右：曲线在左；任务栏在左：镜像（曲线在右）</code></div>'
+      }),
+      optCard({
+        left: vMock(vTileBg(PTS), '方案 C：底板 112×60；曲线 96×45 横跨底板下部作淡背景（55% 不透明度），文字叠在上层'),
+        title: '方案 C · 曲线作底板背景',
+        html: '<p>曲线以低透明度横跨底板下部（96×45），文字叠在上层并保留同底色光晕。</p>' +
+          '<ul><li>曲线宽度最大（96），不增加组件高度</li>' +
+          '<li>缺点：曲线与文字有重叠，读数不如方案 A 清爽</li>' +
+          '<li>实现上需要分层透明混合（组件已经是分层窗口，可行）</li></ul>' +
+          '<div class="formula"><code>曲线区 = (8, 13) → (104, 58)，opacity 0.55，画在文字下层</code></div>'
+      })
+    ].join('');
+
+    // ---------- 2 · 跨零点 ----------
+    var PTS_ALL_MID = windowPts(1, 4);          // 22:00–01:00 含昨天 + 今天
+    var PTS_TODAY_MID = windowPts(1, 4, true);  // 只今天 00:00–01:00
+    document.getElementById('sec2').innerHTML = [
+      optCard({
+        cls: 'bad',
+        left: vMock(vTile(1, PTS_ALL_MID), '现状（01:00）：窗口 22:00–01:00，昨天 36.4 与今天 0.1 连成陡降线'),
+        title: '现状（对照）：跨零点连成一条线',
+        pill: '<span class="pill bad">问题</span>',
+        html: '<p>4 小时窗口跨过零点时，把昨天 36.4 与今天 0.1 <b>连成一条线</b>：零点处出现大陡降；而且 Y 轴被昨天拉到 0–40，今天的 0→0.65 被压在底部几乎看不出来。</p>' +
+          '<ul><li>今天的数据其实是零点清零后重新累计的，和昨天不在同一个量级</li>' +
+          '<li>Y 轴自适应也救不了：窗口内最大值是昨天的 36.4</li></ul>'
+      }),
+      optCard({
+        left: vMock(vTile(1, PTS_ALL_MID, { breakMidnight: true }), '方案 1（01:00）：零点处断开不连线，但 Y 轴仍是 0–40，今天段压在底部'),
+        title: '方案 1 · 零点断开折线（分段但仍同 Y 轴）',
+        html: '<p>按自然日把折线拆成两段，零点处不连线（满足「不连续」）。但 Y 轴仍统一取整个窗口的 min–max（0–40），今天 0→0.65 还是被压在底部——不推荐。</p>' +
+          '<ul><li>只是断开了线，读数问题还在</li></ul>'
+      }),
+      optCard({
+        cls: 'rec',
+        left: vMock(vTile(1, PTS_TODAY_MID), '方案 2（01:00）：窗口起点改 00:00，只画当天（0.1→0.65），Y 轴按当天自适应 0–0.72'),
+        title: '方案 2 · 零点后只画当天，从 0 重新开始（推荐）',
+        pill: '<span class="pill rec">推荐</span>',
+        html: '<p>窗口起点改为 <code>max(now − 4h, 今天 00:00)</code>：<b>零点后只画当天数据</b>，曲线从当天第一个点（¥0 附近）重新开始，不接昨天；Y 轴按当天窗口自适应（0–0.72），曲线清楚可见。</p>' +
+          '<ul><li>23:59 前仍按最近 4h 正常显示（含昨天）；跨过 00:00 后曲线回到当天起点重新起涨</li>' +
+          '<li>零点前的高位不再进入窗口，自然不需要连线</li>' +
+          '<li>与面板「当日曲线」口径一致（当天累计从 0 起算）</li></ul>' +
+          '<div class="formula"><code>windowStart = max(now − 4h, 当天 00:00)</code></div>'
+      })
+    ].join('');
+
+    // ---------- 3 · 文字样式 ----------
+    var styles = [
+      { s: 1, name: '样式 A · 上下分组', tag: '<span class="pill plain">当前</span>',
+        desc: '标签在上、数值在下，两列并排（剩余 / 63% · 今日 / +¥36.40）。信息完整，和现在组件一致。' },
+      { s: 2, name: '样式 B · 行内标签', tag: '<span class="pill plain">可选</span>',
+        desc: '「剩余 63%」「今日 +¥36.40」标签与数值同行（标签小字 + 数值粗体），省垂直空间，适合矮任务栏。' },
+      { s: 3, name: '样式 C · 大数字优先', tag: '<span class="pill plain">可选</span>',
+        desc: '「63%」放大到 18–20px 作为主视觉，今日金额保留在旁；重心在剩余百分比。' },
+      { s: 4, name: '样式 D · 紧凑无标签', tag: '<span class="pill plain">可选</span>',
+        desc: '只留「63%」+「+¥36.40」两个数值，去掉标签；最省空间，适合很薄的任务栏。' },
+      { s: 5, name: '样式 E · 仅百分比', tag: '<span class="pill plain">可选</span>',
+        desc: '只显示「63%」；今日金额、剩余金额看悬停小面板 / 大面板。最简洁。' }
+    ];
+    document.getElementById('sec3').innerHTML = styles.map(function (st) {
+      return '<div class="style-card">' +
+        '<div class="style-head"><b>' + st.name + '</b>' + st.tag + '</div>' +
+        '<div class="style-mocks">' +
+          '<div class="hmock">' + hTile(st.s, PTS) + '</div>' +
+          '<div class="vmock2">' + vTile(st.s, PTS) + '</div>' +
+        '</div>' +
+        '<div class="style-desc">' + st.desc + '</div>' +
+      '</div>';
+    }).join('');
+
+    // ---------- 4 · 自适应 ----------
+    function scaled(html, baseW, baseH, k) {
+      return '<div class="sizewrap" style="width:' + (baseW * k).toFixed(1) + 'px;height:' + (baseH * k).toFixed(1) + 'px">' +
+        '<div class="inner" style="transform:scale(' + k + ')">' + html + '</div></div>';
+    }
+    function srow(items) {
+      return '<div class="srow">' + items.map(function (it) {
+        return '<div class="sitem">' + scaled(it.html, it.w, it.h, it.k) + '<div class="scap">' + it.cap + '</div></div>';
+      }).join('') + '</div>';
+    }
+
+    var sec4 = [];
+    sec4.push(optCard({
+      cls: 'wide',
+      title: '方案 1 · 按厚度连续缩放（现状）',
+      left: srow([
+        { html: hTile(1, PTS), w: 176, h: 32, k: 0.75, cap: '横向高 32 → <b>k 0.75</b>' },
+        { html: hTile(1, PTS), w: 176, h: 32, k: 1.0, cap: '横向高 40 → <b>k 1.0</b>' },
+        { html: hTile(1, PTS), w: 176, h: 32, k: 1.25, cap: '横向高 48 → <b>k 1.25</b>' }
+      ]) +
+      '<div style="height:10px"></div>' +
+      srow([
+        { html: vTile(1, PTS), w: 112, h: 85, k: 0.82, cap: '竖向宽 100 → <b>k 0.82</b>' },
+        { html: vTile(1, PTS), w: 112, h: 85, k: 1.0, cap: '竖向宽 120 → <b>k 1.0</b>' },
+        { html: vTile(1, PTS), w: 112, h: 85, k: 1.32, cap: '竖向宽 156 → <b>k 1.32</b>' }
+      ]),
+      lead: '<p>现状：只按任务栏<b>厚度</b>算一个连续系数 k（横向 <code>k = clamp((高−8)/32, .7, 1.4)</code>，竖向 <code>k = clamp((宽−8)/112, .7, 1.4)</code>），字号、间距、曲线整体乘 k。</p>',
+      rest: '<ul><li>优点：任意尺寸平滑过渡，无需判断档位</li><li>缺点：很薄时文字仍塞两列偏挤；很厚时只是整体放大、没有利用多余空间</li></ul>'
+    }));
+
+    sec4.push(optCard({
+      cls: 'wide rec',
+      title: '方案 2 · 厚度分三档（紧凑 / 标准 / 宽松）+ 换文字样式（推荐）',
+      pill: '<span class="pill rec">推荐</span>',
+      left: srow([
+        { html: hTile(4, PTS), w: 176, h: 32, k: 0.82, cap: '横向高 &lt; 34 · <b>紧凑</b><br>样式 D · 无标签单行' },
+        { html: hTile(1, PTS), w: 176, h: 32, k: 1.0, cap: '横向高 34–52 · <b>标准</b><br>样式 A · 上下分组' },
+        { html: hTile(3, PTS), w: 176, h: 32, k: 1.2, cap: '横向高 &gt; 52 · <b>宽松</b><br>样式 C · 大数字' }
+      ]) +
+      '<div style="height:10px"></div>' +
+      srow([
+        { html: vTile(2, PTS), w: 112, h: 85, k: 0.8, cap: '竖向宽 &lt; 96 · <b>紧凑</b><br>样式 B · 行内两行' },
+        { html: vTile(1, PTS), w: 112, h: 85, k: 1.0, cap: '竖向宽 96–136 · <b>标准</b><br>样式 A · 上下分组' },
+        { html: vTile(3, PTS), w: 112, h: 85, k: 1.15, cap: '竖向宽 &gt; 136 · <b>宽松</b><br>样式 C · 大数字' }
+      ]),
+      lead: '<p>按任务栏厚度（横向 = 高度，竖向 = 宽度，均为逻辑 px）分成三档：每档固定字号 / 文字样式 / 曲线尺寸，档间跳变但每档都清晰；同时配合「文字样式」设置项覆盖默认。</p>',
+      rest: '<table class="rule-table">' +
+        '<tr><th>方向</th><th>厚度（逻辑 px）</th><th>档位</th><th>文字</th><th>曲线</th></tr>' +
+        '<tr><td rowspan="3">横向</td><td>&lt; 34</td><td><b>紧凑</b></td><td>样式 D（无标签单行）</td><td>小曲线（k≈0.82）</td></tr>' +
+        '<tr><td>34–52</td><td><b>标准</b></td><td>样式 A（上下分组）</td><td>标准 60×28（k=1）</td></tr>' +
+        '<tr><td>&gt; 52</td><td><b>宽松</b></td><td>样式 C（大数字）</td><td>大曲线（k≈1.2）</td></tr>' +
+        '<tr><td rowspan="3">竖向</td><td>&lt; 96</td><td><b>紧凑</b></td><td>样式 B（行内两行）</td><td>置底 96×45（k≈0.8）</td></tr>' +
+        '<tr><td>96–136</td><td><b>标准</b></td><td>样式 A（上下分组）</td><td>置底 96×45（k=1）</td></tr>' +
+        '<tr><td>&gt; 136</td><td><b>宽松</b></td><td>样式 C（大数字）</td><td>置底更宽（k≈1.15）</td></tr>' +
+        '</table>'
+    }));
+
+    // 降级示例
+    var degFull = hTile(1, PTS);
+    var degNoCurve = '<div class="tile h plain" data-s="2" style="width:100px">' + hText(2) + '</div>';
+    var degNoToday = '<div class="tile h plain" data-s="2" style="width:68px">' +
+      '<div class="txt" style="flex-direction:column;align-items:flex-start;justify-content:center;gap:1px">' +
+      '<div class="r" style="gap:4px"><span class="lbl" style="font-size:8.5px">剩余</span><span class="num pct" style="font-size:12px">63%</span></div>' +
+      '</div></div>';
+    var degOnlyPct = '<div class="tile h plain" data-s="5" style="width:48px;padding-left:8px">' +
+      '<div class="txt"><span class="num pct" style="font-size:16px">63%</span></div></div>';
+
+    sec4.push(optCard({
+      cls: 'wide',
+      title: '方案 3 · 方向模板 + 可用宽度不足时按优先级降级',
+      left: srow([
+        { html: degFull, w: 176, h: 32, k: 1, cap: '≥ 176 · <b>完整</b><br>文字 + 曲线' },
+        { html: degNoCurve, w: 100, h: 32, k: 1, cap: '100–175 · <b>去曲线</b><br>仅文字（行内两行）' },
+        { html: degNoToday, w: 68, h: 32, k: 1, cap: '68–99 · <b>去今日</b><br>仅「剩余 63%」' },
+        { html: degOnlyPct, w: 48, h: 32, k: 1, cap: '&lt; 68 · <b>仅 %</b><br>只显示数字' }
+      ]),
+      lead: '<p>两种方向两套模板：<b>横向</b> = 文字左 + 曲线右；<b>竖向</b> = 文字两列在上 + 曲线置底横跨（方案 A）。当任务栏剩余空间不足（任务栏很短 / 被其它组件占掉）时按优先级依次降级。</p>',
+      rest: '<ul><li>降级由「可用宽度」触发，不改变字号，保证文字始终可读</li>' +
+        '<li>竖向同样适用：宽度很窄时先缩短 / 去掉曲线，再缩文字内容</li>' +
+        '<li>可与方案 2 叠加：先按厚度选档位，再按可用宽度降级内容</li></ul>' +
+        '<div class="formula"><code>优先级：完整(文字+曲线) &gt; 仅文字 &gt; 去「今日」 &gt; 仅 %</code></div>'
+    }));
+
+    document.getElementById('sec4').innerHTML = sec4.join('');
+  })();
+</script>
+</body>
+</html>

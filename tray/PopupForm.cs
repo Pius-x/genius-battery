@@ -29,6 +29,9 @@ public sealed class PopupForm : Form
     private int _dayOffset;
     private int _range = 7;
     private float _scale = 1f;
+    private WindowCorners? _corners;
+    private WindowAnimator? _anim;
+    private bool _hiding;
     private enum RefreshState { Idle, Busy, Done }
     private RefreshState _refreshState = RefreshState.Idle;
     private float _spinAngle;
@@ -111,13 +114,30 @@ public sealed class PopupForm : Form
 
     protected override bool ShowWithoutActivation => _noActivate;
 
-    /// <summary>任务栏组件悬停时弹出：不抢焦点，由 TrayContext 的悬停定时器控制收起</summary>
+    private WindowAnimator Anim => _anim ??= new WindowAnimator(this, o => _corners?.SetOpacity(o));
+
+    /// <summary>任务栏组件悬停时弹出：不抢焦点，淡入 + 上滑；由 TrayContext 的悬停定时器控制收起</summary>
     public void ShowHover(Point location)
     {
+        _hiding = false;
         _noActivate = true;
-        Location = location;
-        Show();
+        Anim.ShowAt(location, slideY: 8, durationMs: 160, activate: false);
         _noActivate = false;
+    }
+
+    /// <summary>主动弹出（抢焦点，托盘菜单等）：淡入 + 上滑</summary>
+    public void ShowAnimated(Point location)
+    {
+        _hiding = false;
+        Anim.ShowAt(location, slideY: 8, durationMs: 160, activate: true);
+    }
+
+    /// <summary>收起动画：淡出 + 下滑后隐藏；重复调用安全</summary>
+    public void HideAnimated()
+    {
+        if (!Visible || _hiding) return;
+        _hiding = true;
+        Anim.PlayOut(slideY: 6, durationMs: 110, () => _hiding = false);
     }
 
     /// <summary>供原型截图使用：切换 tab / 偏移日期</summary>
@@ -277,7 +297,7 @@ public sealed class PopupForm : Form
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
-        if (Visible) Hide();
+        if (Visible) HideAnimated();
     }
 
     protected override void OnVisibleChanged(EventArgs e)
@@ -289,7 +309,7 @@ public sealed class PopupForm : Form
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.KeyCode == Keys.Escape) Hide();
+        if (e.KeyCode == Keys.Escape) HideAnimated();
     }
 
     protected override void OnResize(EventArgs e)
@@ -302,6 +322,8 @@ public sealed class PopupForm : Form
     {
         if (disposing)
         {
+            _anim?.Dispose();
+            _corners?.Dispose();
             _spinTimer.Stop();
             _spinTimer.Dispose();
             _doneTimer.Stop();
@@ -313,9 +335,8 @@ public sealed class PopupForm : Form
     private void UpdateRoundRegion()
     {
         if (Width <= 0 || Height <= 0) return;
-        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 12f * _scale);
         var old = Region;
-        Region = new Region(path);
+        Region = WindowCorners.BuildCornerRegion(Width, Height, 12f * _scale, _scale);
         old?.Dispose();
     }
 
@@ -368,13 +389,13 @@ public sealed class PopupForm : Form
         switch (HitTest(e.Location))
         {
             case Hit.Close:
-                Hide();
+                HideAnimated();
                 break;
             case Hit.Refresh:
                 _ = DoRefreshAsync();
                 break;
             case Hit.Settings:
-                Hide();
+                HideAnimated();
                 _ctx.ShowSettings();
                 break;
             case Hit.TabCurve:
@@ -483,6 +504,10 @@ public sealed class PopupForm : Form
             g.ScaleTransform(_scale, _scale);
             // 方案 A：整窗铺边框色 → 内缩 1px 圆角面板（圆角处描边连续）
             DrawUtil.DrawWindowFrame(g, WinW, WinH, 12f, _pal.WinBorder, _pal.Panel, _pal.WinGlow);
+            // 四角抗锯齿覆盖层：盖掉窗口 Region 硬裁剪的圆角阶梯
+            _corners ??= new WindowCorners(this);
+            _corners.SetOpacity(_anim?.Opacity ?? 1f);
+            _corners.Apply(_pal.WinBorder, _pal.Panel, _pal.WinGlow, 12f, _scale);
 
             DrawHead(g);
             DrawSummaryCard(g);

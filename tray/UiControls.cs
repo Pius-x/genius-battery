@@ -316,10 +316,27 @@ public sealed class ChartPanel : Control
         using (var tickBrush = new SolidBrush(_pal.Tick))
         using (var xFont = DrawUtil.NumFont(w >= 600f ? 11.5f : 10.5f))
         using (var sf = DrawUtil.Typo(StringAlignment.Center))
+        using (var sfNear = DrawUtil.Typo(StringAlignment.Near))
+        using (var sfFar = DrawUtil.Typo(StringAlignment.Far))
+        using (var measureSf = DrawUtil.Typo())
         {
             sf.LineAlignment = StringAlignment.Near;
+            sfNear.LineAlignment = StringAlignment.Near;
+            sfFar.LineAlignment = StringAlignment.Near;
+            var labelTop = h - 17f;
             foreach (var hv in new[] { 0, 6, 12, 18, 24 })
-                g.DrawString(hv + "点", xFont, tickBrush, new RectangleF(X(hv) - 20f, h - 17f, 40f, 14f), sf);
+            {
+                var text = hv + "点";
+                var tw = (float)Math.Ceiling(g.MeasureString(text, xFont, 1000, measureSf).Width);
+                if (hv == 0)
+                    // 原点：文字从绘图区左缘开始（避免与 Y 轴「¥0」刻度重叠）
+                    g.DrawString(text, xFont, tickBrush, new RectangleF(left, labelTop, tw + 2f, 14f), sfNear);
+                else if (hv == 24)
+                    // 24 点：右对齐到绘图区右缘（避免被控件右边界截断）
+                    g.DrawString(text, xFont, tickBrush, new RectangleF(w - PadR - tw, labelTop, tw + 2f, 14f), sfFar);
+                else
+                    g.DrawString(text, xFont, tickBrush, new RectangleF(X(hv) - tw / 2f, labelTop, tw + 2f, 14f), sf);
+            }
         }
 
         var pts = series.Select(p => new PointF(X(p.H), Y(p.Today))).ToArray();
@@ -447,7 +464,11 @@ public sealed class ChartPanel : Control
                     g.FillEllipse(orange, cx - 1.8f, Math.Max(PadT - 1, top - 3) - 1.8f, 3.6f, 3.6f);
             }
             if (labelIdx.Contains(i))
-                g.DrawString(d.Short, labelFont, tickBrush, new RectangleF(cx - 20f, h - 17f, 40f, 14f), sf);
+            {
+                // 居中但左右钳制在绘图区内，避免首尾日期被截断 / 压到 Y 轴刻度
+                var labelCx = MathCompat.Clamp(cx, left + 16f, w - 16f);
+                g.DrawString(d.Short, labelFont, tickBrush, new RectangleF(labelCx - 20f, h - 17f, 40f, 14f), sf);
+            }
         }
 
         // hover 浮层

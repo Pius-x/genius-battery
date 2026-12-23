@@ -69,6 +69,8 @@ public sealed class SettingsForm : Form
     private string? _toastText;
 
     private Palette _pal;
+    private WindowCorners? _corners;
+    private WindowAnimator? _anim;
     private bool _loading;
     private int _groupIdx = -1;
     private int _keyIdx = -1;
@@ -85,8 +87,9 @@ public sealed class SettingsForm : Form
     private readonly UiLabel _themeHint = new();
     private readonly SegmentedControl _trayIconSeg = new();
     private readonly UiLabel _trayIconHint = new();
-    private readonly ToggleSwitch _widgetToggle = new();
-    private readonly UiLabel _widgetState = new();
+    private readonly CheckChip _widgetPct = new() { Text = "剩余百分比" };
+    private readonly CheckChip _widgetToday = new() { Text = "今日消耗" };
+    private readonly CheckChip _widgetCurve = new() { Text = "曲线展示" };
     private readonly UiLabel _widgetHint = new();
     private readonly ToggleSwitch _autoStartToggle = new();
     private readonly UiLabel _autoStartState = new();
@@ -146,7 +149,7 @@ public sealed class SettingsForm : Form
         BackColor = _pal.Panel;
         ForeColor = _pal.Text;
         Font = DrawUtil.Font(14f);
-        Icon = IconPainter.Create(new ActionState(IconKind.Ok, "63", 63, 63, 315.6, "ok"));
+        Icon = IconPainter.Create(new ActionState(IconKind.Ok, "63", 63, 63, 315.6, "ok"), null, 32);
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
             | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
 
@@ -155,7 +158,9 @@ public sealed class SettingsForm : Form
         // 初始数据绑定
         _themeSeg.SetSelected(ThemeIndex(_draft.Settings.Theme));
         _trayIconSeg.SetSelected(TrayIconStyles.Normalize(_draft.Settings.TrayIconStyle) == TrayIconStyles.Ring ? 1 : 0);
-        _widgetToggle.Checked = _draft.Settings.ShowWidget;
+        _widgetPct.SetChecked(_draft.Settings.WidgetPct);
+        _widgetToday.SetChecked(_draft.Settings.WidgetToday);
+        _widgetCurve.SetChecked(_draft.Settings.WidgetCurve);
         UpdateWidgetUi();
         UpdateAutoStartUi();
         _toastTimer.Tick += (_, __) =>
@@ -212,8 +217,17 @@ public sealed class SettingsForm : Form
         {
             var cp = base.CreateParams;
             cp.ClassStyle |= 0x20000; // CS_DROPSHADOW
+            cp.Style |= 0x00020000; // WS_MINIMIZEBOX：任务栏按钮「再次点击收起 / 再点还原」生效
             return cp;
         }
+    }
+
+    private WindowAnimator Anim => _anim ??= new WindowAnimator(this, o => _corners?.SetOpacity(o));
+
+    /// <summary>弹出设置窗：淡入 + 轻微上滑（首次显示由 CenterScreen 居中后再做动画）</summary>
+    public void ShowAnimated()
+    {
+        Anim.ShowCentered(slideY: 12, durationMs: 190);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -254,6 +268,10 @@ public sealed class SettingsForm : Form
         var g = e.Graphics;
         DrawUtil.InitGraphics(g);
         DrawUtil.DrawWindowFrame(g, WinW, WinH, 12f, _pal.WinBorder, _pal.Panel, _pal.WinGlow);
+        // 四角抗锯齿覆盖层：盖掉窗口 Region 硬裁剪的圆角阶梯（设置窗不随 DPI 缩放，scale=1）
+        _corners ??= new WindowCorners(this);
+        _corners.SetOpacity(_anim?.Opacity ?? 1f);
+        _corners.Apply(_pal.WinBorder, _pal.Panel, _pal.WinGlow, 12f, 1f);
         DrawTitleBar(g);
         using var sep = new Pen(_pal.Line, 1f);
         // 整数坐标的 1px 线会被抗锯齿摊到两行，偏移半像素保证与原型一致的清晰分隔线
@@ -275,6 +293,8 @@ public sealed class SettingsForm : Form
     {
         if (disposing)
         {
+            _anim?.Dispose();
+            _corners?.Dispose();
             _toastTimer.Stop();
             _toastTimer.Dispose();
             _tip.Dispose();
@@ -333,18 +353,20 @@ public sealed class SettingsForm : Form
         _trayIconHint.FontSize = 12.5f;
         _trayIconHint.SetBounds(controlX + 300 + 8, y3, rightEdge - (controlX + 300 + 8), RowH);
 
-        var lblWidget = MakeLabel("任务栏组件");
+        // 组件样式：剩余百分比 / 今日消耗 / 曲线展示 三项可关；全关 = 关闭任务栏组件
+        var lblWidget = MakeLabel("组件样式");
         lblWidget.SetBounds(labelX, y4, labelW, RowH);
-        _widgetToggle.SetBounds(controlX, y4 + (RowH - 24) / 2, 44, 24);
-        _widgetState.FontSize = 13f;
-        _widgetState.Bold = true;
-        _widgetState.SetBounds(controlX + 44 + 8, y4, 54, RowH);
-        _widgetHint.Text = "在任务栏显示剩余额度组件（默认开启）；关闭后只保留托盘图标";
+        var chipX = controlX;
+        var chips = new[] { _widgetPct, _widgetToday, _widgetCurve };
+        foreach (var chip in chips)
+        {
+            var cw = chip.PreferredWidth(13f);
+            chip.SetBounds(chipX, y4, cw, RowH);
+            chipX += cw + 8;
+        }
+        _widgetHint.Text = "至少保留一项；全部取消即关闭任务栏组件";
         _widgetHint.FontSize = 12.5f;
-        _widgetHint.SetBounds(controlX + 44 + 8 + 54 + 8, y4, rightEdge - (controlX + 44 + 8 + 54 + 8), RowH);
-        lblWidget.Click += (_, __) => _widgetToggle.Toggle();
-        _widgetState.Click += (_, __) => _widgetToggle.Toggle();
-        _widgetHint.Click += (_, __) => _widgetToggle.Toggle();
+        _widgetHint.SetBounds(chipX + 2, y4, Math.Max(1, rightEdge - (chipX + 2)), RowH);
 
         var lblStartup = MakeLabel("开机自启");
         lblStartup.SetBounds(labelX, y5, labelW, RowH);
@@ -365,7 +387,7 @@ public sealed class SettingsForm : Form
             lblInterval, _intervalSelect, _intervalHint,
             lblTheme, _themeSeg, _themeHint,
             lblTrayIcon, _trayIconSeg, _trayIconHint,
-            lblWidget, _widgetToggle, _widgetState, _widgetHint,
+            lblWidget, _widgetPct, _widgetToday, _widgetCurve, _widgetHint,
             lblStartup, _autoStartToggle, _autoStartState, _autoStartHint,
         });
 
@@ -394,9 +416,19 @@ public sealed class SettingsForm : Form
             _onTrayIconChanged?.Invoke(style);
         };
 
-        _widgetToggle.CheckedChanged += (_, __) =>
+        _widgetPct.CheckedChanged += (_, __) =>
         {
-            _draft.Settings.ShowWidget = _widgetToggle.Checked;
+            _draft.Settings.WidgetPct = _widgetPct.Checked;
+            UpdateWidgetUi();
+        };
+        _widgetToday.CheckedChanged += (_, __) =>
+        {
+            _draft.Settings.WidgetToday = _widgetToday.Checked;
+            UpdateWidgetUi();
+        };
+        _widgetCurve.CheckedChanged += (_, __) =>
+        {
+            _draft.Settings.WidgetCurve = _widgetCurve.Checked;
             UpdateWidgetUi();
         };
 
@@ -417,12 +449,13 @@ public sealed class SettingsForm : Form
 
     private void UpdateWidgetUi()
     {
-        var on = _draft.Settings.ShowWidget;
-        _widgetToggle.Checked = on;
-        _widgetToggle.Invalidate();
-        _widgetState.Text = on ? "已开启" : "已关闭";
-        _widgetState.Kind = on ? UiLabel.Tone.Green : UiLabel.Tone.Muted;
-        _widgetState.ApplyPalette(_pal);
+        var any = _draft.Settings.WidgetVisible;
+        _widgetPct.SetChecked(_draft.Settings.WidgetPct);
+        _widgetToday.SetChecked(_draft.Settings.WidgetToday);
+        _widgetCurve.SetChecked(_draft.Settings.WidgetCurve);
+        _widgetHint.Text = any ? "至少保留一项；全部取消即关闭任务栏组件" : "三项全部关闭：任务栏组件已隐藏";
+        _widgetHint.Kind = any ? UiLabel.Tone.Muted : UiLabel.Tone.Orange;
+        _widgetHint.ApplyPalette(_pal);
     }
 
     private void UpdateAutoStartUi()
@@ -727,9 +760,8 @@ public sealed class SettingsForm : Form
     private void UpdateRoundRegion()
     {
         if (Width <= 0 || Height <= 0) return;
-        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 12f);
         var old = Region;
-        Region = new Region(path);
+        Region = WindowCorners.BuildCornerRegion(Width, Height, 12f, 1f);
         old?.Dispose();
     }
 
@@ -760,12 +792,7 @@ public sealed class SettingsForm : Form
     private static Bitmap?[] BuildTrayIconSegIcons()
     {
         var sample = new ActionState(IconKind.Ok, "63", 63, 63, 315.6, "ok");
-        Bitmap? appIcon = null;
-        using (var stream = typeof(IconPainter).Assembly.GetManifestResourceStream("BloodBarTray.icon32.png"))
-        {
-            if (stream != null) appIcon = new Bitmap(stream);
-        }
-        return new[] { appIcon, IconPainter.DrawRingBitmap(sample, 16) };
+        return new[] { IconPainter.GetAppIconBitmap(16), IconPainter.DrawRingBitmap(sample, 16) };
     }
 
     private void UpdateIntervalHint()
@@ -946,6 +973,9 @@ public sealed class SettingsForm : Form
 
         var ivIdx = _intervalSelect.SelectedIndex;
         if (ivIdx >= 0 && ivIdx < Storage.Intervals.Length) _draft.Settings.IntervalMin = Storage.Intervals[ivIdx];
+        _draft.Settings.WidgetPct = _widgetPct.Checked;
+        _draft.Settings.WidgetToday = _widgetToday.Checked;
+        _draft.Settings.WidgetCurve = _widgetCurve.Checked;
 
         foreach (var g in _draft.Groups)
         {
@@ -1021,7 +1051,7 @@ public sealed class SettingsForm : Form
     /// <summary>自绘静态文本（标签 / 提示 / 底栏提示）</summary>
     private sealed class UiLabel : ThemedControl
     {
-        public enum Tone { Muted, Text, Red, Green }
+        public enum Tone { Muted, Text, Red, Green, Orange }
 
         public Tone Kind = Tone.Muted;
         public float FontSize = 14f;
@@ -1040,6 +1070,7 @@ public sealed class SettingsForm : Form
                 Tone.Text => Pal.Text,
                 Tone.Red => Pal.Red,
                 Tone.Green => Pal.Green,
+                Tone.Orange => Pal.Orange,
                 _ => Pal.Muted,
             };
             using var brush = new SolidBrush(fore);
@@ -1442,6 +1473,103 @@ public sealed class SettingsForm : Form
                     Math.Max(1f, r.Right - (startX + iconSize + iconGap)), r.Height);
                 g.DrawString(Items[i], font, brush, textRect, typo);
             }
+        }
+    }
+
+    /// <summary>自绘复选方块（设置页「组件样式」：剩余百分比 / 今日消耗 / 曲线展示）</summary>
+    private sealed class CheckChip : ThemedControl
+    {
+        public event EventHandler? CheckedChanged;
+        public bool Checked;
+
+        private bool _hover;
+
+        public CheckChip()
+        {
+            Cursor = Cursors.Hand;
+        }
+
+        /// <summary>按当前文字与字号算需要的宽度（12 左 + 15 方框 + 7 间距 + 文字 + 12 右）</summary>
+        public int PreferredWidth(float fontSize)
+        {
+            using var font = DrawUtil.Font(fontSize);
+            var tw = TextCompat.MeasureWidthNoPadding(Text, font);
+            return Math.Max(56, (int)Math.Ceiling((double)(12 + 15 + 7 + tw + 12)));
+        }
+
+        public void SetChecked(bool value)
+        {
+            Checked = value;
+            Invalidate();
+        }
+
+        public void Toggle()
+        {
+            Checked = !Checked;
+            Invalidate();
+            CheckedChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            _hover = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hover = false;
+            Invalidate();
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button != MouseButtons.Left) return;
+            Toggle();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            DrawUtil.InitGraphics(g);
+            g.Clear(ParentBg(this, Pal.Panel));
+            using var font = DrawUtil.Font(13f, Checked ? FontStyle.Bold : FontStyle.Regular);
+            var w = Math.Min(Width, PreferredWidth(13f));
+            const float h = 30f;
+            var chip = new RectangleF(0.5f, (Height - h) / 2f + 0.5f, w - 1f, h - 1f);
+            DrawUtil.FillRound(g, chip, 7f, Pal.Panel2);
+            if (_hover) DrawUtil.FillRound(g, chip, 7f, Color.FromArgb(14, Pal.Text));
+            DrawUtil.DrawRound(g, chip, 7f, Checked ? Pal.Green : Pal.LineStrong, 1f);
+
+            var box = new RectangleF(12f, (Height - 15f) / 2f, 15f, 15f);
+            if (Checked)
+            {
+                DrawUtil.FillRound(g, box, 4f, Pal.Green);
+                using var pen = new Pen(Color.FromArgb(235, 16, 36, 26), 1.8f)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                    LineJoin = LineJoin.Round,
+                };
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(box.X + 3.2f, box.Y + 7.6f),
+                    new PointF(box.X + 6.2f, box.Y + 10.6f),
+                    new PointF(box.X + 11.8f, box.Y + 4.2f),
+                });
+            }
+            else
+            {
+                DrawUtil.DrawRound(g, box, 4f, Pal.LineStrong, 1f);
+            }
+
+            using var brush = new SolidBrush(Checked ? Pal.Text : Pal.Muted);
+            using var sf = DrawUtil.Typo();
+            sf.LineAlignment = StringAlignment.Center;
+            g.DrawString(Text, font, brush, new RectangleF(41f, 0, Math.Max(1f, w - 41f - 6f), Height), sf);
         }
     }
 

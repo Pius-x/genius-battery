@@ -27,8 +27,9 @@ public sealed class DashboardForm : Form
     private const int KeyRowGap = 2;
     private const int MaxOff = 29;
     private const int FlyoutW = 288;
-    private const int FlyoutOpenMs = 220;
-    private const int FlyoutCloseMs = 150;
+    private const int FlyoutOpenMs = 200;
+    private const int FlyoutCloseMs = 130;
+    private const int FlyoutSlide = 26;
     private const float SideW = 22f;          // 右缘总剩余半边进度条宽
     private const float SideWHover = 28f;     // 悬停加宽（用于命中与绘制）
     private const float SideH = 120f;
@@ -45,6 +46,7 @@ public sealed class DashboardForm : Form
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+
     private enum RefreshState { Idle, Busy, Done }
 
     private readonly TrayContext _ctx;
@@ -60,6 +62,8 @@ public sealed class DashboardForm : Form
     private int _keyScroll;
     private string _chartInfo = "";
     private float _scale = 1f;
+    private WindowCorners? _corners;
+    private WindowAnimator? _anim;
 
     // 刷新按钮状态：忙碌时旋转弧线，完成后绿色对勾禁用 3 秒
     private RefreshState _refreshState = RefreshState.Idle;
@@ -133,7 +137,7 @@ public sealed class DashboardForm : Form
         }
     }
 
-    /// <summary>右侧密钥浮窗（子控件，覆盖在图表子控件之上；圆角由 Region 裁剪）</summary>
+    /// <summary>右侧密钥浮窗（子控件，覆盖在图表子控件之上；左侧圆角由 Region 裁剪，右侧贴齐面板右边框）</summary>
     private sealed class FlyoutPanel : Control
     {
         private readonly DashboardForm _form;
@@ -146,6 +150,9 @@ public sealed class DashboardForm : Form
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
                 | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         }
+
+        // 注意：子控件加 WS_EX_LAYERED 在 WinForms 下会导致 CreateHandle 失败（创建窗口句柄时出错）；
+        // 淡入淡出不在子控件上做，改由绘制层按动画进度混合透明度。
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -210,6 +217,7 @@ public sealed class DashboardForm : Form
             var cp = base.CreateParams;
             cp.ClassStyle |= 0x20000; // CS_DROPSHADOW
             cp.Style |= 0x02000000; // WS_CLIPCHILDREN：父窗体自绘不覆盖图表子控件
+            cp.Style |= 0x00020000; // WS_MINIMIZEBOX：让任务栏按钮「再次点击收起 / 再点还原」生效
             return cp;
         }
     }
@@ -227,6 +235,7 @@ public sealed class DashboardForm : Form
         DoubleBuffered = true;
         KeyPreview = true;
         Text = "Genius Battery";
+        Icon = IconPainter.Create(new ActionState(IconKind.Ok, "63", 63, 63, 315.6, "ok"), null, 32);
         ClientSize = new Size(WinW, WinH);
         BackColor = _pal.Panel;
         ForeColor = _pal.Text;
@@ -302,6 +311,26 @@ public sealed class DashboardForm : Form
         }
     }
 
+    private WindowAnimator Anim => _anim ??= new WindowAnimator(this, o => _corners?.SetOpacity(o));
+
+    /// <summary>弹出大面板：淡入 + 轻微上滑（首次显示由 CenterScreen 居中后再做动画）</summary>
+    public void ShowAnimated()
+    {
+        Anim.ShowCentered(slideY: 10, durationMs: 190);
+    }
+
+    /// <summary>收起大面板：淡出 + 轻微下滑后隐藏</summary>
+    public void HideAnimated()
+    {
+        if (Visible) Anim.PlayOut(slideY: 8, durationMs: 130);
+    }
+
+    /// <summary>若正处在收起动画中（再次点击任务栏按钮 / 托盘 / 组件）：取消收起、恢复显示</summary>
+    public void CancelHideAnimation()
+    {
+        _anim?.SnapVisible();
+    }
+
     /// <summary>供预览截图使用：直接展开 / 收起密钥浮窗</summary>
     public void SetFlyoutOpen(bool open)
     {
@@ -327,14 +356,17 @@ public sealed class DashboardForm : Form
         Invalidate();
     }
 
-    /// <summary>预览截图用：把浮窗单独绘制到整窗位图上（DrawToBitmap 不保证重叠子控件的 z-order）</summary>
+    /// <summary>预览截图用：把浮窗内容直接合成到整窗位图上（浮窗是分层子控件，DrawToBitmap 不保证能取到像素）</summary>
     internal void DrawFlyoutForPreview(Bitmap target)
     {
         if (!_flyout.Visible || _flyout.Width <= 0 || _flyout.Height <= 0) return;
-        using var fb = new Bitmap(_flyout.Width, _flyout.Height);
-        _flyout.DrawToBitmap(fb, new Rectangle(0, 0, fb.Width, fb.Height));
         using var g = Graphics.FromImage(target);
-        g.DrawImage(fb, _flyout.Left, _flyout.Top);
+        DrawUtil.InitGraphics(g);
+        var state = g.Save();
+        g.TranslateTransform(_flyout.Left, _flyout.Top);
+        g.ScaleTransform(_scale, _scale);
+        DrawFlyoutContent(g);
+        g.Restore(state);
     }
 
     // ================= 数据 =================
@@ -589,7 +621,7 @@ public sealed class DashboardForm : Form
                 CloseFlyout();
                 return;
             }
-            Hide();
+            HideAnimated();
         }
         catch (Exception ex)
         {
@@ -676,6 +708,8 @@ public sealed class DashboardForm : Form
     {
         if (disposing)
         {
+            _anim?.Dispose();
+            _corners?.Dispose();
             _spinTimer.Stop();
             _spinTimer.Dispose();
             _doneTimer.Stop();
@@ -689,9 +723,8 @@ public sealed class DashboardForm : Form
     private void UpdateRoundRegion()
     {
         if (Width <= 0 || Height <= 0) return;
-        using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, Height), 12f * _scale);
         var old = Region;
-        Region = new Region(path);
+        Region = WindowCorners.BuildCornerRegion(Width, Height, 12f * _scale, _scale);
         old?.Dispose();
     }
 
@@ -757,13 +790,13 @@ public sealed class DashboardForm : Form
         }
     }
 
-    private static float EaseOutCubic(float p)
+    private static float EaseOutQuart(float p)
     {
         var inv = 1f - MathCompat.Clamp(p, 0f, 1f);
-        return 1f - inv * inv * inv;
+        return 1f - inv * inv * inv * inv;
     }
 
-    /// <summary>按动画进度定位浮窗子控件（从右侧 +18px 滑入 / 滑出）</summary>
+    /// <summary>按动画进度定位浮窗子控件：从右侧滑入 + 淡入（ease-out quart）；收起反向</summary>
     private void PositionFlyout()
     {
         if (_flyout.IsDisposed) return;
@@ -772,14 +805,14 @@ public sealed class DashboardForm : Form
             _flyout.Visible = false;
             return;
         }
-        var ease = EaseOutCubic(_flyoutProgress);
-        var offset = (1f - ease) * 18f;
+        var ease = EaseOutQuart(_flyoutProgress);
+        var offset = (1f - ease) * FlyoutSlide;
         var x = (int)Math.Round((_flyoutRect.X + offset) * _scale);
         var y = (int)Math.Round(_flyoutRect.Y * _scale);
         var w = (int)Math.Round(_flyoutRect.Width * _scale);
         var h = (int)Math.Round(_flyoutRect.Height * _scale);
         _flyout.SetBounds(x, y, w, h);
-        using (var path = DrawUtil.RoundRect(new RectangleF(0, 0, w, h), 10f * _scale))
+        using (var path = DrawUtil.LeftRoundRect(new RectangleF(0, 0, w, h), 10f * _scale))
         {
             var old = _flyout.Region;
             _flyout.Region = new Region(path);
@@ -887,7 +920,7 @@ public sealed class DashboardForm : Form
         }
         if (_closeRect.Contains(lx, ly))
         {
-            Hide();
+            HideAnimated();
             return;
         }
         if (_refreshRect.Contains(lx, ly))
@@ -1266,9 +1299,10 @@ public sealed class DashboardForm : Form
         _settingsRect = new RectangleF(PadX, WinH - FooterH + (FooterH - 30) / 2f, 30, 30);
 
         // 右侧密钥浮窗 + 列表区域（1px 边框 + padding 12/8/8，头部行高 21 + padding-bottom 8）
+        // 右侧贴齐面板内边缘（窗框 1px 之内），不再悬浮留缝
         const float flyTop = HeaderH + 4f;
         var flyBottom = WinH - FooterH - 8f;
-        _flyoutRect = new RectangleF(WinW - 10f - FlyoutW, flyTop, FlyoutW, flyBottom - flyTop);
+        _flyoutRect = new RectangleF(WinW - 1f - FlyoutW, flyTop, FlyoutW, flyBottom - flyTop);
         const float flyPad = 8f;
         _listRect = new RectangleF(
             _flyoutRect.X + 1f + flyPad,
@@ -1288,6 +1322,10 @@ public sealed class DashboardForm : Form
             g.ScaleTransform(_scale, _scale);
             // 方案 A：整窗铺边框色 → 内缩 1px 圆角面板（圆角处描边连续）
             DrawUtil.DrawWindowFrame(g, WinW, WinH, 12f, _pal.WinBorder, _pal.Panel, _pal.WinGlow);
+            // 四角抗锯齿覆盖层：盖掉窗口 Region 硬裁剪的圆角阶梯
+            _corners ??= new WindowCorners(this);
+            _corners.SetOpacity(_anim?.Opacity ?? 1f);
+            _corners.Apply(_pal.WinBorder, _pal.Panel, _pal.WinGlow, 12f, _scale);
 
             DrawHeader(g);
             DrawSummaryCard(g);
@@ -1680,8 +1718,22 @@ public sealed class DashboardForm : Form
     {
         var w = _flyoutRect.Width;
         var h = _flyoutRect.Height;
-        DrawUtil.FillRound(g, new RectangleF(0, 0, w, h), 10f, _pal.Bg);
-        DrawUtil.DrawRound(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 10f, _pal.LineStrong, 1f);
+        // 左侧两角圆角、右侧直边贴齐面板右缘；边框用与卡片一致的 1px 细线 _pal.Line（不画右边框）
+        using (var fill = DrawUtil.LeftRoundRect(new RectangleF(0, 0, w, h), 10f))
+        using (var bg = new SolidBrush(_pal.Bg))
+            g.FillPath(bg, fill);
+        using (var border = new GraphicsPath())
+        {
+            const float br = 10f;
+            var bd = br * 2f;
+            border.AddArc(0.5f, 0.5f, bd, bd, 180f, 90f);
+            border.AddLine(br + 0.5f, 0.5f, w, 0.5f);
+            border.AddLine(w, h - 0.5f, br + 0.5f, h - 0.5f);
+            border.AddArc(0.5f, h - 0.5f - bd, bd, bd, 90f, 90f);
+            border.AddLine(0.5f, h - 0.5f - br, 0.5f, br + 0.5f);
+            using var pen = new Pen(_pal.Line, 1f);
+            g.DrawPath(pen, border);
+        }
 
         // 头部：全部密钥 / 剩余（卡片 1px 边框 + padding 12/8/8，头部左右 padding 10）
         using (var fHead = DrawUtil.Font(13.5f))

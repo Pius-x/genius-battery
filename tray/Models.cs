@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BloodBarTray;
 
 public static class TrayIconStyles
@@ -14,8 +16,17 @@ public sealed class Settings
     public string? IconKeyId { get; set; }
     /// <summary>主题：dark（默认）/ light / system（跟随系统）</summary>
     public string Theme { get; set; } = "dark";
-    /// <summary>任务栏监控组件开关（默认开启）</summary>
-    public bool ShowWidget { get; set; } = true;
+    /// <summary>旧版任务栏组件总开关（只用于迁移旧 state.json：false → 三项全关；新版本不再写出）</summary>
+    public bool? ShowWidget { get; set; }
+    /// <summary>任务栏组件内容：剩余百分比（默认开启）</summary>
+    public bool WidgetPct { get; set; } = true;
+    /// <summary>任务栏组件内容：今日消耗（默认开启）</summary>
+    public bool WidgetToday { get; set; } = true;
+    /// <summary>任务栏组件内容：曲线展示（默认开启）</summary>
+    public bool WidgetCurve { get; set; } = true;
+    /// <summary>三项全关即隐藏任务栏组件（只保留托盘图标）</summary>
+    [JsonIgnore]
+    public bool WidgetVisible => WidgetPct || WidgetToday || WidgetCurve;
     /// <summary>托盘图标样式：app（应用图标，默认）/ ring（环形剩余百分比）</summary>
     public string TrayIconStyle { get; set; } = TrayIconStyles.App;
 }

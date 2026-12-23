@@ -238,7 +238,7 @@ export const adapters = {
   - **深色内盘** `#24262c`：非未配置状态下先画整圆填充（半径 `size/2`），保证白色数字在浅色 / 深色 Chrome 工具栏上都清晰可读；未配置时不画内盘。
   - 轨道环：整圆描边，颜色 `#4a4e58`（未配置时为 `#8b909a`；已用尽时为暗红 `#9a2f2f`）。
   - 进度弧：从顶部 12 点方向（`-π/2`）顺时针画 `pct%` 对应的圆弧，`lineCap = 'round'`，颜色按三档：`pct >= 50` → `#34d399`；`20 <= pct < 50` → `#f5a524`；`pct < 20` → `#f04d4d`。
-  - 中心数字：白色粗体，居中（`textAlign center` / `textBaseline middle`，`y = cy + size*0.03`）；字号按尺寸取比例：1–2 位 `size * 0.66`（16px 时约 10.6px，是能塞进 16px 图标的较大字号）、3 位 `size * 0.43`、`!` 为 `size * 0.72`；未配置不显示数字。
+  - 中心数字：白色粗体，居中（`textAlign center` / `textBaseline middle`，`y = cy + size*0.03`）；字号按位数取比例并给内盘留边距：1 位 / `!` 为 `size * 0.64`、2 位 `size * 0.60`（16px 时约 9.6px，两位数字左右各留约 0.6px）、3 位 `size * 0.40`；未配置不显示数字。
   - 背景说明：Chrome 工具栏图标槽位固定 16px 逻辑尺寸（高 DPI 屏用 32px/48px 图，物理更清晰），图标本身无法再放大。
 - **不使用 Chrome badge**：每次 `updateAction` 都调用 `chrome.action.setBadgeText({ text: '' })` 清空（同时清掉旧版遗留的 badge）；不调用 `setBadgeBackgroundColor`。
 - 状态（`computeActionState` 返回 `iconKind` / `iconText` / `arcPct` / `color`）：
@@ -339,8 +339,7 @@ genius-battery/
 │   │   └── popup.html  popup.css  popup.js
 │   ├── options/
 │   │   └── options.html  options.css  options.js
-│   ├── icons/  icon16.png icon32.png icon48.png icon128.png
-│   ├── scripts/gen-icons.mjs   # 生成 icons/*.png（无依赖，手写 PNG）
+│   ├── icons/  icon16.png icon32.png icon48.png icon128.png   # 应用图标（托盘 / 窗口 / 安装器共用）
 │   └── tests/                  # Node 单测（仓库根目录 node --test，或 cd extension && node --test）
 ├── tray/                       # Windows 托盘应用（C# / .NET Framework 4.8 WinForms，独立运行；见第 14 节）
 │   ├── BloodBarTray.csproj  app.config  Compat.cs
@@ -349,6 +348,9 @@ genius-battery/
 │   ├── PopupForm.cs  SettingsForm.cs  TrayContext.cs
 │   ├── SelfTest.cs  Preview.cs
 │   └── installer/icon.ico      # 安装器 / 快捷方式图标
+├── scripts/
+│   ├── gen_icons.py            # 应用图标矢量几何生成器（扩展 PNG / 托盘 ico / icon.svg）
+│   └── icon.svg                # 应用图标基准矢量源（1000×1000）
 ├── docs/SPEC.md
 ├── README.md
 └── prototype/...（不改；新功能原型见 prototype/popup-history.html）
@@ -358,7 +360,7 @@ genius-battery/
 
 ## 10. 实施步骤（逐阶段验收，可先后给用户看）
 
-1. **脚手架**：`extension/manifest.json` + `extension/icons/`（`node extension/scripts/gen-icons.mjs` 生成）+ `extension/background.js` → `chrome://extensions` 开启开发者模式 →「加载已解压的扩展程序」→ 选 `extension/` 目录 → 加载成功、无错误、工具栏出现图标。
+1. **脚手架**：`extension/manifest.json` + `extension/icons/`（应用图标 PNG）+ `extension/background.js` → `chrome://extensions` 开启开发者模式 →「加载已解压的扩展程序」→ 选 `extension/` 目录 → 加载成功、无错误、工具栏出现图标。
 2. **存储 + 适配器 + 纯算法**：`storage.js`、`format.js`、`stats.js`、`adapters.js`（packy）、`sample.js` 的纯函数 `computeToday(prev, used, day)`；用 Node 单测覆盖（首次 / 同天递增 / 跨天 / 同天重置累加 / 跨天回落 / history 裁剪 / 掩码 / 适配器解析 / 今日上限 / 参考线可见性）。
 3. **background**：alarm 创建/重建、`onInstalled/onStartup`、`sampleAll()`、`refresh` 消息、`settingsUpdated` 消息、`lastSampleAt` 补采。
 4. **工具栏图标**：`action-icon.js` 动态绘制圆环 + 自绘数字 + title（状态：正常三档/失败!/未配置）。
@@ -374,7 +376,7 @@ genius-battery/
 - [ ] 设置页能加分组（Base URL = `https://www.packyapi.net`，适配器 packy）、加 2 个密钥并保存；保存时弹出该域名权限授权；授权后自动采样一次，工具栏图标出现圆环 + 中心数字，hover 有 title；密钥行复制按钮能复制明文 secret
 - [ ] popup 顶栏切换密钥后记住选择（重新打开 popup 仍选中该密钥），且工具栏图标/title 立即变为该密钥（无需等待下一轮采样）
 - [ ] popup 顶栏密钥切换：按钮显示当前 `分组 / 密钥` 且宽度随文本自适应；点击展开候选菜单，点击某项直接切换，一屏只显示选中的那个；点击外部 / Esc 关闭
-- [ ] 今日累计折线：Y 轴有数字刻度与「元」（左上方不重叠）、X 轴 0/6/12/18/24 点；鼠标悬停出现虚线 + 点 + 浮层 `HH:MM · 累计消耗 ¥x.xx`
+- [ ] 今日累计折线：Y 轴有数字刻度与「元」（左上方不重叠）、X 轴 0/6/12/18/24 点（0 点左对齐绘图区起点不与 ¥0 重叠、24 点右对齐绘图区右缘不截断）；鼠标悬停出现虚线 + 点 + 浮层 `HH:MM · 累计消耗 ¥x.xx`
 - [ ] 环形仪表：百分比 13px；剩余 ≥50% 绿 / 20–50% 橙 / <20% 红 三档颜色正确
 - [ ] 「当日曲线 / 每日统计」切换时 popup 总高度不变（面板固定 196px）；两张 SVG 尺寸一致（300×140）
 - [ ] 当日曲线日期导航：`‹ 日期 今天 ›` 整体居中；`‹` 可回看近 30 天，历史日显示 00:00–24:00 曲线；「回到今天」可见且能回今日
@@ -417,7 +419,7 @@ genius-battery/
 - `prototype/options-v2.html` — 设置页定稿原型（含总剩余额度：多分组顶部合计 / 单分组组内合计；顶部预览条可切换 2/1 分组 × 多/单密钥）。
 - `prototype/toolbar.html` — 工具栏 5 状态与规则。
 - `prototype/archive/` — 过程稿（popup 4 变体、旧总览），仅供对照，不要求实现。
-- `prototype/tray-v2.html` ~ `prototype/tray-v10.html` — 托盘应用原型迭代（v6：右缘「总剩余」半边进度条 + 4 小时滑窗；v7 ~ v10：任务栏组件曲线显示方案探索，v10 为最新：最近 N 小时 + Y 轴自适应（窗口 min–max 上下留 10%，不从 0 开始，超界等比缩小））。
+- `prototype/tray-v2.html` ~ `prototype/tray-v16.html` — 托盘应用原型迭代（v6：右缘「总剩余」半边进度条 + 4 小时滑窗；v7 ~ v10：任务栏组件曲线显示方案探索；v11 ~ v15：竖向方案 C / 文字样式 D / 跨零点方案 2 / 4 位消耗 / 三开关与宽度高度自适应；v16：K1 横向紧凑 + 曲线固定宽 / V2 竖向窄宽度字号下限 / 应用图标候选，v16 为最新）。
 - `prototype/extension-v4.html` — 扩展 v4 原型：弹出窗/设置页同步托盘配色、刷新/设置图标同步（仅齿轮图标）、图表 Y 轴 ¥ 刻度。
 - 颜色变量（**扩展与托盘统一采用托盘 v3 提亮深色配色**）：深色 bg/card `#202227`、panel `#26282e`、panel-2 `#30333a`、panel-active `#3b3f48`、line `#383c45`、line-strong `#505662`、win-border `#565d6a`、text `#f1f2f4`、muted `#969ca7`、green `#3ddc97`、orange `#f5a524`、red `#f2565a`、blue `#59b8ff`；浅色 bg/card `#f0f2f5`、panel `#f7f8fa`、panel-2 `#ebedf1`、line `#e2e5ea`、line-strong `#c2c8d2`、win-border `#b8c0cc`、text `#1a1c20`、muted `#6a717c`、green `#10a36d`、orange `#cc7a05`、red `#d92d20`、blue `#2b7de0`。
 - 字体：`"Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif`。
@@ -431,11 +433,11 @@ genius-battery/
 ### 14.1 工程与运行
 - `tray/BloodBarTray.csproj`：C# / **.NET Framework 4.8** WinForms（`net48`，`PlatformTarget=x64`，`UseWindowsForms`）。Windows 10 1903+ / Windows 11 系统自带 .NET Framework 4.8，**目标机无需安装任何运行时**；引用程序集用 NuGet `Microsoft.NETFramework.ReferenceAssemblies`、JSON 用 `System.Text.Json 8.0.5`（net48 不自带）。无其它第三方依赖。
 - net48 适配：`Compat.cs` 提供 `Math.Clamp` / `Index`（`[^1]`）/ `MathF` / `FileCompat.MoveReplace` / `TextCompat.MeasureWidthNoPadding`（GDI 零边距文本测量，替代 net48 下会忽略 `NoPadding` 的 `TextRenderer`）等最小 polyfill；`app.config` 启用 PerMonitorV2 DPI（`ApplicationConfigurationSection`）；`Storage.ShortDoubleConverter` 用 `"R"` 写 double，避免 `state.json` 出现 `185.40000000000001` 这类长尾数值。
-- 安装包：`scripts/installer.nsi`（NSIS，MUI2 简体中文）+ `scripts/build_installer.ps1`；per-machine（管理员/UAC），默认 `C:\Program Files\BloodBarTray`、安装向导可自选目录；**无欢迎页、无组件页**（仅 选择安装目录 → 正在安装 → 完成，窗口标题 `Genius Battery v<version> 安装`）；自动创建开始菜单「Genius Battery → 血条余额 / 卸载 BloodBarTray」与桌面快捷方式「血条余额」；安装完成页提供「立即运行 Genius Battery（显示在系统托盘）」勾选项；安装/卸载前检测程序是否在运行；注册「应用和功能」卸载项（HKLM Uninstall 64 位视图，DisplayName `Genius Battery`）；已开启的开机自启自动改写为新安装路径；卸载最后一步可选「同时删除用户数据（`%APPDATA%\BloodBarTray`）」，默认不勾选。
+- 安装包：`scripts/installer.nsi`（NSIS，MUI2 简体中文）+ `scripts/build_installer.ps1`；per-machine（管理员/UAC），默认 `C:\Program Files\BloodBarTray`、安装向导可自选目录；**无欢迎页、无组件页**（仅 选择安装目录 → 正在安装 → 完成，窗口标题 `Genius Battery v<version> 安装`）；自动创建开始菜单「Genius Battery → Genius Battery / 卸载 Genius Battery」与桌面快捷方式「Genius Battery」（旧版中文命名的快捷方式在覆盖安装 / 卸载时自动清理）；安装完成页提供「立即运行 Genius Battery（显示在系统托盘）」勾选项；安装/卸载前检测程序是否在运行；注册「应用和功能」卸载项（HKLM Uninstall 64 位视图，DisplayName `Genius Battery`）；已开启的开机自启自动改写为新安装路径；卸载最后一步可选「同时删除用户数据（`%APPDATA%\BloodBarTray`）」，默认不勾选。
 - 数据目录**不随安装目录变化**：仍是 `%APPDATA%\BloodBarTray\state.json`；不做旧数据迁移。
 - 入口 `Program.cs`：单实例 Mutex `BloodBarTray_SingleInstance`（重复启动广播 `BloodBarTray_ShowSettings` 唤起已有实例打开设置页）；全局异常兜底写 `%APPDATA%\BloodBarTray\crash.log`；`--selftest` 无 UI 自检；`--preview out.png <popup-curve|popup-stats|popup-curve-prev|settings|icons|widget-h|widget-v|dashboard|dashboard-stats|dashboard-flyout|dashboard-sidehover|dashboard-single|dashboard-empty|dashboard-long|…> [light|dark]` 开发用原型截图。**`--preview` 使用独立临时数据目录（`%TEMP%\BloodBarTrayPreview`，经 `Storage.SetDataDirOverride`），绝不读写用户真实的 `%APPDATA%\BloodBarTray\state.json`**（防止异常退出或后台采样把真实配置覆盖成演示数据）。
-- 数据文件：`%APPDATA%\BloodBarTray\state.json`（结构与第 3 节 state 一致：`settings / groups / latest / history / lastSampleAt`；camelCase、缩进、省略 null；`settings` 新增 `showWidget`（默认 true）与 `trayIconStyle`（`app` 默认 / `ring`））；损坏时备份 `.bad` 后从默认状态开始；写入用 tmp 后移动覆盖。
-- **首次安装默认值**：`state.json` 不存在时 `Storage.DefaultState()` 预置「默认分组」（适配器 `packy`、Base URL `https://www.packyapi.net`）与一条空密钥「主账号」；采样周期 10 分钟、主题默认深色、任务栏组件开启、托盘图标为应用图标。**除密钥外全部给好默认值**，用户只需在设置页粘贴 Secret 并保存；空 Secret 的密钥不参与采样（不产生失败记录）。
+- 数据文件：`%APPDATA%\BloodBarTray\state.json`（结构与第 3 节 state 一致：`settings / groups / latest / history / lastSampleAt`；camelCase、缩进、省略 null；`settings` 新增 `widgetPct / widgetToday / widgetCurve`（三项默认 true，任一项开即显示组件、全关隐藏组件）与 `trayIconStyle`（`app` 默认 / `ring`）；旧 `showWidget:false` 在 `Storage.Normalize` 迁移为三项全关后清除（不再写出））；损坏时备份 `.bad` 后从默认状态开始；写入用 tmp 后移动覆盖。
+- **首次安装默认值**：`state.json` 不存在时 `Storage.DefaultState()` 预置「默认分组」（适配器 `packy`、Base URL `https://www.packyapi.net`）与一条空密钥「主账号」；采样周期 10 分钟、主题默认深色、组件样式三项默认开启、托盘图标为应用图标。**除密钥外全部给好默认值**，用户只需在设置页粘贴 Secret 并保存；空 Secret 的密钥不参与采样（不产生失败记录）。
 - 开机自启：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 值 `BloodBarTray`，右键菜单可切换。
 - 启动行为：**启动时总是先显示大面板**（`OnFirstIdle` → `ShowDashboard()`）；没有任何带 Secret 的密钥时再叠加设置窗并聚焦 Secret 输入框（`SettingsForm(..., focusSecret: true)`，设置窗显示在大面板之上）。**打开设置页不关闭大面板**（大面板的设置按钮不再 `Hide()`；`ShowSettings` 的 `FormClosed` 在非退出场景调用 `ShowDashboard()`），所以设置页取消 / 保存 / 关闭后都回到大面板。
 
@@ -447,56 +449,59 @@ genius-battery/
 
 ### 14.3 托盘图标 / 任务栏组件 / 菜单
 - 图标样式（`settings.trayIconStyle`，设置页「通用 → 托盘图标」可选，点选立即生效并持久化）：
-  - `app`（**默认**）：直接使用浏览器扩展同款静态图标（嵌入 `extension/icons/icon32.png`）。
-  - `ring`：**环形剩余百分比**，与浏览器扩展工具栏动态图标（`action-icon.js`）同一套画法：外径贴满、环宽 11.5%、中心深色内盘 `#26282e` + 白色 Segoe UI Bold 数字（1–2 位 0.66×尺寸、3 位 0.43×、`!` 0.72×）；轨道 `#4a4e58`（未配置 `#8b909a`、用尽暗红 `#9a2f2f`）；进度弧自 12 点顺时针，档位色 ≥50 `#3ddc97` / ≥20 `#f5a524` / <20 `#f2565a`，失败 `!` 与用尽 `0` 用红 `/3/#f2565a`；按 `SystemInformation.SmallIconSize` 原生绘制。
+  - `app`（**默认**）：使用统一应用图标（青绿渐变 + 电池波形；嵌入多帧 `tray/installer/icon.ico`（`BloodBarTray.icon.ico`），与 exe `ApplicationIcon` / 大面板 / 设置窗 / 安装器 / 快捷方式 / 扩展图标同一套）。**矢量几何源**：按基准图重建的矢量几何在 `scripts/icon.svg`（`scripts/gen_icons.py` 用同一份几何参数栅格化全部 PNG 与 ICO 帧）；**多尺寸帧与抗锯齿**：ICO 共 11 帧（16/20/24/30/32/36/40/48/64/128/256），覆盖 100%–200% DPI 下的任务栏按钮（24/30/36/48px）与托盘（16/20px）；托盘图标、窗口图标、设置页 16px 预览均嵌入同一份多帧 ico 并按目标像素取帧（`IconPainter.Create(..., size)` / `GetAppIconBitmap`）。栅格化用超采样硬边 mask + 精确面积平均（box）下采样得到覆盖率，颜色在目标分辨率按覆盖率混合（无 LANCZOS 振铃与半透明雾边）。**小尺寸光学补偿**：16–48px 线宽按分级表（外框/波形/圆点半径 px）：16 → 1.2/1.0/1.5，20 → 1.45/1.15/1.75，24 → 1.7/1.28/2.0，30 → 1.85/1.36/2.2，32 → 1.9/1.36/2.25，36 → 1.92/1.37/2.3，40 → 1.93/1.37/2.35，48 → 1.94/1.38/2.43；64px 起用比例值（30.3‰ / 21.5‰ / 38‰），形状与大尺寸完全一致（描边电池 + 正极 + 波形 + 圆点）。
+  - `ring`：**环形剩余百分比**，与浏览器扩展工具栏动态图标（`action-icon.js`）同一套画法：外径贴满、环宽 11.5%、中心深色内盘 `#26282e` + 白色 Segoe UI Bold 数字（按位数缩放给内盘留边距：1 位 / `!` 0.64×尺寸、2 位 0.60×、3 位 0.40×）；轨道 `#4a4e58`（未配置 `#8b909a`、用尽暗红 `#9a2f2f`）；进度弧自 12 点顺时针，档位色 ≥50 `#3ddc97` / ≥20 `#f5a524` / <20 `#f2565a`，失败 `!` 与用尽 `0` 用红 `/3/#f2565a`；按托盘通知区实际像素尺寸（16 逻辑 px × 任务栏 DPI，如 120 DPI → 20px，`DefaultTrayIconSize`）原生绘制。
   - 悬停 tooltip 仍用 `NotifyIcon.Text`（≤63 字符）显示「Genius Battery · 分组/密钥 · 剩余 ¥x / ¥y（z%）」。
 - 左键托盘：打开大面板（与点击任务栏组件一致）。右键菜单：主题 ▸（跟随系统 / 浅色 / 深色，勾选当前项）/ 设置… / 立即刷新 / 开机自启 / 退出；菜单配色跟随当前主题。
-- **任务栏监控组件**（`TaskbarWidget.cs`，对齐 `prototype/tray-v6.html` 第 10 节 + `prototype/tray-v10.html` 曲线；行为对齐 Argus 的占位式组件）：
-  - **尺寸（随任务栏厚度变化）**：组件窗口**铺满任务栏厚度**——横向任务栏 = 任务栏高度、竖向任务栏 = 任务栏宽度；可见底板在窗内四周各留 4 逻辑 px、圆角 5×k（`TileInset`）。`TaskbarWidget.ComputeWidgetSize`：横向以 40 逻辑 px 厚度为基准（底板 176×32，窗口约 184×40），k = clamp((厚度−8)/32, 0.7, 1.4)；竖向以 120 逻辑 px 厚度为基准（底板 112×60，窗口约 120×68），k = clamp((厚度−8)/112, 0.7, 1.4)，宽/高按 k 缩放（+8 边距）。
-  - **竖向任务栏**（基准 120×68 逻辑 px）：左列上下两组——上「剩余（9.5px Muted）」/「63%（Segoe UI 15.5px 粗体，档位色）」，左下角「今日（9.5px Muted）」/「+¥36.40（11.5px 粗体 Text）」；右侧曲线区（按面板图表比例 300:140 ≈ 2.14:1 尽量放大，**贴底：底边距 3px / 顶部留白 18.7px**）。文字带 2px 同底色光晕描边（分层窗口模式下不描光晕）。
-  - **横向任务栏**（基准 184×40 逻辑 px）：左侧两列「剩余 / 63%」「今日 / +¥36.40」各自上下两行（垂直居中）+ 右侧曲线区（同比例，**贴底：底边距 2px / 顶部留白 7.2px**）。
-  - **太小不画曲线**：竖向底板宽 < 88 或横向底板高 < 26，或算出的曲线区 < 28×12 逻辑 px 时只显示文字、不画曲线。
-  - 曲线：**2px 线 + 极淡渐变面积**，曲线区**保持与面板图表 300×140（≈2.14:1）一致的长宽比**；只取**最近 4 小时**内的点（窗口跨零点时合并前一天 + 当天的 history 点），按时间戳升序；**X 按数据自身时间范围铺满曲线区**（不再按 4 小时窗口起点映射，前面没数据时曲线居中铺开、不会挤在最右边；时间跨度 ≤ 0 或单点画在水平中央）；**Y 轴自适应（不从 0 开始）**：`Algorithms.CurveAxisOf` 取窗口内 `[lo, hi]` 并上下各留 10%（`yLo = max(0, lo − 0.1×span)`、`yHi = hi + 0.1×span`），曲线居中占约 83% 高度、最高点不贴顶；窗口内出现更高点时上限自动扩大、曲线等比缩小（不裁剪点）；平线 / 单点画在 50% 高度；无数据只画底部基线。
-  - **占位（对齐 Argus）**：Win10 嵌入 `Shell_TrayWnd` 后，压缩任务按钮区 `MSTaskSwWClass`（位于 `ReBarWindow32` 下）的尺寸，在通知区与组件之间给自己留出空间（真正占位，不是浮在任务栏上）；当前方有 Argus 等第三方组件时按避让后的位置顺延；每秒复查（Explorer 重新拉长后再次压缩）；组件关闭 / 退出 / Explorer 重启时恢复任务按钮区。
+- **任务栏监控组件**（`TaskbarWidget.cs`，对齐 `prototype/tray-v6.html` 第 10 节 + `prototype/tray-v10.html` 曲线 + `prototype/tray-v16.html` K1/V2；行为对齐 Argus 的占位式组件）：
+  - **尺寸（随任务栏厚度变化）**：组件窗口**铺满任务栏厚度**——横向任务栏 = 任务栏高度、竖向任务栏 = 任务栏宽度；可见底板在窗内四周各留 4 逻辑 px（`TileInset`），圆角 5×clamp(k, .8, 1.4)。`TaskbarWidget.ComputeWidgetSize` / `ComputeTileLayout` 按方向分别计算：
+    - **横向 K1 紧凑**：底板高 = 任务栏高 − 8，`k = clamp(底板高/32, .7, 1.4)`；左 7k / 右 5k / 文字间距 3k / 曲线间距 3k；`63%` 14.5k + `今日` 10.5k；**曲线宽固定 36k**（高 = 宽 ÷ 2.14、贴底 2k）；底板宽 = `7k + 文字宽 + 3k + 36k + 5k`（无文字时 = `7k + 36k + 5k = 48k`；无曲线时 = `7k + 文字宽 + 5k`；4 位金额只让底板变宽、曲线仍 36k）。标准 40 逻辑厚约 121×32 底板 / 129×40 窗口（3 位金额 +¥36.40）。
+    - **竖向方案 C + V2**：底板宽 = 任务栏宽 − 8；底板高 = `clamp(底板宽×0.54, 46, 60)`；`63%` = `clamp(底板宽×0.147, 12.5, 16.5)` 左上 (8,5)；`今日` = `clamp(底板宽×0.103, 9, 11.5)` 右下（右 8 / 底 5；4 位金额超宽继续缩到 ≥8px）；曲线作底板背景（宽 = 底板宽 − 16、2.14:1、55% 不透明度、贴底 2、左 8）；**底板宽 ≥ 88 保留曲线，< 88 去曲线**（仍显示 63% + 今日消耗）。标准 120 逻辑宽 → 底板 112×60 / 窗口 120×68。
+  - **文字样式 D**：无「剩余 / 今日」标签，只画 `63%`（Segoe UI 粗体档位色）与 `+¥xx`（Segoe UI 粗体 Text 色）；4 位以上消耗金额（如 `+¥1234.5`）不裁断、不换行：横向底板随文字变宽、曲线保持 36k；竖向金额超宽时自动缩字号（下限 8px）。
+  - **内容开关 / 组件开关**：设置页「通用 → 组件样式」三个复选方块：**剩余百分比 / 今日消耗 / 曲线展示**（`settings.widgetPct / widgetToday / widgetCurve`，默认全开）；任一开启即显示组件；**三项全关 = 关闭任务栏组件**（停掉定位定时器并隐藏、只保留托盘图标）；设置保存后 `UpdateState` 触发重新定位并按新开关重算尺寸。旧 `showWidget:false` 自动迁移为三项全关。
+  - 曲线：**2px 线 + 极淡渐变面积**，**最近 4 小时滑动窗口 + 跨零点方案 2**：窗口起点 = `max(now − 4h, 当天 00:00)`，只取窗口内**当天**的点（零点后曲线从当天第一个点从 0 重新开始、不与昨天连线，也不把昨天高位带进 Y 轴）；**X 按数据自身时间范围铺满曲线区**（时间跨度 ≤ 0 或单点画在水平中央）；**Y 轴自适应（不从 0 开始）**：`Algorithms.CurveAxisOf` 取窗口内 `[lo, hi]` 并上下各留 10%（`yLo = max(0, lo − 0.1×span)`、`yHi = hi + 0.1×span`），曲线居中占约 83% 高度、最高点不贴顶；窗口内出现更高点时上限自动扩大、曲线等比缩小（不裁剪点）；平线 / 单点画在 50% 高度；无数据只画底部基线。
+  - **占位（对齐 Argus）**：Win10 嵌入 `Shell_TrayWnd` 后，压缩任务按钮区 `MSTaskSwWClass`（位于 `ReBarWindow32` 下）的尺寸，在通知区与组件之间给自己留出空间（真正占位，不是浮在任务栏上）；当前方有 Argus 等第三方组件时按避让后的位置顺延；每秒复查（Explorer 重新拉长后再次压缩）；组件关闭 / 退出 / Explorer 重启时恢复任务按钮区：铺回到通知区边界（`TrayNotifyWnd` 边缘），不因 Argus 等悬浮组件的位置中途截断（它们自己是浮在按钮区上的独立窗口），否则组件隐藏后它下方会留出一块空白。
   - **底板外观**：分层窗口（`WS_EX_LAYERED` + `UpdateLayeredWindow`，`_preview` 预览模式除外）逐像素 alpha：深色任务栏叠 6% 白（悬停 11% 白）、浅色任务栏叠 5% 黑（悬停 10% 黑），与任务栏底色融合；分层模式下文字用灰度抗锯齿（避免 ClearType 写入像素 alpha 发花）。
-  - **组件开关**：设置页「通用 → 任务栏组件」（`settings.showWidget`，默认开启）；关闭后停掉定位定时器并隐藏组件，只保留托盘图标；重新开启立即贴靠任务栏。
-  - 外观：圆角 5px `Region`，背景 `WidgetBg`（= `Panel2`），**无边框**，悬停整块底色变 `WidgetHoverBg`。
-  - 交互：鼠标悬停 150ms 展开**小面板**（不抢焦点），光标离开组件与小面板约 300ms 后收起；左键点击打开**大面板**；右键弹出托盘菜单。
+  - 外观：圆角 5×clamp(k, .8, 1.4)（窗口 `Region` 圆角裁剪），底色为半透明叠色（见上条「底板外观」），**无边框**，悬停时叠色加深；`_preview` 预览模式用透明位图 + 指定 backdrop 绘制。
+  - 交互：鼠标悬停 150ms 展开**小面板**（淡入 + 上滑 160ms，不抢焦点），光标离开组件与小面板约 300ms 后淡出收起（110ms）；左键点击打开**大面板**；右键弹出托盘菜单。
   - 定位 / 避让：查 `Shell_TrayWnd` 与 `TrayNotifyWnd`，横向放在通知区左侧、竖向放在通知区上方；枚举 `Shell_TrayWnd` 子窗口中其它进程的可见组件窗口（如 Argus 的 `ArgusTaskbarMonitor`）作为障碍，重叠时向上（竖向）/ 向左（横向）顺延让位，其它组件消失后自动回到原位；每秒重算。
-  - 配色：跟随 Windows 任务栏深浅（`SystemUsesLightTheme`）：深色任务栏用 `WidgetBg #30333a`（悬停 `#3b3f48`）+ 浅色文字，浅色任务栏用 `#f7f8fa`；每秒检查任务栏主题变化自动换色。
+  - 配色：跟随 Windows 任务栏深浅（`SystemUsesLightTheme`）：深色任务栏叠 6% 白（悬停 11% 白）+ Text `#f1f2f4`，浅色任务栏叠 5% 黑（悬停 10% 黑）+ Text `#1a1c20`；每秒检查任务栏主题变化自动换色。
   - Win10：`SetParent` 嵌入 `Shell_TrayWnd`；Win11（build ≥ 22000）或嵌入失败：退化为贴靠任务栏的 TopMost 悬浮条；监听 `TaskbarCreated` 重建托盘图标与组件。
 - 稳定性：所有采样入口统一 `SafeSampleAsync`（异常记 `crash.log`，不让 `async void` 打崩进程）；采样结果经 `Control.BeginInvoke` 切回 UI 线程再改控件；`Storage.Load/Save` 进程内加锁；隐藏面板不做无谓重绘（弹出时重新 `Bind`）；弹出菜单（设置窗下拉）复用同一个 `ContextMenuStrip` 实例，禁止在 `Closed` 回调里同步 `Dispose`（否则菜单项点击的后续处理访问已释放句柄会抛 `ObjectDisposedException`，导致切换密钥失败甚至进程退出）。
 
 ### 14.4 大面板（DashboardForm）、小面板（PopupForm）、设置窗（SettingsForm）与主题
 - 主题：`settings.theme` = `dark`（默认）/ `light` / `system`（跟随 `AppsUseLightTheme`）；`Palette.ThemeSetting` + `Palette.Current()` 统一取色；设置页「主题」分段点击立即生效并持久化，托盘右键「主题 ▸」同步；切换后大面板、小面板、设置窗、菜单、任务栏组件同时刷新。暗色主题为提亮一档中性深灰（面板 `#26282e`、卡片 `#202227`、控件 `#30333a`、边框 `#383c45`、强边框 `#505662`），窗口 1px 亮边框 `WinBorder #565d6a`（浅色 `#b8c0cc`）。
 - **DPI 缩放（v4）**：大面板 / 小面板保持逻辑尺寸（900×700 / 420×464），`AutoScaleMode.None` + 创建句柄与 `OnDpiChanged` 时按 `DeviceDpi / 96` 计算 `_scale`：`ClientSize = Round(逻辑 × _scale)`；`OnPaint` 先 `ScaleTransform(_scale)` 再用逻辑坐标绘制；鼠标 / 滚轮命中检测把坐标除以 `_scale`；子控件（ChartPanel）物理像素定位并内部再按自身 DPI 缩放绘制。修正「125% 缩放下窗口和字都偏小偏糊」。
-- **窗口圆角与边框（方案 A，三窗统一）**：`DrawUtil.DrawWindowFrame(g, w, h, 12, WinBorder, Panel, WinGlow)` —— 整窗先铺 `WinBorder` 色，再内缩 1px 以圆角 11 填充面板底色，最内 1px 极淡高光（暗 `rgba(255,255,255,.04)` / 浅 `rgba(0,0,0,.03)`）；窗口 `Region` 仍以圆角 12 裁剪。圆角处描边连续均匀，不再出现「硬裁剪把 0.5px 描边切半」的割裂。
+- **窗口圆角与边框（方案 A，三窗统一）**：`DrawUtil.DrawWindowFrame(g, w, h, 12, WinBorder, Panel, WinGlow)` —— 整窗先铺 `WinBorder` 色，再内缩 1px 以圆角 11 填充面板底色，最内 1px 极淡高光（暗 `rgba(255,255,255,.04)` / 浅 `rgba(0,0,0,.03)`）；圆角处描边连续均匀，不再出现「硬裁剪把 0.5px 描边切半」的割裂。
+- **四角抗锯齿（WindowCorners）**：Win32 Region 是 1bpp 硬裁剪（Win10 无系统级圆角 AA），窗口圆角会露像素阶梯。`WindowCorners.BuildCornerRegion(w, h, 12×scale, scale)` 生成四角圆弧内缩 1.5 逻辑 px 的 Region（直边仍贴窗口外缘，四角被切掉的 1.5px 弧带由补丁补齐）；每个窗口四角各叠一个点击穿透的分层小窗（`WS_EX_LAYERED \| WS_EX_TRANSPARENT \| WS_EX_TOOLWINDOW \| WS_EX_NOACTIVATE`，Owner=宿主窗口），按同一套圆角边框 / 面板 / 高光逐像素 alpha 重绘（16×16 ~ 22×22 物理像素，随宿主移动 / 显隐 / 最小化同步；`SetOpacity` 同步淡入淡出透明度）。预览 / 截图模式不依赖补丁，仍用同一 Region。
+- **弹窗动画（WindowAnimator）**：无边框窗口弹出 / 收起用 15ms 定时器做淡入淡出 + 轻微纵向滑动（ease-out cubic，改 `Form.Opacity` 并同步 `WindowCorners.SetOpacity`）：小面板 `ShowHover` / `ShowAnimated` 160ms（+8px 上滑）/ `HideAnimated` 110ms；大面板 `ShowAnimated` 190ms（+10px）/ `HideAnimated` 130ms；设置窗 `ShowAnimated` 190ms（+12px）。`ShowCentered` 先以透明度 0 显示由 WinForms 居中后再取实际位置做滑入，避免闪现。
+- **任务栏按钮切换**：大面板与设置窗 `CreateParams` 补 `WS_MINIMIZEBOX (0x20000)` —— 点击任务栏按钮再次点击会最小化收起，再点还原（之前 FormBorderStyle.None 缺该样式，系统只切焦点不收起）。
 - **图标（三窗统一，`UiIcons`）**：刷新 = 270° 圆弧 + 右上折角箭头（`M20 12a8 8 0 1 1-2.34-5.66` + `M20 4v4.2h-4.2`，24 视口；Busy 旋转 / Done 对勾）；关闭 = 线性 ✕；设置 = 仅齿轮图标无文字；全局字号上调一档。
 - **大面板**（`DashboardForm.cs`，逻辑 900×700，对齐 `prototype/tray-v6.html` 第 2 节）：
   - 顶栏 56px：20px 小圆环 + 「Genius Battery」18px 粗体 + 右上角关闭 ✕（线性）；**顶栏不再放密钥切换下拉框**。
   - **主体全宽**（852）：余额卡片 180 高——128px 圆环图（环宽 9、档位色、中心 28px 百分比 + 「剩余」12px）+ 密钥名 13px + 剩余大行 24px + 4 列指标（剩余 / 已用 / 今日消耗 / 今日上限 + 剩 N 工作日；label 12.5 / 值 18 / 小字 11）+ 右上角 30px 刷新按钮；图表卡片——tab（当日曲线 / 每日统计，15px 下划线）/ 右侧日期导航（14.5px）或 7/14/30 天 / 图表（铺满卡片宽、底部保留汇总行 13px）。
   - **右缘「总剩余」半边进度条**（多密钥时显示，单密钥隐藏）：贴大面板右边缘（留 1px 窗框）、垂直居中，宽 22 × 高 120、左圆角 11、右侧直边贴边（`DrawUtil.LeftRoundRect`）；整块是竖向进度条——从下往上填充高度 = 全部密钥总剩余 / 总额（`Algorithms.SumUsage`，口径同扩展设置页：有有效总额的密钥都计入、失败沿用上次成功、已用尽剩余计 0 总额照算、从未采样不计入），档位色渐变（底部 alpha 102 → 顶部 36）+ 顶部 1.5px 亮线；**不显示任何文字和数字**，左侧垂直居中放线性 chevron 左拉符号（方案 A：16 视口 `M10.5 3.5 L5.5 8 L10.5 12.5`，stroke 2.6 圆头，11px，Muted）；悬停宽度 22 → 28、边框 `LineStrong`、chevron 左移 2px 并变 `Text`，同时把手上方浮出提示气泡「全部密钥 · 总剩余 ¥x / ¥y 元（z%）」（金额档位色；气泡画在把手上方卡片间隙，避开图表子控件遮挡；无数据时显示「—」）；点击打开密钥浮窗；浮窗展开时进度条与提示隐藏。
-  - **密钥浮窗侧边栏**（多密钥时）：宽 288、贴右 10、顶 60（HeaderH+4）、底 56（FooterH+8），圆角 10 + 1px `LineStrong`，头部「全部密钥 / 剩余」，行高 46（圆点三档色 + 名称 + 右对齐金额 + 3px 余额进度条，可滚动）；**从右侧 +18px 滑入（220ms，EaseOutCubic，16ms 定时器）**、收起 150ms；点行切换 `iconKeyId` 并收起；点浮窗外任意处 / Esc 收起（不穿透底层）。实现为覆盖在图表子控件之上的子控件（`FlyoutPanel`，圆角 Region 裁剪）。
+  - **密钥浮窗侧边栏**（多密钥时）：宽 288、**右侧贴齐面板内边缘（X = WinW − 1 − 288）、顶 60（HeaderH+4）、底 56（FooterH+8）**；左侧两角圆角 10、右侧直边，1px 与卡片同款细线边框 `_pal.Line`（只画上 / 左 / 下三边，右侧不画线、由面板窗框收边），头部「全部密钥 / 剩余」，行高 46（圆点三档色 + 名称 + 右对齐金额 + 3px 余额进度条，可滚动）；**从右侧 +26px 滑入（200ms，EaseOutQuart，16ms 定时器）**、收起 130ms；点行切换 `iconKeyId` 并收起；点浮窗外任意处 / Esc 收起（不穿透底层）。实现为覆盖在图表子控件之上的子控件（`FlyoutPanel`，`LeftRoundRect` Region 裁剪；子控件加 `WS_EX_LAYERED` 会导致 CreateHandle 失败，故不做独立淡入）。
   - 底栏 48px：左侧 30px 设置齿轮图标按钮（仅图标）；右侧 `更新于 HH:MM · 每 N 分钟` 12.5px。
 - **小面板**（`PopupForm.cs`，逻辑 420×464，对齐 `prototype/tray-v4.html` 第 1 节）：顶栏 46px（22px 小圆环 + 16px 标题 + 28px 关闭 ✕）；余额卡片 150 高（88px 圆环图 + 密钥名 12.5px + 剩余 23px + 2×2 指标 label 12 / 值 16.5 / 小字 10.5，两行指标步进 45 / 字号与间距留足避免上一行数值压到下一行标签 + 右上角 28px 刷新按钮）；图表卡片（tab 14px + 右侧导航：仅历史日期时显示 52×24 紧凑「今天」按钮 + ‹ + 日期 + ›，与 tab 之间留白不重叠；图表 370×164，**无底部汇总行**）；底栏 34px（26px 设置齿轮图标 15px + 时间 12px）；**不展示「全部密钥」列表**。由悬停触发（`ShowWithoutActivation`，不抢焦点）；失焦或 Esc 隐藏。
 - **图表（`ChartPanel`，大小面板共用）**：直接按控件逻辑尺寸绘制（不再缩放到固定 300 宽画布）；边距 L=30 / R=6 / T=8 / B=20；**Y 轴刻度带 ¥ 单位**（`¥40 / ¥30 …`，不再单独画「元」），`¥` 刻度字号 10.5px（宽 ≥600 用 11.5px）；X 轴 0/6/12/18/24 点；额度重置点 / 今日上限参考线 / hover 浮层保留。**修复单点数据导致 `DrawLines` 抛 `ArgumentException` 而红叉空白**（单点只画末点圆点）；`OnPaint` 加 try/catch 写 `crash.log` 兜底。
 - 设置窗（`SettingsForm.cs`，800×897，对齐 `prototype/tray-v4.html` 第 6 节）：自绘无边框圆角窗口（方案 A 边框）+ 自定义标题栏（小圆环 + 标题 + 关闭，可拖动）；三张卡片：
-  - 通用（5 行）：采样周期下拉、主题分段、**托盘图标分段**（宽 300：「应用图标」/「环形百分比」，各带 16px 图标，点选立即生效并持久化刷新托盘图标）、**任务栏组件开关**（`showWidget`，已开启 / 已关闭状态文字，整行可点，随保存生效）、开机自启开关（整行可点）。
+  - 通用（5 行）：采样周期下拉、主题分段、**托盘图标分段**（宽 300：「应用图标」/「环形百分比」，各带 16px 图标，点选立即生效并持久化刷新托盘图标）、**组件样式**（三个复选方块 `CheckChip`：剩余百分比 / 今日消耗 / 曲线展示，默认全选；全部取消时提示变橙「三项全部关闭：任务栏组件已隐藏」，随保存生效）、开机自启开关（整行可点）。
   - 分组：分组下拉 + 新增/删除、分组名 / Base URL、只读适配器 `packy`。
   - 密钥：自绘列表（每行右侧红色回收站图标删除）+ 标题行右侧「＋ 添加密钥」+ 密钥名称一行（半宽）、Secret 一行（输入框内眼睛图标切换明文/掩码）、绿色复制按钮。
   - 首次安装 `focusSecret: true` 时 `OnShown` 聚焦 Secret 输入框；底栏提示（错误红 / 成功绿 2.2s）+ 取消 / 保存；校验错误在窗内提示，不弹 MessageBox。供主程序调用 `ApplyTheme()` / `SyncTheme(theme)` / `SyncTrayIcon(style)`。
 
 ### 14.5 验收（托盘）
-- [ ] `dotnet build tray/BloodBarTray.csproj -c Release` 0 警告 0 错误；`tray/bin/Release/net48/BloodBarTray.exe --selftest` 全部通过（139 项）；`node --test` 扩展单测全部通过
+- [ ] `dotnet build tray/BloodBarTray.csproj -c Release` 0 警告 0 错误；`tray/bin/Release/net48/BloodBarTray.exe --selftest` 全部通过（191 项）；`node --test` 扩展单测全部通过
 - [ ] `scripts/build_installer.ps1` 生成 `dist/BloodBarTray-v<version>-setup.exe`（约 500 KB）；安装向导无欢迎页 / 组件页（目录 → 安装 → 完成，标题 `Genius Battery v<version> 安装`）、自动创建桌面快捷方式、完成页可选立即运行；默认 `C:\Program Files\BloodBarTray` 或自定义路径均可，开始菜单/桌面快捷方式可用、`--selftest` 通过；覆盖安装前提示退出运行中的程序、开机自启改指向新路径；卸载后程序/快捷方式/卸载项/Run 项清理干净，不勾选时保留 `%APPDATA%\BloodBarTray`，勾选「同时删除用户数据」时连同 `%APPDATA%\BloodBarTray` 一起删除
 - [ ] 启动总是显示大面板；无密钥时叠加设置窗聚焦 Secret，设置窗取消 / 保存 / 关闭后回到大面板；粘贴 Secret 保存后开始采样；托盘显示应用图标，tooltip 显示剩余额
-- [ ] 任务栏组件显示「剩余 %」+「今日 +¥x」+ 曲线（曲线区贴底、保持面板 300×140 比例、Y 轴自适应）：窗口铺满任务栏厚度、底板内缩 4px 半透明，内容随厚度缩放（横向基准 184×40、竖向 120×68），嵌入时压缩任务按钮区占位，避让 Argus 等其它组件，任务栏太小不画曲线；设置关闭「任务栏组件」后组件隐藏、重新开启恢复
+- [ ] 任务栏组件（文字样式 D）：横向 K1 紧凑（底板宽按内容算、曲线固定 36k 不变宽；标准约 121×32 / 窗口 129×40）、竖向方案 C（曲线背景 + 左上 63% + 右下今日 + V2 字号/高度下限：63%≥12.5、今日≥9、高≥46；底板宽≥88 保留曲线、<88 去曲线）；窗口铺满任务栏厚度、底板内缩 4px 半透明，按方向 / 高度 / 宽度自适应；4 位消耗金额自适应不裁切；设置页「组件样式」三项开关（剩余百分比 / 今日消耗 / 曲线展示）任一开即显示、全关隐藏；嵌入时压缩任务按钮区占位，避让 Argus 等其它组件
 - [ ] 悬停组件展开小面板（420×464 逻辑、DPI 缩放、无密钥列表、无底部汇总行、刷新图标为新 270° 弧+折角箭头、历史日期时「今天」按钮与 tab 不重叠）、移出收起；点击组件打开大面板（主体全宽、顶栏无密钥下拉、右缘「总剩余」半边进度条：填充=全部密钥剩余合计/总额、无文字数字、左侧居中 chevron、悬停加宽并提示金额、点击滑入/滑出密钥浮窗、点行切换并收起、点外部/Esc 收起、浮窗展开时进度条隐藏、单密钥不显示进度条、刷新在余额卡片右上角、设置仅齿轮图标）
-- [ ] 任务栏组件曲线只取最近 4 小时的点、X 按数据自身时间范围铺满曲线区（不靠右；单点居中）+ Y 轴自适应（不从 0 开始，窗口 min–max 上下各留 10%、曲线居中不贴顶；更高点出现时等比缩小；平线 / 单点画 50% 高度；无数据画基线）
+- [ ] 任务栏组件曲线：只取最近 4 小时的当天数据（零点后从 0 重新开始、不与昨天连线，跨零点方案 2，窗口起点 max(now−4h, 当天 00:00)）、X 按数据自身时间范围铺满曲线区（不靠右；单点居中）+ Y 轴自适应（不从 0 开始，窗口 min–max 上下各留 10%、曲线居中不贴顶；更高点出现时等比缩小；平线 / 单点画 50% 高度；无数据画基线）
 - [ ] 单点历史数据（当日只有 1 个采样点）的曲线正常显示数据点，不出现红叉空白
 - [ ] 图表 Y 轴为 `¥` 刻度、无独立「元」，绘图区铺满卡片；「每日统计」柱状图同样带 ¥ 刻度
-- [ ] 托盘图标样式设置：默认应用图标；切到「环形百分比」后托盘图标变为环形剩余百分比（档位色、失败 !、用尽 0），重启后保持
+- [ ] 托盘图标样式设置：默认应用图标（青绿渐变 + 电池波形，与 exe / 任务栏按钮 / 大面板 / 设置窗 / 安装器 / 扩展图标统一）；切到「环形百分比」后托盘图标变为环形剩余百分比（档位色、失败 !、用尽 0），重启后保持
 - [ ] 托盘右键菜单：主题（跟随系统/浅色/深色）、设置、立即刷新、开机自启、退出；左键托盘打开大面板
-- [ ] 设置窗（800×897，5 行通用）主题分段 / 托盘图标分段点选立即生效；大面板/小面板/菜单/任务栏组件同步变色；三窗（大面板/小面板/设置）圆角处描边连续无割裂
+- [ ] 设置窗（800×897，5 行通用）主题分段 / 托盘图标分段点选立即生效；组件样式三项复选（剩余百分比 / 今日消耗 / 曲线展示）可独立切换；大面板/小面板/菜单/任务栏组件同步变色；三窗（大面板/小面板/设置）圆角处描边连续无割裂
 - [ ] 关闭 Chrome 后托盘仍按采样周期更新；Explorer 重启后图标与组件自动恢复
 - [ ] 采样失败 / 已用尽 / 未配置 / 额度重置 / 跨天回落 / 今日上限线 行为与扩展一致

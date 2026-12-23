@@ -98,7 +98,7 @@ Function .onInit
   retry_install:
     Call CheckRunning
     ${If} $R0 == 1
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到血条余额正在运行。$\r$\n请先在托盘图标上右键选择「退出」，然后点击「重试」继续安装。" IDRETRY retry_install
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到 Genius Battery 正在运行。$\r$\n请先在托盘图标上右键选择「退出」，然后点击「重试」继续安装。" IDRETRY retry_install
       Abort
     ${EndIf}
 FunctionEnd
@@ -113,12 +113,15 @@ Section "Genius Battery" SecMain
   File "${SRCDIR}\*.dll"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; 开始菜单 + 桌面快捷方式（所有用户）
+  ; 开始菜单 + 桌面快捷方式（所有用户）；先清掉旧版中文命名的快捷方式
   SetShellVarContext all
   CreateDirectory "${STARTMENU_DIR}"
-  CreateShortcut "${STARTMENU_DIR}\血条余额.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
-  CreateShortcut "${STARTMENU_DIR}\卸载 BloodBarTray.lnk" "$INSTDIR\uninstall.exe"
-  CreateShortcut "$DESKTOP\血条余额.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  Delete "${STARTMENU_DIR}\血条余额.lnk"
+  Delete "${STARTMENU_DIR}\卸载 BloodBarTray.lnk"
+  Delete "$DESKTOP\血条余额.lnk"
+  CreateShortcut "${STARTMENU_DIR}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  CreateShortcut "${STARTMENU_DIR}\卸载 ${APP_NAME}.lnk" "$INSTDIR\uninstall.exe"
+  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
 
   ; 「应用和功能」卸载项（64 位视图）
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
@@ -197,7 +200,7 @@ Section "Uninstall"
   retry_uninstall:
     Call un.CheckRunning
     ${If} $R0 == 1
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到血条余额正在运行。$\r$\n请先在托盘图标上右键选择「退出」，然后点击「重试」继续卸载。" IDRETRY retry_uninstall
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "检测到 Genius Battery 正在运行。$\r$\n请先在托盘图标上右键选择「退出」，然后点击「重试」继续卸载。" IDRETRY retry_uninstall
       Abort
     ${EndIf}
 
@@ -215,11 +218,14 @@ Section "Uninstall"
   Delete "$INSTDIR\System.ValueTuple.dll"
   Delete "$INSTDIR\uninstall.exe"
 
-  ; 快捷方式
+  ; 快捷方式（同时清理旧版中文命名的快捷方式残留）
   SetShellVarContext all
+  Delete "${STARTMENU_DIR}\${APP_NAME}.lnk"
+  Delete "${STARTMENU_DIR}\卸载 ${APP_NAME}.lnk"
   Delete "${STARTMENU_DIR}\血条余额.lnk"
   Delete "${STARTMENU_DIR}\卸载 BloodBarTray.lnk"
   RMDir "${STARTMENU_DIR}"
+  Delete "$DESKTOP\${APP_NAME}.lnk"
   Delete "$DESKTOP\血条余额.lnk"
 
   ; 注册表：卸载项 + 开机自启

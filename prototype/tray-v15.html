@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Genius Battery · 托盘 v15 原型（任务栏高度/宽度变化的自适应）</title>
+<style>
+  :root, html[data-theme="dark"] {
+    --page: #17181c; --panel: #26282e; --panel-2: #30333a; --panel-active: #3b3f48;
+    --card: #202227; --line: #383c45; --line-strong: #505662; --win-border: #565d6a;
+    --text: #f1f2f4; --muted: #969ca7; --faint: #6f7682;
+    --green: #3ddc97; --orange: #f5a524; --red: #f2565a; --blue: #59b8ff;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #303b4c 0%, transparent 62%), linear-gradient(160deg, #22252d, #16181d 72%);
+    --tb: #2a2c31; --tile: rgba(255,255,255,.06);
+  }
+  html[data-theme="light"] {
+    --page: #e9ecf0; --panel: #f7f8fa; --panel-2: #ebedf1; --panel-active: #dfe3e9;
+    --card: #f0f2f5; --line: #e2e5ea; --line-strong: #c2c8d2; --win-border: #b8c0cc;
+    --text: #1a1c20; --muted: #6a717c; --faint: #98a0ab;
+    --green: #10a36d; --orange: #cc7a05; --red: #d92d20; --blue: #2b7de0;
+    --wall: radial-gradient(1100px 480px at 18% -10%, #d5e2f2 0%, transparent 62%), linear-gradient(160deg, #e8edf5, #cfd6e1 72%);
+    --tb: #dfe3e9; --tile: rgba(0,0,0,.05);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text);
+    font: 13px/1.55 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  svg { display: block; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 28px 24px 70px; }
+  header.top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
+  header.top h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: .2px; }
+  header.top .sub { color: var(--muted); font-size: 12.5px; }
+  .seg { display: inline-flex; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+  .seg button.active { background: var(--panel-active); color: var(--text); font-weight: 600; }
+
+  .section-title { font-size: 15px; font-weight: 700; margin: 28px 0 4px; }
+  .section-lead { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; line-height: 1.75; }
+  .section-lead b { color: var(--text); }
+  .section-lead code, .proto-note code, .rule-table code {
+    font-family: Consolas, "Microsoft YaHei UI", monospace; font-size: 11.5px;
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .proto-note { margin-top: 14px; font-size: 12.5px; color: var(--muted); background: var(--panel);
+    border: 1px dashed var(--line-strong); border-radius: 10px; padding: 12px 14px; line-height: 1.75; }
+  .proto-note b { color: var(--text); }
+  .proto-note ul { margin: 6px 0 0; padding-left: 18px; }
+  .proto-note li { margin: 3px 0; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-top: 14px; }
+  .card h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card p { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
+  .card p b, .card li b { color: var(--text); }
+  .card ul { margin: 0 0 8px; padding-left: 18px; font-size: 12px; color: var(--muted); line-height: 1.75; }
+
+  .samples { display: flex; gap: 22px; align-items: flex-end; flex-wrap: wrap; background: var(--tb);
+    border-radius: 8px; padding: 16px 18px; margin-top: 8px; }
+  .samp { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+  .samp-cap { font-size: 10.5px; color: var(--muted); text-align: center; line-height: 1.45; }
+  .samp-cap b { color: var(--text); }
+  .samp-cap code { font-family: Consolas, monospace; font-size: 10px; }
+
+  .tile { background: var(--tile); border-radius: 5px; overflow: hidden; position: relative; flex: none;
+    color: var(--text); font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+  .tile .pct { color: var(--green); font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-weight: 700;
+    line-height: 1; white-space: nowrap; }
+  .tile .amt { color: var(--text); font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-weight: 700;
+    line-height: 1; white-space: nowrap; }
+  .tile.shadow .pct, .tile.shadow .amt { text-shadow: 0 0 3px var(--tb), 0 0 2px var(--tb); }
+  .tile.hf { display: flex; align-items: center; }
+  .tile.hf .txt { display: flex; align-items: baseline; flex: none; }
+  .tile.hf .curve { flex: none; line-height: 0; display: flex; align-items: flex-end; }
+  .tile.vf .curve { position: absolute; line-height: 0; opacity: .55; }
+  .tile.vf .pct { position: absolute; z-index: 1; }
+  .tile.vf .amt { position: absolute; z-index: 1; }
+
+  .rule-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+  .rule-table th, .rule-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .rule-table th { color: var(--muted); font-weight: 600; }
+  .rule-table td { color: var(--muted); }
+  .rule-table td:first-child { color: var(--text); font-weight: 600; }
+  .rule-table td b { color: var(--text); }
+  .rule-table tr.rec td { background: rgba(61,220,151,.05); }
+  .rule-table .warn { color: var(--orange); font-weight: 700; }
+  .rule-table .ok { color: var(--green); font-weight: 700; }
+
+  .dir-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .dir-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .dir-card h4 { margin: 0 0 8px; font-size: 13px; }
+  .dir-card .mock { background: var(--tb); border-radius: 8px; padding: 14px; display: flex; justify-content: center; align-items: center; gap: 16px; min-height: 90px; flex-wrap: wrap; }
+  .dir-card .cap { margin-top: 8px; font-size: 11px; color: var(--muted); line-height: 1.55; }
+  .dir-card .cap b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <h1>Genius Battery · 托盘 v15 原型</h1>
+      <div class="sub">任务栏高度 / 宽度变化的完整自适应（横向按高度缩放 · 竖向按宽度缩放 · 竖向右下阈值 <code>底板 &lt; 88</code> 去曲线）</div>
+    </div>
+    <div class="seg" aria-label="原型主题">
+      <button data-theme-set="dark" class="active">深色</button>
+      <button data-theme-set="light">浅色</button>
+    </div>
+  </header>
+
+  <div class="section-title">1 · 横向任务栏：高度变化（厚度）</div>
+  <div class="section-lead">
+    窗口铺满任务栏高度；底板高 = <code>高度 − 8</code>，<code>k = clamp((高度−8)/32, 0.7, 1.4)</code>，底板宽 = <code>148·k</code>。
+    字号、间距、圆角、曲线全部乘 k（4 位金额另有宽度自适应）。<b>任务栏高度变了，组件高度跟着变，内容等比缩放</b>。
+  </div>
+  <div class="card">
+    <div class="samples" id="hSamples"></div>
+    <table class="rule-table" id="hTable"></table>
+  </div>
+
+  <div class="section-title">2 · 竖向任务栏：宽度变化（厚度）</div>
+  <div class="section-lead">
+    窗口铺满任务栏宽度；底板宽 = <code>宽度 − 8</code>，<code>k = clamp(底板宽 / 112, 0.5, 1.4)</code>，底板高 = <code>60·k</code>。
+    曲线宽 = <code>底板宽 − 16k</code>（高 = 宽 ÷ 2.14，55% 不透明度）；<b>底板宽 ≥ 88 保留曲线；&lt; 88 去曲线</b>（只显示 63% + 今日消耗）。
+  </div>
+  <div class="card">
+    <div class="samples" id="vSamples"></div>
+    <table class="rule-table" id="vTable"></table>
+  </div>
+
+  <div class="section-title">3 · 方向切换（横 ↔ 竖）与停靠边</div>
+  <div class="section-lead">
+    每秒读一次 <code>Shell_TrayWnd</code> 的矩形：<code>vertical = height &gt; width</code>。方向变了：重新套用对应模板（横向：文字左 + 曲线右；竖向：曲线背景 + 左上 63% / 右下今日消耗）、重算尺寸与圆角、重绘；停靠边（上/下/左/右）只影响组件放在任务栏的哪一端，不影响内部布局。
+  </div>
+  <div class="dir-cards" id="dirCards"></div>
+
+  <div class="proto-note">
+    <b>自适应机制（实现要点）</b>
+    <ul>
+      <li><b>检测</b>：<code>UpdatePlacement</code> 每秒执行（现有定时器），读任务栏 <code>GetWindowRect</code> 与 <code>GetDpiForWindow</code>；任务栏高度 / 宽度 / 方向任何变化都会触发尺寸重算与重绘（不闪烁：尺寸没变不调 <code>SetWindowPos</code>）。</li>
+      <li><b>横向</b>：窗口高 = 任务栏高（铺满）；底板高 = 任务栏高 − 8；<code>k = clamp((任务栏高−8)/32, 0.7, 1.4)</code>；底板宽 = <code>148·k</code>；窗口宽 = 底板宽 + 8；左 8k / 右 6k；文字 63% 15k + gap 4k + 今日 11k（4 位金额自适应缩到 10k）；曲线宽 = 底板宽 − 8k − 6k − 文字宽 − 4k，高 = 宽 ÷ 2.14，贴底 2k。</li>
+      <li><b>竖向</b>：窗口宽 = 任务栏宽（铺满）；底板宽 = 任务栏宽 − 8；<code>k = clamp(底板宽/112, 0.5, 1.4)</code>；底板高 = <code>60·k</code>；窗口高 = 底板高 + 8；<code>63%</code> 左上 (8k, 5k) 16.5k，今日右下（右 8k / 底 5k）11.5k（4 位金额缩到 ≥8）；<b>底板宽 ≥ 88 画曲线背景</b>（宽 = 底板宽 − 16k，高 = 宽 ÷ 2.14，贴底 2k，55% 不透明度），<b>&lt; 88 去曲线</b>。</li>
+      <li><b>DPI</b>：以上全是逻辑 px；实际窗口尺寸乘 <code>DeviceDpi / 96</code>，任务栏矩形按物理 px 换算后比较。</li>
+      <li><b>方向模板</b>：横向 = 文字左 + 曲线右；竖向 = 曲线背景 + 左上 63% / 右下今日消耗；切换方向时组件尺寸、圆角、文字位置与曲线一起切换。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var theme = q.get('theme') === 'light' ? 'light' : 'dark';
+    function applyTheme(t) {
+      document.documentElement.dataset.theme = t;
+      document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+        b.classList.toggle('active', b.dataset.themeSet === t);
+      });
+    }
+    applyTheme(theme);
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+      b.addEventListener('click', function () { theme = b.dataset.themeSet; applyTheme(theme); });
+    });
+
+    var DAY = [
+      [0, 0.1], [0.3, 0.25], [0.6, 0.45], [0.8, 0.55], [1.0, 0.65],
+      [2, 0.9], [3, 1.4], [4, 1.9], [5, 2.7], [6, 3.6], [7, 5.2], [8, 6.8],
+      [9, 8.6], [10, 10.4], [11, 12.0], [12, 13.6], [13, 15.6], [14, 18.4],
+      [15, 21.5], [16, 25.6], [17, 29.8], [18, 33.4], [19, 35.6], [19.5, 36.4]
+    ];
+    var PTS = DAY.filter(function (p) { return p[0] >= 15.5 - 1e-9 && p[0] <= 19.5 + 1e-9; });
+    var TODAY = 1234.5;
+
+    var uid = 0;
+    function curveSvg(pts, W, H) {
+      var out = '<svg width="' + W.toFixed(1) + '" height="' + H.toFixed(1) + '" viewBox="0 0 ' + W.toFixed(1) + ' ' + H.toFixed(1) + '" aria-hidden="true">';
+      if (!pts.length) {
+        out += '<line x1="0" y1="' + (H - 0.5).toFixed(1) + '" x2="' + W + '" y2="' + (H - 0.5).toFixed(1) + '" stroke="var(--line)" stroke-width="1"/></svg>';
+        return out;
+      }
+      var vals = pts.map(function (p) { return p[1]; });
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      var span = hi - lo, flat = span < 0.01, pad = span * 0.10;
+      var yLo = flat ? lo - 1 : Math.max(0, lo - pad);
+      var yHi = flat ? hi + 1 : hi + pad;
+      var t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+      var single = pts.length === 1 || (t1 - t0) <= 1e-9;
+      function X(t) { return single ? W / 2 : (t - t0) / (t1 - t0) * W; }
+      function Y(v) { return flat ? H / 2 : H - (v - yLo) / (yHi - yLo) * H; }
+      var gid = 'cg' + (++uid);
+      if (pts.length >= 2) {
+        var poly = pts.map(function (p) { return [X(p[0]), Y(p[1])]; });
+        var d = 'M' + poly[0][0].toFixed(1) + ' ' + poly[0][1].toFixed(1);
+        for (var i = 1; i < poly.length; i++) d += ' L' + poly[i][0].toFixed(1) + ' ' + poly[i][1].toFixed(1);
+        d += ' L' + poly[poly.length - 1][0].toFixed(1) + ' ' + H + ' L' + poly[0][0].toFixed(1) + ' ' + H + ' Z';
+        out += '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="var(--green)" stop-opacity="0.24"/>' +
+          '<stop offset="1" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>';
+        out += '<path d="' + d + '" fill="url(#' + gid + ')"/>';
+        var line = poly.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+        out += '<polyline points="' + line + '" fill="none" stroke="var(--green)" stroke-width="2"' +
+          ' stroke-linecap="round" stroke-linejoin="round"/>';
+      }
+      var last = pts[pts.length - 1];
+      out += '<circle cx="' + X(last[0]).toFixed(1) + '" cy="' + Y(last[1]).toFixed(1) + '" r="' +
+        (pts.length === 1 ? 2.4 : 2.2) + '" fill="var(--green)"/>';
+      out += '</svg>';
+      return out;
+    }
+
+    var mctx = document.createElement('canvas').getContext('2d');
+    function tw(text, px) {
+      mctx.font = '700 ' + px + 'px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+      return mctx.measureText(text).width;
+    }
+    function fmtMoney(v) { return v >= 100 ? v.toFixed(1) : v.toFixed(2); }
+    function todayText(v) { return '+¥' + fmtMoney(v); }
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    // 横向：按任务栏高度 H（逻辑 px）算 k 与尺寸
+    function hModel(H) {
+      var k = clamp((H - 8) / 32, 0.7, 1.4);
+      var tileW = Math.round(148 * k), tileH = H - 8;
+      var pctPx = 15 * k, amtPx = 11 * k;
+      var amt = todayText(TODAY);
+      // 4 位金额：在可用宽度内缩字号（≥10k）
+      return { k: k, tileW: tileW, tileH: tileH, pctPx: pctPx, amtPx: amtPx, amt: amt };
+    }
+    function hTile(H) {
+      var m = hModel(H);
+      var padL = 8 * m.k, padR = 6 * m.k, gapT = 4 * m.k, gapC = 4 * m.k;
+      var pctW = tw('63%', m.pctPx);
+      var amtPx = m.amtPx;
+      var amtW = tw(m.amt, amtPx);
+      var maxAmt = m.tileW - padL - padR - pctW - gapT - gapC - 30 * m.k;
+      if (amtW > maxAmt && maxAmt > 0) {
+        amtPx = Math.max(10 * m.k, amtPx * maxAmt / amtW);
+        amtW = tw(m.amt, amtPx);
+      }
+      var textW = pctW + gapT + amtW;
+      var curveW = Math.max(28 * m.k, m.tileW - padL - padR - textW - gapC);
+      var curveH = curveW / 2.14;
+      return '<div class="tile hf" style="width:' + m.tileW + 'px;height:' + m.tileH + 'px;padding-left:' + padL.toFixed(1) + 'px;gap:' + gapC.toFixed(1) + 'px">' +
+        '<div class="txt" style="gap:' + gapT.toFixed(1) + 'px">' +
+          '<span class="pct" style="font-size:' + m.pctPx.toFixed(1) + 'px">63%</span>' +
+          '<span class="amt" style="font-size:' + amtPx.toFixed(1) + 'px">' + m.amt + '</span>' +
+        '</div>' +
+        '<div class="curve" style="margin-right:' + padR.toFixed(1) + 'px">' + curveSvg(PTS, curveW, curveH) + '</div>' +
+      '</div>';
+    }
+
+    // 竖向：按任务栏宽度 W（逻辑 px）算 k 与尺寸
+    function vModel(W) {
+      var tileW = W - 8;
+      var k = clamp(tileW / 112, 0.5, 1.4);
+      var tileH = Math.max(30, 60 * k);
+      var curve = tileW >= 88;
+      return { k: k, tileW: tileW, tileH: tileH, curve: curve };
+    }
+    function vTile(W) {
+      var m = vModel(W);
+      var padX = 8 * m.k;
+      var pctPx = 16.5 * m.k;
+      var amt = todayText(TODAY);
+      var amtPx = 11.5 * m.k;
+      var avail = m.tileW - padX * 2;
+      var aw = tw(amt, amtPx);
+      if (aw > avail) amtPx = Math.max(8, amtPx * avail / aw);
+      var out = '';
+      if (m.curve) {
+        var cw = m.tileW - padX * 2;
+        var ch = cw / 2.14;
+        out += '<div class="curve" style="left:' + padX.toFixed(1) + 'px;bottom:' + (2 * m.k).toFixed(1) + 'px">' + curveSvg(PTS, cw, ch) + '</div>';
+      }
+      out += '<div class="pct" style="left:' + padX.toFixed(1) + 'px;top:' + (5 * m.k).toFixed(1) + 'px;font-size:' + pctPx.toFixed(1) + 'px">63%</div>';
+      out += '<div class="amt" style="right:' + padX.toFixed(1) + 'px;bottom:' + (5 * m.k).toFixed(1) + 'px;font-size:' + amtPx.toFixed(1) + 'px">' + amt + '</div>';
+      return '<div class="tile vf' + (m.curve ? ' shadow' : '') + '" style="width:' + m.tileW + 'px;height:' + m.tileH.toFixed(1) + 'px">' + out + '</div>';
+    }
+
+    function sample(tileHtml, cap) {
+      return '<div class="samp">' + tileHtml + '<div class="samp-cap">' + cap + '</div></div>';
+    }
+
+    // ---- 1 · 横向高度 ----
+    var hHeights = [32, 40, 48, 64];
+    document.getElementById('hSamples').innerHTML = hHeights.map(function (H) {
+      var m = hModel(H);
+      return sample(hTile(H),
+        '任务栏高 <b>' + H + '</b><br>底板 ' + m.tileW + '×' + m.tileH + ' · k ' + m.k.toFixed(2) +
+        '<br><span style="color:var(--faint)">窗口 ' + (m.tileW + 8) + '×' + H + '</span>');
+    }).join('');
+    document.getElementById('hTable').innerHTML =
+      '<tr><th>任务栏高</th><th>k</th><th>底板 / 窗口</th><th>63% · 今日字号</th><th>曲线</th></tr>' +
+      hHeights.map(function (H) {
+        var m = hModel(H);
+        var padL = 8 * m.k, padR = 6 * m.k, gapT = 4 * m.k, gapC = 4 * m.k;
+        var amtPx = m.amtPx, amt = todayText(TODAY), pctW = tw('63%', m.pctPx), amtW = tw(amt, amtPx);
+        var maxAmt = m.tileW - padL - padR - pctW - gapT - gapC - 30 * m.k;
+        if (amtW > maxAmt && maxAmt > 0) { amtPx = Math.max(10 * m.k, amtPx * maxAmt / amtW); amtW = tw(amt, amtPx); }
+        var curveW = Math.max(28 * m.k, m.tileW - padL - padR - (pctW + gapT + amtW) - gapC);
+        var curveH = curveW / 2.14;
+        return '<tr' + (H === 40 ? ' class="rec"' : '') + '><td>' + H + (H === 40 ? '（标准）' : '') + '</td><td>' + m.k.toFixed(2) +
+          '</td><td>' + m.tileW + '×' + m.tileH + ' / ' + (m.tileW + 8) + '×' + H + '</td>' +
+          '<td>' + m.pctPx.toFixed(1) + 'px · ' + amtPx.toFixed(1) + 'px</td>' +
+          '<td>' + curveW.toFixed(0) + '×' + curveH.toFixed(1) + '</td></tr>';
+      }).join('');
+
+    // ---- 2 · 竖向宽度 ----
+    var vWidths = [128, 120, 104, 96, 88, 72, 64];
+    function vKText(W) { return '窗口 ' + W + '×' + Math.round(vModel(W).tileH + 8) + ' · <b>k ' + vModel(W).k.toFixed(2) + '</b>'; }
+    document.getElementById('vSamples').innerHTML = vWidths.map(function (W) {
+      var m = vModel(W);
+      return sample(vTile(W),
+        '任务栏宽 <b>' + W + '</b><br>底板 ' + m.tileW + '×' + m.tileH.toFixed(0) +
+        '<br><span style="color:' + (m.curve ? 'var(--faint)' : 'var(--orange)') + '">' + (m.curve ? '保留曲线' : '去曲线') + '</span>');
+    }).join('');
+    document.getElementById('vTable').innerHTML =
+      '<tr><th>任务栏宽（厚度）</th><th>底板宽</th><th>k</th><th>底板 / 窗口</th><th>曲线</th><th>63% · 今日</th></tr>' +
+      vWidths.map(function (W) {
+        var m = vModel(W);
+        var padX = 8 * m.k;
+        var amt = todayText(TODAY), amtPx = 11.5 * m.k;
+        var avail = m.tileW - padX * 2, aw = tw(amt, amtPx);
+        if (aw > avail) amtPx = Math.max(8, amtPx * avail / aw);
+        var cw = m.tileW - padX * 2;
+        return '<tr' + (W === 120 ? ' class="rec"' : '') + '><td>' + W + (W === 120 ? '（标准）' : '') + '</td><td>' + m.tileW + '</td><td>' + m.k.toFixed(2) +
+          '</td><td>' + m.tileW + '×' + m.tileH.toFixed(0) + ' / ' + W + '×' + Math.round(m.tileH + 8) + '</td>' +
+          '<td>' + (m.curve ? '<span class="ok">保留</span> ' + cw.toFixed(0) + '×' + (cw / 2.14).toFixed(1) : '<span class="warn">去曲线</span>') + '</td>' +
+          '<td>' + (16.5 * m.k).toFixed(1) + 'px · ' + amtPx.toFixed(1) + 'px</td></tr>';
+      }).join('');
+
+    // ---- 3 · 方向切换 ----
+    document.getElementById('dirCards').innerHTML =
+      '<div class="dir-card"><h4>横向任务栏（高 40 → 底板 148×32 / 窗口 156×40）</h4>' +
+        '<div class="mock">' + hTile(40) + '</div>' +
+        '<div class="cap">文字左（63% + 今日）+ 曲线右；左边距 8、右边距 6；曲线 49×22.9。</div></div>' +
+      '<div class="dir-card"><h4>竖向任务栏（宽 120 → 底板 112×60 / 窗口 120×68）</h4>' +
+        '<div class="mock">' + vTile(120) + '</div>' +
+        '<div class="cap">曲线背景（96×44.9，55%）+ 左上 63% + 右下今日消耗。</div></div>';
+  })();
+</script>
+</body>
+</html>
