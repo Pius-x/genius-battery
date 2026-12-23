@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   先 dotnet build 托盘项目（net48），再调用 makensis 生成
-  dist\BloodBarTray-v<version>-setup.exe。
+  dist\genius-battery-tray-v<version>-setup.exe。
   需要本机已安装 NSIS（makensis.exe 在 PATH 中、Program Files 默认目录，
   或用环境变量 MAKENSIS 指定完整路径）。
 
@@ -52,7 +52,7 @@ try {
     & $makensis "/DVERSION=$Version" 'scripts\installer.nsi'
     if ($LASTEXITCODE -ne 0) { throw "makensis 失败（退出码 $LASTEXITCODE）" }
 
-    $out = Join-Path $dist "BloodBarTray-v$Version-setup.exe"
+    $out = Join-Path $dist "genius-battery-tray-v$Version-setup.exe"
     if (-not (Test-Path $out)) { throw "未生成安装包：$out" }
     $size = (Get-Item $out).Length
     Write-Host ("安装包已生成: {0} ({1:N0} 字节)" -f $out, $size)

@@ -3,7 +3,7 @@ ManifestDPIAware true
 
 ; Genius Battery Windows 托盘应用安装包
 ; 用法：makensis /DVERSION=0.3.0 scripts\installer.nsi
-; 产物：dist\BloodBarTray-v<version>-setup.exe
+; 产物：dist\genius-battery-tray-v<version>-setup.exe
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -27,7 +27,7 @@ ManifestDPIAware true
 !define STARTMENU_DIR "$SMPROGRAMS\Genius Battery"
 
 Name "${APP_NAME} v${VERSION}"
-OutFile "${ROOT}\dist\BloodBarTray-v${VERSION}-setup.exe"
+OutFile "${ROOT}\dist\genius-battery-tray-v${VERSION}-setup.exe"
 InstallDir "$PROGRAMFILES64\BloodBarTray"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma

@@ -493,7 +493,7 @@ genius-battery/
 
 ### 14.5 验收（托盘）
 - [ ] `dotnet build tray/BloodBarTray.csproj -c Release` 0 警告 0 错误；`tray/bin/Release/net48/BloodBarTray.exe --selftest` 全部通过（191 项）；`node --test` 扩展单测全部通过
-- [ ] `scripts/build_installer.ps1` 生成 `dist/BloodBarTray-v<version>-setup.exe`（约 500 KB）；安装向导无欢迎页 / 组件页（目录 → 安装 → 完成，标题 `Genius Battery v<version> 安装`）、自动创建桌面快捷方式、完成页可选立即运行；默认 `C:\Program Files\BloodBarTray` 或自定义路径均可，开始菜单/桌面快捷方式可用、`--selftest` 通过；覆盖安装前提示退出运行中的程序、开机自启改指向新路径；卸载后程序/快捷方式/卸载项/Run 项清理干净，不勾选时保留 `%APPDATA%\BloodBarTray`，勾选「同时删除用户数据」时连同 `%APPDATA%\BloodBarTray` 一起删除
+- [ ] `scripts/build_installer.ps1` 生成 `dist/genius-battery-tray-v<version>-setup.exe`（约 500 KB）；安装向导无欢迎页 / 组件页（目录 → 安装 → 完成，标题 `Genius Battery v<version> 安装`）、自动创建桌面快捷方式、完成页可选立即运行；默认 `C:\Program Files\BloodBarTray` 或自定义路径均可，开始菜单/桌面快捷方式可用、`--selftest` 通过；覆盖安装前提示退出运行中的程序、开机自启改指向新路径；卸载后程序/快捷方式/卸载项/Run 项清理干净，不勾选时保留 `%APPDATA%\BloodBarTray`，勾选「同时删除用户数据」时连同 `%APPDATA%\BloodBarTray` 一起删除
 - [ ] 启动总是显示大面板；无密钥时叠加设置窗聚焦 Secret，设置窗取消 / 保存 / 关闭后回到大面板；粘贴 Secret 保存后开始采样；托盘显示应用图标，tooltip 显示剩余额
 - [ ] 任务栏组件（文字样式 D）：横向 K1 紧凑（底板宽按内容算、曲线固定 36k 不变宽；标准约 121×32 / 窗口 129×40）、竖向方案 C（曲线背景 + 左上 63% + 右下今日 + V2 字号/高度下限：63%≥12.5、今日≥9、高≥46；底板宽≥88 保留曲线、<88 去曲线）；窗口铺满任务栏厚度、底板内缩 4px 半透明，按方向 / 高度 / 宽度自适应；4 位消耗金额自适应不裁切；设置页「组件样式」三项开关（剩余百分比 / 今日消耗 / 曲线展示）任一开即显示、全关隐藏；嵌入时压缩任务按钮区占位，避让 Argus 等其它组件
 - [ ] 悬停组件展开小面板（420×464 逻辑、DPI 缩放、无密钥列表、无底部汇总行、刷新图标为新 270° 弧+折角箭头、历史日期时「今天」按钮与 tab 不重叠）、移出收起；点击组件打开大面板（主体全宽、顶栏无密钥下拉、右缘「总剩余」半边进度条：填充=全部密钥剩余合计/总额、无文字数字、左侧居中 chevron、悬停加宽并提示金额、点击滑入/滑出密钥浮窗、点行切换并收起、点外部/Esc 收起、浮窗展开时进度条隐藏、单密钥不显示进度条、刷新在余额卡片右上角、设置仅齿轮图标）
