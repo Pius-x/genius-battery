@@ -81,7 +81,7 @@ public sealed class DashboardForm : Form
     private int _flyoutHoverRow = -1;
 
     // 悬停状态
-    private bool _hoverClose, _hoverRefresh, _hoverSettings, _hoverDay, _hoverSide;
+    private bool _hoverClose, _hoverRefresh, _hoverSettings, _hoverDay, _hoverSide, _hoverUpdate;
     private int _hoverTab = -1, _hoverNav = -1, _hoverRange = -1;
 
     // 运行期布局（逻辑像素）
@@ -92,6 +92,7 @@ public sealed class DashboardForm : Form
     private RectangleF _ringRect;
     private RectangleF _refreshRect;
     private RectangleF _closeRect;
+    private RectangleF _updateRect;
     private RectangleF _sideRect;      // 右缘总剩余进度条（默认宽 22，贴右边缘垂直居中）
     private RectangleF _settingsRect;
     private RectangleF _tabCurveRect;
@@ -262,6 +263,7 @@ public sealed class DashboardForm : Form
         _spinTimer.Tick += (_, __) => OnSpinTick();
         _doneTimer.Tick += (_, __) => OnDoneTick();
         _flyoutAnimTimer.Tick += (_, __) => OnFlyoutAnimTick();
+        _ctx.UpdateChanged += OnUpdateChanged;
 
         LayoutAll();
     }
@@ -650,7 +652,7 @@ public sealed class DashboardForm : Form
 
             if (ly >= HeaderH) return;
             // 顶栏交互按钮不触发窗口拖动
-            if (_closeRect.Contains(lx, ly)) return;
+            if (_closeRect.Contains(lx, ly) || _updateRect.Contains(lx, ly)) return;
             // 无边框窗口：标题栏区域交给系统拖动
             ReleaseCapture();
             SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
@@ -708,6 +710,7 @@ public sealed class DashboardForm : Form
     {
         if (disposing)
         {
+            _ctx.UpdateChanged -= OnUpdateChanged;
             _anim?.Dispose();
             _corners?.Dispose();
             _spinTimer.Stop();
@@ -918,6 +921,11 @@ public sealed class DashboardForm : Form
             OpenFlyout();
             return;
         }
+        if (_ctx.UpdateAvailable != null && _updateRect.Contains(lx, ly))
+        {
+            _ctx.OnUpdateClicked();
+            return;
+        }
         if (_closeRect.Contains(lx, ly))
         {
             HideAnimated();
@@ -993,9 +1001,9 @@ public sealed class DashboardForm : Form
         if (_flyoutOpen)
         {
             // 浮窗展开时右缘进度条隐藏，清空主窗悬停态
-            if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide
+            if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverUpdate
                 && _hoverTab < 0 && _hoverNav < 0 && _hoverRange < 0) return;
-            _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = false;
+            _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = _hoverUpdate = false;
             _hoverTab = _hoverNav = _hoverRange = -1;
             Cursor = Cursors.Default;
             Invalidate();
@@ -1003,6 +1011,7 @@ public sealed class DashboardForm : Form
         }
 
         var hClose = _closeRect.Contains(lx, ly);
+        var hUpdate = _ctx.UpdateAvailable != null && _updateRect.Contains(lx, ly);
         var hRefresh = _refreshState == RefreshState.Idle && _refreshRect.Contains(lx, ly);
         var hSettings = _settingsRect.Contains(lx, ly);
         var hSide = _entries.Count >= 2 && _sideRect.Contains(lx, ly);
@@ -1026,6 +1035,7 @@ public sealed class DashboardForm : Form
         var hDay = _tab == "curve" && _dayOffset > 0 && _dayRect.Contains(lx, ly);
 
         if (hClose == _hoverClose && hRefresh == _hoverRefresh && hSettings == _hoverSettings
+            && hUpdate == _hoverUpdate
             && hSide == _hoverSide
             && hTab == _hoverTab && hNav == _hoverNav && hRange == _hoverRange && hDay == _hoverDay)
             return;
@@ -1033,26 +1043,40 @@ public sealed class DashboardForm : Form
         _hoverClose = hClose;
         _hoverRefresh = hRefresh;
         _hoverSettings = hSettings;
+        _hoverUpdate = hUpdate;
         _hoverSide = hSide;
         _hoverDay = hDay;
         _hoverTab = hTab;
         _hoverNav = hNav;
         _hoverRange = hRange;
 
-        var clickable = hClose || hRefresh || hSettings || hSide || hTab >= 0 || hNav >= 0 || hRange >= 0 || hDay;
+        var clickable = hClose || hRefresh || hSettings || hUpdate || hSide || hTab >= 0 || hNav >= 0 || hRange >= 0 || hDay;
         Cursor = clickable ? Cursors.Hand : Cursors.Default;
         Invalidate();
     }
 
     private void ClearHover()
     {
-        if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide
+        if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverUpdate
             && _hoverTab < 0 && _hoverNav < 0 && _hoverRange < 0)
             return;
-        _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = false;
+        _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = _hoverUpdate = false;
         _hoverTab = _hoverNav = _hoverRange = -1;
         Cursor = Cursors.Default;
         Invalidate();
+    }
+
+    /// <summary>更新状态变化（找到新版本 / 下载进度 / 下载完成）：刷新顶栏更新按钮</summary>
+    private void OnUpdateChanged()
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(OnUpdateChanged)); } catch { }
+            return;
+        }
+        Invalidate();
+        RecomputeHover();
     }
 
     private void ClearHoverSafe()
@@ -1229,8 +1253,9 @@ public sealed class DashboardForm : Form
         var chartTop = bodyTop + SummaryH + CardGap;           // 264
         _chartCardRect = new RectangleF(bodyX, chartTop, bodyW, bodyBottom - chartTop);
 
-        // 顶栏关闭按钮；多密钥时大面板右缘中部出现「总剩余」半边进度条（贴右边缘、垂直居中）
+        // 顶栏按钮：关闭 ✕ + 左侧更新按钮（发现新版本时才显示）；多密钥时大面板右缘中部出现「总剩余」半边进度条
         _closeRect = new RectangleF(WinW - PadX - 32, (HeaderH - 32) / 2f, 32, 32);
+        _updateRect = new RectangleF(_closeRect.X - 6f - 32f, _closeRect.Y, 32f, 32f);
         _sideRect = _entries.Count >= 2
             ? new RectangleF(WinW - 1f - SideW, (WinH - SideH) / 2f, SideW, SideH)
             : RectangleF.Empty;
@@ -1364,6 +1389,7 @@ public sealed class DashboardForm : Form
         sf.LineAlignment = StringAlignment.Center;
         g.DrawString("Genius Battery", fTitle, bText, new RectangleF(PadX + 30f, 0, 240f, HeaderH), sf);
 
+        DrawUpdateButton(g);
         DrawCloseButton(g);
 
         using var sep = new Pen(_pal.Line, 1f);
@@ -1375,6 +1401,65 @@ public sealed class DashboardForm : Form
         var r = _closeRect;
         if (_hoverClose) DrawUtil.FillRound(g, r, 7f, Color.FromArgb(64, _pal.Red));
         UiIcons.DrawClose(g, r.X + r.Width / 2f, r.Y + r.Height / 2f, 18f, _hoverClose ? Color.White : _pal.Muted);
+    }
+
+    /// <summary>顶栏更新提醒按钮（关闭按钮左侧）：有新版本才显示——空闲=下载图标+橙点，下载中=进度环，已下载=绿勾</summary>
+    private void DrawUpdateButton(Graphics g)
+    {
+        var info = _ctx.UpdateAvailable;
+        if (info == null) return;
+        var r = _updateRect;
+        var cx = r.X + r.Width / 2f;
+        var cy = r.Y + r.Height / 2f;
+        var downloading = _ctx.UpdateDownloading;
+        var downloaded = _ctx.UpdateDownloaded;
+        var hover = _hoverUpdate;
+
+        if (hover && !downloading)
+            DrawUtil.FillRound(g, r, 7f, downloaded ? Color.FromArgb(48, _pal.Green) : Color.FromArgb(48, _pal.Blue));
+
+        if (downloading)
+        {
+            var p = (float)MathCompat.Clamp(_ctx.UpdateProgress, 0.0, 1.0);
+            using var track = new Pen(_pal.LineStrong, 2.2f);
+            g.DrawEllipse(track, cx - 8.5f, cy - 8.5f, 17f, 17f);
+            if (p > 0.02f)
+            {
+                using var arc = new Pen(_pal.Blue, 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawArc(arc, cx - 8.5f, cy - 8.5f, 17f, 17f, -90f, p * 360f);
+            }
+        }
+        else if (downloaded)
+        {
+            using (var bg = new SolidBrush(_pal.Green))
+                g.FillEllipse(bg, cx - 9f, cy - 9f, 18f, 18f);
+            UiIcons.DrawCheck(g, cx, cy, 13f, _pal.Panel);
+        }
+        else
+        {
+            UiIcons.DrawDownload(g, cx, cy, 18f, hover ? Color.White : _pal.Blue);
+            using var dot = new SolidBrush(_pal.Orange);
+            g.FillEllipse(dot, r.Right - 9f, r.Top + 5f, 7f, 7f);
+        }
+
+        if (hover) DrawUpdateTooltip(g, info, downloading, downloaded);
+    }
+
+    private void DrawUpdateTooltip(Graphics g, UpdateInfo info, bool downloading, bool downloaded)
+    {
+        var text = downloaded ? "已下载 " + info.Tag + " · 点击安装"
+            : downloading ? "正在下载更新 " + (int)Math.Round(MathCompat.Clamp(_ctx.UpdateProgress, 0.0, 1.0) * 100) + "%"
+            : "发现新版本 " + info.Tag + " · 点击下载";
+        using var f = DrawUtil.Font(12f);
+        var tw = Measure(text, f);
+        var w = tw + 16f;
+        const float h = 26f;
+        var rect = new RectangleF(_updateRect.X - 8f - w, _updateRect.Y + (_updateRect.Height - h) / 2f, w, h);
+        DrawUtil.FillRound(g, rect, 5f, _pal.TipBg);
+        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 5f, _pal.TipBorder, 1f);
+        using var brush = new SolidBrush(_pal.Text);
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(text, f, brush, rect, sf);
     }
 
     /// <summary>

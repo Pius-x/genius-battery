@@ -186,6 +186,7 @@ internal static class Preview
         InitApp();
 
         var ctx = new TrayContext();
+        if (tab.Contains("update")) ctx.SetUpdateForPreview("v0.4.2");
         var popup = ctx.ShowPopupAt(new Point(80, 80));
         popup.SetTab(tab.Contains("stats") ? "stats" : "curve");
         if (tab.Contains("prev")) popup.SetDayOffset(3);
@@ -213,6 +214,7 @@ internal static class Preview
         InitApp();
 
         var ctx = new TrayContext();
+        if (tab.Contains("update")) ctx.SetUpdateForPreview("v0.4.2");
         var dash = ctx.ShowDashboard();
         dash.SetTab(tab.Contains("stats") ? "stats" : "curve");
         if (tab.Contains("prev")) dash.SetDayOffset(3);

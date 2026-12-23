@@ -63,6 +63,7 @@ internal static class SelfTest
         TestCurveAxis();
         TestWidgetSize();
         TestAdapter();
+        TestUpdateChecker();
 
         Console.WriteLine((_fail == 0 ? "ALL PASS " : "FAILED ") + _pass + " passed, " + _fail + " failed");
         return _fail == 0 ? 0 : 1;
@@ -515,5 +516,46 @@ internal static class SelfTest
         r = PackyAdapter.FetchUsageAsync(http, "https://x.test/500", "s").GetAwaiter().GetResult();
         Eq(r.Ok, false, "adapter: 500 失败");
         Eq(r.Err, "HTTP 500", "adapter: 500 无 body -> HTTP 500");
+    }
+
+    private static void TestUpdateChecker()
+    {
+        Eq(UpdateChecker.ParseVersion("v0.4.2"), new Version(0, 4, 2), "update: ParseVersion v0.4.2");
+        Eq(UpdateChecker.ParseVersion("0.4.2"), new Version(0, 4, 2), "update: ParseVersion 0.4.2");
+        Eq(UpdateChecker.ParseVersion("v1.0"), new Version(1, 0, 0), "update: ParseVersion 两段");
+        Eq(UpdateChecker.ParseVersion("v0.4.2-beta"), null, "update: ParseVersion 预发布后缀不接受");
+        Eq(UpdateChecker.ParseVersion("abc"), null, "update: ParseVersion 非数字");
+        Eq(UpdateChecker.ParseVersion(""), null, "update: ParseVersion 空串");
+        Eq(UpdateChecker.ParseVersion(null), null, "update: ParseVersion null");
+
+        const string loc = "https://github.com/Pius-x/genius-battery/releases/tag/v0.5.0";
+        var info = UpdateChecker.ParseLatestLocation(loc, new Version(0, 4, 1));
+        Assert(info != null, "update: 新版本解析成功");
+        Eq(info?.Version, "0.5.0", "update: 版本号");
+        Eq(info?.Tag, "v0.5.0", "update: tag");
+        Eq(info?.DownloadUrl, "https://github.com/Pius-x/genius-battery/releases/download/v0.5.0/genius-battery-tray-v0.5.0-setup.exe", "update: 下载地址");
+        Eq(info?.PageUrl, "https://github.com/Pius-x/genius-battery/releases/tag/v0.5.0", "update: Release 页面");
+        Eq(UpdateChecker.ParseLatestLocation("/Pius-x/genius-battery/releases/tag/v0.5.0", new Version(0, 4, 1))?.Tag, "v0.5.0", "update: 相对路径 Location 也能解析");
+        Eq(UpdateChecker.ParseLatestLocation(loc + "?x=1", new Version(0, 4, 1))?.Tag, "v0.5.0", "update: 去掉查询串");
+        Eq(UpdateChecker.ParseLatestLocation(loc, new Version(0, 5, 0)), null, "update: 同版本不提示");
+        Eq(UpdateChecker.ParseLatestLocation(loc, new Version(0, 6, 0)), null, "update: 更高版本不提示");
+        Eq(UpdateChecker.ParseLatestLocation("https://github.com/Pius-x/genius-battery/releases", null!), null, "update: 非 tag Location");
+        Eq(UpdateChecker.ParseLatestLocation("https://github.com/Pius-x/genius-battery/releases/tag/nightly", new Version(0, 4, 1)), null, "update: 非版本 tag 忽略");
+        Eq(UpdateChecker.ParseLatestLocation(null, new Version(0, 4, 1)), null, "update: 空 Location 返回 null");
+
+        var fakeHttp = new HttpClient(new FakeHandler(_ =>
+        {
+            var r = new HttpResponseMessage(HttpStatusCode.Found);
+            r.Headers.Location = new Uri(loc);
+            return r;
+        }));
+        var viaHttp = UpdateChecker.CheckAsync(fakeHttp, new Version(0, 4, 1)).GetAwaiter().GetResult();
+        Eq(viaHttp?.Version, "0.5.0", "update: CheckAsync 通过 302 Location 拿到新版本");
+        var badHttp = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)));
+        Eq(UpdateChecker.CheckAsync(badHttp, new Version(0, 4, 1)).GetAwaiter().GetResult(), null, "update: CheckAsync 非重定向静默返回 null");
+        var okHttp = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+        Eq(UpdateChecker.CheckAsync(okHttp, new Version(0, 4, 1)).GetAwaiter().GetResult(), null, "update: 没有重定向（无更新）返回 null");
+
+        Eq(UpdateChecker.CheckAsync(null, new Version(0, 0, 0)).GetAwaiter().GetResult(), null, "update: 开发构建（0.0.0）不检查");
     }
 }

@@ -57,6 +57,27 @@ public static class UiIcons
         g.DrawLine(pen, cx + 6f * k, cy - 6f * k, cx - 6f * k, cy + 6f * k);
     }
 
+    /// <summary>下载更新（24 视口：向下箭头 + 底部托盘线，圆头线帽）</summary>
+    public static void DrawDownload(Graphics g, float cx, float cy, float size, Color color)
+    {
+        var k = size / 24f;
+        using var pen = new Pen(color, 2f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.DrawLine(pen, cx, cy - 9f * k, cx, cy + 1.5f * k);
+        g.DrawLines(pen, new[]
+        {
+            new PointF(cx - 4.6f * k, cy - 3f * k),
+            new PointF(cx, cy + 1.5f * k),
+            new PointF(cx + 4.6f * k, cy - 3f * k),
+        });
+        g.DrawLines(pen, new[]
+        {
+            new PointF(cx - 7.5f * k, cy + 3.5f * k),
+            new PointF(cx - 7.5f * k, cy + 7.5f * k),
+            new PointF(cx + 7.5f * k, cy + 7.5f * k),
+            new PointF(cx + 7.5f * k, cy + 3.5f * k),
+        });
+    }
+
     /// <summary>齿轮（24 视口：中心孔 + 内环 + 8 个圆头齿）</summary>
     public static void DrawGear(Graphics g, float cx, float cy, float size, Color color)
     {

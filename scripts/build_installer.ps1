@@ -42,7 +42,8 @@ function Find-Makensis {
 
 Push-Location $root
 try {
-    dotnet build (Join-Path $root 'tray\BloodBarTray.csproj') -c $Configuration
+    # Version 同时写入程序集版本（运行时检查更新用它比较新旧版本）与安装器版本
+    dotnet build (Join-Path $root 'tray\BloodBarTray.csproj') -c $Configuration -p:Version=$Version
     if ($LASTEXITCODE -ne 0) { throw "dotnet build 失败（退出码 $LASTEXITCODE）" }
 
     $dist = Join-Path $root 'dist'

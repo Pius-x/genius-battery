@@ -9,7 +9,9 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>BloodBarTray</AssemblyName>
     <RootNamespace>BloodBarTray</RootNamespace>
-    <Version>0.2.0</Version>
+    <!-- 发布包由 CI 通过 -p:Version=<tag> 注入真实版本号（见 scripts/build_installer.ps1）；
+         本地直接 build 保持 0.0.0，程序识别为开发构建，不提示更新 -->
+    <Version Condition="'$(Version)' == ''">0.0.0</Version>
     <!-- 固定 x64：与 64 位安装包、注册表视图（开机自启 / 卸载项）保持一致 -->
     <PlatformTarget>x64</PlatformTarget>
     <!-- exe 文件图标 / 任务栏按钮图标 / 窗口默认图标：与托盘、安装器、扩展共用同一套应用图标 -->

@@ -40,7 +40,7 @@ public sealed class PopupForm : Form
     private readonly System.Windows.Forms.Timer _spinTimer = new() { Interval = 30 };
     private readonly System.Windows.Forms.Timer _doneTimer = new() { Interval = 3000 };
 
-    private enum Hit { None, Close, Refresh, Settings, TabCurve, TabStats, Prev, Next, Today, Range7, Range14, Range30 }
+    private enum Hit { None, Close, Update, Refresh, Settings, TabCurve, TabStats, Prev, Next, Today, Range7, Range14, Range30 }
     private Hit _hover = Hit.None;
 
     private readonly ChartPanel _curveChart = new();
@@ -48,7 +48,7 @@ public sealed class PopupForm : Form
 
     // 布局矩形（逻辑像素；绘制前 g.ScaleTransform(_scale)，命中检测把鼠标坐标除以 _scale）
     private RectangleF _summaryRect, _chartCardRect;
-    private RectangleF _closeRect, _refreshRect, _settingsRect;
+    private RectangleF _closeRect, _updateRect, _refreshRect, _settingsRect;
     private RectangleF _tabCurveRect, _tabStatsRect;
     private RectangleF _prevRect, _nextRect, _todayRect, _dayRect;
     private RectangleF _range7Rect, _range14Rect, _range30Rect;
@@ -99,6 +99,7 @@ public sealed class PopupForm : Form
             _refreshState = RefreshState.Idle;
             Invalidate();
         };
+        _ctx.UpdateChanged += OnUpdateChanged;
         LayoutAll();
     }
 
@@ -322,6 +323,7 @@ public sealed class PopupForm : Form
     {
         if (disposing)
         {
+            _ctx.UpdateChanged -= OnUpdateChanged;
             _anim?.Dispose();
             _corners?.Dispose();
             _spinTimer.Stop();
@@ -346,6 +348,7 @@ public sealed class PopupForm : Form
         var y = p.Y / _scale;
         var isCurve = _tab == "curve";
         if (_closeRect.Contains(x, y)) return Hit.Close;
+        if (_ctx.UpdateAvailable != null && _updateRect.Contains(x, y)) return Hit.Update;
         if (_refreshRect.Contains(x, y)) return Hit.Refresh;
         if (_settingsRect.Contains(x, y)) return Hit.Settings;
         if (_tabCurveRect.Contains(x, y)) return Hit.TabCurve;
@@ -390,6 +393,9 @@ public sealed class PopupForm : Form
         {
             case Hit.Close:
                 HideAnimated();
+                break;
+            case Hit.Update:
+                _ctx.OnUpdateClicked();
                 break;
             case Hit.Refresh:
                 _ = DoRefreshAsync();
@@ -546,6 +552,9 @@ public sealed class PopupForm : Form
             g.DrawString("Genius Battery", f, b, new RectangleF(46f, 0, 260f, HeadH), sf);
         }
 
+        // 更新提醒按钮（关闭按钮左侧，有新版本才显示）
+        DrawUpdateButton(g);
+
         // 关闭按钮（28×28 线性 ✕）
         var closeHover = _hover == Hit.Close;
         if (closeHover)
@@ -555,6 +564,72 @@ public sealed class PopupForm : Form
 
         using var sep = new Pen(_pal.Line, 1f);
         g.DrawLine(sep, 0, HeadH - 0.5f, WinW, HeadH - 0.5f);
+    }
+
+    /// <summary>顶栏更新按钮：空闲=下载图标+橙点，下载中=进度环，已下载=绿勾；悬停显示简要提示</summary>
+    private void DrawUpdateButton(Graphics g)
+    {
+        var info = _ctx.UpdateAvailable;
+        if (info == null) return;
+        var r = _updateRect;
+        var cx = r.X + r.Width / 2f;
+        var cy = r.Y + r.Height / 2f;
+        var downloading = _ctx.UpdateDownloading;
+        var downloaded = _ctx.UpdateDownloaded;
+        var hover = _hover == Hit.Update;
+
+        if (hover && !downloading)
+            DrawUtil.FillRound(g, r, 6f, downloaded ? Color.FromArgb(48, _pal.Green) : Color.FromArgb(48, _pal.Blue));
+
+        if (downloading)
+        {
+            var p = (float)MathCompat.Clamp(_ctx.UpdateProgress, 0.0, 1.0);
+            using var track = new Pen(_pal.LineStrong, 2f);
+            g.DrawEllipse(track, cx - 7.5f, cy - 7.5f, 15f, 15f);
+            if (p > 0.02f)
+            {
+                using var arc = new Pen(_pal.Blue, 2.2f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawArc(arc, cx - 7.5f, cy - 7.5f, 15f, 15f, -90f, p * 360f);
+            }
+        }
+        else if (downloaded)
+        {
+            using (var bg = new SolidBrush(_pal.Green))
+                g.FillEllipse(bg, cx - 8f, cy - 8f, 16f, 16f);
+            UiIcons.DrawCheck(g, cx, cy, 12f, _pal.Panel);
+        }
+        else
+        {
+            UiIcons.DrawDownload(g, cx, cy, 16f, hover ? Color.White : _pal.Blue);
+            using var dot = new SolidBrush(_pal.Orange);
+            g.FillEllipse(dot, r.Right - 8f, r.Top + 4f, 6f, 6f);
+        }
+
+        if (!hover) return;
+        var text = downloaded ? "已下载 " + info.Tag + " · 点击安装"
+            : downloading ? "正在下载 " + (int)Math.Round(MathCompat.Clamp(_ctx.UpdateProgress, 0.0, 1.0) * 100) + "%"
+            : "新版本 " + info.Tag + " · 点击下载";
+        using var f = DrawUtil.Font(11.5f);
+        var tw = Measure(text, f);
+        var w = tw + 14f;
+        const float h = 24f;
+        var tip = new RectangleF(_updateRect.X - 6f - w, _updateRect.Y + (_updateRect.Height - h) / 2f, w, h);
+        DrawUtil.FillRound(g, tip, 5f, _pal.TipBg);
+        DrawUtil.DrawRound(g, new RectangleF(tip.X + 0.5f, tip.Y + 0.5f, tip.Width - 1f, tip.Height - 1f), 5f, _pal.TipBorder, 1f);
+        using var brush = new SolidBrush(_pal.Text);
+        using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(text, f, brush, tip, sf);
+    }
+
+    private void OnUpdateChanged()
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action(OnUpdateChanged)); } catch { }
+            return;
+        }
+        Invalidate();
     }
 
     private void DrawSummaryCard(Graphics g)
@@ -817,8 +892,9 @@ public sealed class PopupForm : Form
 
     private void LayoutAll()
     {
-        // 顶栏按钮
+        // 顶栏按钮：关闭 ✕ + 左侧更新按钮（有新版本才显示）
         _closeRect = new RectangleF(WinW - PadX - 28, (HeadH - 28) / 2f, 28, 28);
+        _updateRect = new RectangleF(_closeRect.X - 4f - 28f, _closeRect.Y, 28f, 28f);
 
         // 余额卡片
         _summaryRect = new RectangleF(PadX, HeadH + CardGap, WinW - PadX * 2, SummaryH);

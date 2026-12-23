@@ -68,6 +68,7 @@ C# / .NET Framework 4.8 WinForms（net48，系统自带免运行时），独立�
 - **任务栏监控组件**：贴在任务栏通知区旁（Win10 嵌入 `Shell_TrayWnd` 真正占位，Win11 退化为贴靠悬浮条），半透明底板，显示剩余 % + 今日消耗 + 最近 4 小时曲线；横向 / 竖向任务栏与宽高变化自适应；避让 Argus 等其它任务栏组件。设置页「组件样式」可独立开关 剩余百分比 / 今日消耗 / 曲线展示，三项全关即隐藏组件。
 - **悬停小面板 / 点击大面板**：悬停组件展开小面板，点击打开大面板；大面板右缘「总剩余」半边进度条，点击滑出密钥浮窗。
 - **其他**：托盘图标样式、开机自启、单实例、全局异常兜底（`%APPDATA%\BloodBarTray\crash.log`）。
+- **自动检查更新**：启动 5 秒后检查一次、之后每 60 分钟检查 GitHub Releases 最新版本；有新版本时大面板 / 小面板关闭按钮左侧出现更新提醒按钮（下载图标 + 橙点），点击下载安装包到临时目录，完成后询问是否立即退出并安装。
 
 ## 构建与自测
 
@@ -75,7 +76,7 @@ C# / .NET Framework 4.8 WinForms（net48，系统自带免运行时），独立�
 
 ```bash
 dotnet build tray/BloodBarTray.csproj -c Release
-./tray/bin/Release/net48/BloodBarTray.exe --selftest     # 无 UI 自检（191 项）
+./tray/bin/Release/net48/BloodBarTray.exe --selftest     # 无 UI 自检（214 项）
 node --test                                              # 扩展单测（32 项）
 ```
 

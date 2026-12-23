@@ -14,6 +14,8 @@ public sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _themeDark;
     private readonly System.Windows.Forms.Timer _timer;
     private readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 100 };
+    // 自动检查更新：启动 5 秒后首次检查，之后每 60 分钟一次
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 5000 };
     private readonly Control _ui;
     private readonly MessageWindow _msgWindow;
 
@@ -27,6 +29,13 @@ public sealed class TrayContext : ApplicationContext
     private bool _widgetVisible = true;
     private bool _exiting;
 
+    // 更新检查状态
+    private UpdateInfo? _update;
+    private bool _updateChecking;
+    private bool _updateDownloading;
+    private double _updateProgress;
+    private string? _updateInstallerPath;
+
     // 任务栏组件悬停状态
     private long _hoverEnterAt;
     private bool _hoverInWidget;
@@ -34,6 +43,20 @@ public sealed class TrayContext : ApplicationContext
     private int _hoverOutsideTicks;
 
     public AppState CurrentState { get; private set; }
+
+    /// <summary>发现的新版本（null = 暂无更新或未检查到）</summary>
+    public UpdateInfo? UpdateAvailable => _update;
+
+    public bool UpdateDownloading => _updateDownloading;
+
+    /// <summary>安装包已下载到本地（路径见 _updateInstallerPath）</summary>
+    public bool UpdateDownloaded => !string.IsNullOrEmpty(_updateInstallerPath) && File.Exists(_updateInstallerPath);
+
+    /// <summary>下载进度 0..1</summary>
+    public double UpdateProgress => _updateProgress;
+
+    /// <summary>更新状态 / 下载进度变化（UI 线程触发，面板刷新更新按钮）</summary>
+    public event Action? UpdateChanged;
 
     public TrayContext()
     {
@@ -105,6 +128,13 @@ public sealed class TrayContext : ApplicationContext
         _timer = new System.Windows.Forms.Timer();
         _timer.Tick += (_, __) => StartSample();
         _hoverTimer.Tick += HoverTick;
+
+        // 自动检查更新（--preview 截图模式不联网）
+        if (!Environment.GetCommandLineArgs().Any(a => a == "--preview"))
+        {
+            _updateTimer.Tick += (_, __) => OnUpdateTimerTick();
+            _updateTimer.Start();
+        }
 
         CreateWidget();
 
@@ -437,6 +467,157 @@ public sealed class TrayContext : ApplicationContext
         Apply(CurrentState);
     }
 
+    // ---------- 自动检查更新 ----------
+
+    private void OnUpdateTimerTick()
+    {
+        // 首次 5 秒后检查，之后切到 60 分钟周期
+        var period = UpdateChecker.CheckIntervalMinutes * 60000;
+        if (_updateTimer.Interval != period) _updateTimer.Interval = period;
+        StartUpdateCheck();
+    }
+
+    private void StartUpdateCheck()
+    {
+        if (_updateChecking || _updateDownloading) return;
+        _updateChecking = true;
+        _ = CheckUpdateAsync();
+    }
+
+    private async Task CheckUpdateAsync()
+    {
+        try
+        {
+            var info = await UpdateChecker.CheckAsync().ConfigureAwait(false);
+            _updateChecking = false;
+            if (info == null) return;
+            PostUi(() =>
+            {
+                // 下载中 / 已下载不覆盖当前版本信息
+                if (_updateDownloading || _updateInstallerPath != null) return;
+                if (_update != null && IsNotNewer(info, _update)) return;
+                _update = info;
+                UpdateChanged?.Invoke();
+            });
+        }
+        catch (Exception ex)
+        {
+            _updateChecking = false;
+            CrashLog.Write("UpdateCheck", ex);
+        }
+    }
+
+    private static bool IsNotNewer(UpdateInfo candidate, UpdateInfo existing)
+    {
+        var a = UpdateChecker.ParseVersion(candidate.Version);
+        var b = UpdateChecker.ParseVersion(existing.Version);
+        if (a == null || b == null) return false;
+        return a.CompareTo(b) <= 0;
+    }
+
+    /// <summary>点击面板顶栏的更新按钮：未下载则开始下载；已下载则询问是否立即安装</summary>
+    public void OnUpdateClicked()
+    {
+        if (_update == null || _updateDownloading) return;
+        if (UpdateDownloaded)
+        {
+            ConfirmInstall(_updateInstallerPath!);
+            return;
+        }
+        StartUpdateDownload(_update);
+    }
+
+    private void StartUpdateDownload(UpdateInfo info)
+    {
+        _updateDownloading = true;
+        _updateProgress = 0;
+        _updateInstallerPath = null;
+        UpdateChanged?.Invoke();
+        _ = DownloadUpdateAsync(info);
+    }
+
+    private async Task DownloadUpdateAsync(UpdateInfo info)
+    {
+        try
+        {
+            var path = await UpdateChecker.DownloadAsync(info, p => PostUi(() => SetUpdateProgress(p))).ConfigureAwait(false);
+            PostUi(() =>
+            {
+                _updateDownloading = false;
+                _updateProgress = 1;
+                _updateInstallerPath = path;
+                UpdateChanged?.Invoke();
+                ConfirmInstall(path);
+            });
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("UpdateDownload", ex);
+            PostUi(() =>
+            {
+                _updateDownloading = false;
+                _updateProgress = 0;
+                UpdateChanged?.Invoke();
+                ShowMessage("下载更新失败：" + ex.Message + "\n请稍后重试，或到 Release 页面手动下载。", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            });
+        }
+    }
+
+    private void SetUpdateProgress(double progress)
+    {
+        _updateProgress = MathCompat.Clamp(progress, 0.0, 1.0);
+        UpdateChanged?.Invoke();
+    }
+
+    private void ConfirmInstall(string installerPath)
+    {
+        var info = _update;
+        if (info == null) return;
+        var result = ShowMessage("新版本 " + info.Tag + " 已下载完成。\n\n是否立即退出并安装？", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (result != DialogResult.Yes) return;
+        try
+        {
+            UpdateChecker.LaunchInstaller(installerPath);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("UpdateInstall", ex);
+            ShowMessage("启动安装程序失败：" + ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        ExitApp();
+    }
+
+    private DialogResult ShowMessage(string text, MessageBoxButtons buttons, MessageBoxIcon icon)
+    {
+        var owner = _dashboard != null && !_dashboard.IsDisposed && _dashboard.Visible ? (IWin32Window)_dashboard : null;
+        return owner != null
+            ? MessageBox.Show(owner, text, "Genius Battery", buttons, icon)
+            : MessageBox.Show(text, "Genius Battery", buttons, icon);
+    }
+
+    /// <summary>后台线程把动作切回 UI 线程（控件可能已随退出销毁）</summary>
+    private void PostUi(Action action)
+    {
+        if (_ui.IsDisposed) return;
+        try
+        {
+            if (_ui.InvokeRequired) _ui.BeginInvoke(action);
+            else action();
+        }
+        catch
+        {
+            // 退出过程中忽略
+        }
+    }
+
+    /// <summary>预览截图用：模拟发现新版本（不发网络请求）</summary>
+    internal void SetUpdateForPreview(string tag)
+    {
+        _update = new UpdateInfo(tag, tag.TrimStart('v', 'V'), "", "");
+        UpdateChanged?.Invoke();
+    }
+
     // ---------- 面板 / 设置窗 ----------
 
     private PopupForm EnsurePopup()
@@ -569,6 +750,8 @@ public sealed class TrayContext : ApplicationContext
             Application.Idle -= OnFirstIdle;
             _hoverTimer.Stop();
             _timer.Stop();
+            _updateTimer.Stop();
+            _updateTimer.Dispose();
             _popup?.Close();
             _dashboard?.Close();
             _settings?.Close();
