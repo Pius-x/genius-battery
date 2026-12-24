@@ -188,6 +188,7 @@ public sealed class TaskbarWidget : Form
     private int _placedW;
     private int _placedH;
     private bool _placedEmbedded;
+    private IntPtr _argusMonitor;
     private bool _taskbarLight;
     private int _lastW;
     private int _lastH;
@@ -527,18 +528,33 @@ public sealed class TaskbarWidget : Form
     private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
 
     /// <summary>收集任务栏上其它第三方组件（如 Argus 的 CPU/内存块）的屏幕矩形，放置时避让</summary>
-    private static List<Rectangle> OtherComponents(IntPtr hTaskbar)
+    private List<Rectangle> OtherComponents(IntPtr hTaskbar)
     {
+        // 开始菜单展开时 Argus 可能脱离任务栏子窗口树。跟踪同一窗口的实时位置，退出后不保留旧占位。
+        const string argusClass = "ArgusTaskbarMonitor";
+        if (!IsWindow(_argusMonitor))
+        {
+            _argusMonitor = FindWindowEx(hTaskbar, IntPtr.Zero, argusClass, null);
+            if (_argusMonitor == IntPtr.Zero) _argusMonitor = FindWindow(argusClass, null);
+        }
+
         var list = new List<Rectangle>();
         GetWindowThreadProcessId(hTaskbar, out var explorerPid);
-        EnumChildWindows(hTaskbar, (h, _) =>
+
+        void AddVisibleComponent(IntPtr h)
         {
             GetWindowThreadProcessId(h, out var pid);
-            if (pid == explorerPid || pid == SelfPid) return true;
-            if (!IsWindowVisible(h)) return true;
+            if (pid == explorerPid || pid == SelfPid) return;
             var r = RectOf(h);
-            if (r.Width < 24 || r.Height < 24) return true;
+            if (!IsWindowVisible(h)) return;
+            if (r.Width < 24 || r.Height < 24) return;
             list.Add(r);
+        }
+
+        if (_argusMonitor != IntPtr.Zero) AddVisibleComponent(_argusMonitor);
+        EnumChildWindows(hTaskbar, (h, _) =>
+        {
+            if (h != _argusMonitor) AddVisibleComponent(h);
             return true;
         }, IntPtr.Zero);
         return list;
