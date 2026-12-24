@@ -40,7 +40,7 @@ public sealed class PopupForm : Form
     private readonly System.Windows.Forms.Timer _spinTimer = new() { Interval = 30 };
     private readonly System.Windows.Forms.Timer _doneTimer = new() { Interval = 3000 };
 
-    private enum Hit { None, Close, Update, Refresh, Settings, TabCurve, TabStats, Prev, Next, Today, Range7, Range14, Range30 }
+    private enum Hit { None, Close, Update, Error, Refresh, Settings, TabCurve, TabStats, Prev, Next, Today, Range7, Range14, Range30 }
     private Hit _hover = Hit.None;
 
     private readonly ChartPanel _curveChart = new();
@@ -48,7 +48,7 @@ public sealed class PopupForm : Form
 
     // 布局矩形（逻辑像素；绘制前 g.ScaleTransform(_scale)，命中检测把鼠标坐标除以 _scale）
     private RectangleF _summaryRect, _chartCardRect;
-    private RectangleF _closeRect, _updateRect, _refreshRect, _settingsRect;
+    private RectangleF _closeRect, _updateRect, _errorRect, _refreshRect, _settingsRect;
     private RectangleF _tabCurveRect, _tabStatsRect;
     private RectangleF _prevRect, _nextRect, _todayRect, _dayRect;
     private RectangleF _range7Rect, _range14Rect, _range30Rect;
@@ -349,6 +349,7 @@ public sealed class PopupForm : Form
         var isCurve = _tab == "curve";
         if (_closeRect.Contains(x, y)) return Hit.Close;
         if (_ctx.UpdateAvailable != null && _updateRect.Contains(x, y)) return Hit.Update;
+        if (_errorRect.Contains(x, y)) return Hit.Error;
         if (_refreshRect.Contains(x, y)) return Hit.Refresh;
         if (_settingsRect.Contains(x, y)) return Hit.Settings;
         if (_tabCurveRect.Contains(x, y)) return Hit.TabCurve;
@@ -396,6 +397,9 @@ public sealed class PopupForm : Form
                 break;
             case Hit.Update:
                 _ctx.OnUpdateClicked();
+                break;
+            case Hit.Error:
+                ShowFailureDetails();
                 break;
             case Hit.Refresh:
                 _ = DoRefreshAsync();
@@ -454,11 +458,7 @@ public sealed class PopupForm : Form
                 _curveChart.ShowEmpty("尚未配置密钥", _pal, _pal.Bg);
                 return;
             }
-            if (rec != null && !rec.Ok)
-            {
-                _curveChart.ShowEmpty("采样失败，暂无曲线", _pal, _pal.Bg);
-                return;
-            }
+            // 采样失败不清空已有曲线：history 未受影响，照常展示；失败详情由顶栏感叹号提示
             var series = SeriesFor(_dayOffset);
             if (series.Count == 0)
             {
@@ -470,7 +470,7 @@ public sealed class PopupForm : Form
             var ymax = Math.Ceiling(maxV / step) * step;
             if (ymax <= 0) ymax = step;
             var expected = _dayOffset == 0 ? Algorithms.VisibleExpectedDaily(rec, ymax, DateTime.Now) : null;
-            var pct = rec != null && rec.Ok ? (int)Math.Round(rec.Pct ?? 50) : 50;
+            var pct = rec != null && rec.HasData ? (int)Math.Round(rec.Pct ?? 50) : 50;
             _curveChart.SetCurve(series, TierColor(pct), expected, _pal, _pal.Bg);
             return;
         }
@@ -480,11 +480,7 @@ public sealed class PopupForm : Form
             _barChart.ShowEmpty("尚未配置密钥", _pal, _pal.Bg);
             return;
         }
-        if (rec != null && !rec.Ok)
-        {
-            _barChart.ShowEmpty("采样失败，暂无历史数据", _pal, _pal.Bg);
-            return;
-        }
+        // 采样失败不清空已有统计：按 history 照常画（今日柱用保留的 today 旧值）
         if (rec == null)
         {
             _barChart.ShowEmpty("暂无历史数据", _pal, _pal.Bg);
@@ -529,7 +525,7 @@ public sealed class PopupForm : Form
     private void DrawHead(Graphics g)
     {
         var rec = CurrentRecord();
-        var hasRec = rec != null && rec.Ok;
+        var hasRec = rec != null && rec.HasData;
         var pct = hasRec ? (rec!.Exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : 0;
         var ringColor = hasRec ? (rec!.Exhausted ? _pal.Red : TierColor(pct)) : _pal.LineStrong;
 
@@ -554,8 +550,9 @@ public sealed class PopupForm : Form
             DrawVersionTag(g, 46f + Measure("Genius Battery", f) + 6f, HeadH / 2f, fTag);
         }
 
-        // 更新提醒按钮（关闭按钮左侧，有新版本才显示）
+        // 更新提醒按钮（关闭按钮左侧，有新版本才显示）+ 采样失败感叹号（更新按钮左侧）
         DrawUpdateButton(g);
+        DrawErrorButton(g);
 
         // 关闭按钮（28×28 线性 ✕）
         var closeHover = _hover == Hit.Close;
@@ -637,6 +634,64 @@ public sealed class PopupForm : Form
         g.DrawString(text, f, brush, tip, sf);
     }
 
+    /// <summary>顶栏采样失败感叹号（当前密钥 ok=false 时显示，位于更新按钮左侧）：红圆底 + 白色 !；悬停显示失败原因气泡</summary>
+    private void DrawErrorButton(Graphics g)
+    {
+        var rec = CurrentRecord();
+        if (rec == null || rec.Ok || _errorRect.Width <= 0) return;
+        var r = _errorRect;
+        var cx = r.X + r.Width / 2f;
+        var cy = r.Y + r.Height / 2f;
+        var hover = _hover == Hit.Error;
+        if (hover) DrawUtil.FillRound(g, r, 6f, Color.FromArgb(64, _pal.Red));
+        using (var bg = new SolidBrush(_pal.Red))
+            g.FillEllipse(bg, cx - 8f, cy - 8f, 16f, 16f);
+        UiIcons.DrawAlert(g, cx, cy, 12f, Color.White);
+        if (hover) DrawErrorTooltip(g, rec);
+    }
+
+    /// <summary>失败原因悬停气泡：放在感叹号左侧，按 260px 宽换行（最多 3 行，完整内容点击查看）</summary>
+    private void DrawErrorTooltip(Graphics g, LatestRecord rec)
+    {
+        using var f = DrawUtil.Font(11.5f);
+        var lines = DrawUtil.WrapLines("采样失败：" + (string.IsNullOrEmpty(rec.Err) ? "未知错误" : rec.Err), f, 260f, 3);
+        if (lines.Count == 0) return;
+        var tw = 0f;
+        foreach (var line in lines) tw = Math.Max(tw, Measure(line, f));
+        var w = tw + 14f;
+        const float lineH = 16f;
+        var h = lines.Count * lineH + 10f;
+        // 小面板顶栏左侧是标题：气泡放在感叹号正下方并右对齐，避免盖住「Genius Battery」标题
+        var rect = new RectangleF(_errorRect.Right - w, _errorRect.Bottom + 2f, w, h);
+        if (rect.X < 4f) rect.X = 4f;
+        DrawUtil.FillRound(g, rect, 5f, _pal.TipBg);
+        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 5f, _pal.TipBorder, 1f);
+        using var brush = new SolidBrush(_pal.Text);
+        using var sf = DrawUtil.Typo();
+        for (var i = 0; i < lines.Count; i++)
+            g.DrawString(lines[i], f, brush, new RectangleF(rect.X + 7f, rect.Y + 5f + i * lineH, w - 14f, lineH), sf);
+    }
+
+    /// <summary>供预览截图使用：强制显示感叹号悬停气泡</summary>
+    internal void SetErrorHoverForPreview(bool hover)
+    {
+        _hover = hover ? Hit.Error : Hit.None;
+        Invalidate();
+    }
+
+    /// <summary>点击感叹号：弹窗展示采样失败的完整原因与发生时间</summary>
+    private void ShowFailureDetails()
+    {
+        var rec = CurrentRecord();
+        if (rec == null) return;
+        var at = rec.At > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(rec.At).LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")
+            : "—";
+        var text = "采样失败\n\n原因：" + (string.IsNullOrEmpty(rec.Err) ? "未知错误" : rec.Err) + "\n时间：" + at;
+        if (rec.HasData) text += "\n\n面板仍显示上次成功的数据。";
+        MessageBox.Show(this, text, "Genius Battery", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
     private void OnUpdateChanged()
     {
         if (IsDisposed) return;
@@ -645,6 +700,7 @@ public sealed class PopupForm : Form
             try { BeginInvoke(new Action(OnUpdateChanged)); } catch { }
             return;
         }
+        LayoutAll();
         Invalidate();
     }
 
@@ -673,7 +729,7 @@ public sealed class PopupForm : Form
         var limitText = "—";
         var limitSub = "";
 
-        if (hasKey && rec != null && rec.Ok && rec.Exhausted)
+        if (hasKey && rec != null && rec.HasData && rec.Exhausted)
         {
             pct = 0;
             bigText = "0%";
@@ -683,8 +739,9 @@ public sealed class PopupForm : Form
             remainUnit = " / " + total + " 元";
             remainColor = _pal.Red;
         }
-        else if (hasKey && rec != null && rec.Ok)
+        else if (hasKey && rec != null && (rec.HasData || rec.Ok))
         {
+            // 采样失败但保留了上次成功读数时照常展示（HasData）；从未成功过才走下面的「!」
             var v = MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
             pct = v;
             bigText = v + "%";
@@ -699,7 +756,7 @@ public sealed class PopupForm : Form
             bigColor = _pal.Red;
         }
 
-        if (hasKey && rec != null && rec.Ok)
+        if (hasKey && rec != null && (rec.HasData || rec.Ok))
         {
             usedText = rec.Used is double u ? FmtYuan(u) : "—";
             todayText = rec.Today is double td ? "+" + FmtYuan(td) : "—";
@@ -767,7 +824,7 @@ public sealed class PopupForm : Form
         using var bLbl = new SolidBrush(_pal.Muted);
         using var bVal = new SolidBrush(_pal.Text);
         DrawMetric(g, typo, fLbl, fVal, fSmall, bLbl, bVal, mainX, m1, metricW, "剩余",
-            hasKey && rec != null && rec.Ok ? FmtYuan(rec.Exhausted ? 0 : rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0))) : "—", "");
+            hasKey && rec != null && (rec.HasData || rec.Ok) ? FmtYuan(rec.Exhausted ? 0 : rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0))) : "—", "");
         DrawMetric(g, typo, fLbl, fVal, fSmall, bLbl, bVal, mainX + metricW + metricGap, m1, metricW, "已用", usedText, "");
         DrawMetric(g, typo, fLbl, fVal, fSmall, bLbl, bVal, mainX, m2, metricW, "今日消耗", todayText, "");
         DrawMetric(g, typo, fLbl, fVal, fSmall, bLbl, bVal, mainX + metricW + metricGap, m2, metricW, "今日上限", limitText, limitSub);
@@ -908,9 +965,22 @@ public sealed class PopupForm : Form
 
     private void LayoutAll()
     {
-        // 顶栏按钮：关闭 ✕ + 左侧更新按钮（有新版本才显示）
+        // 顶栏按钮：关闭 ✕ + 左侧更新按钮（有新版本才显示）+ 采样失败感叹号（当前密钥失败时显示，在更新按钮左侧）
         _closeRect = new RectangleF(WinW - PadX - 28, (HeadH - 28) / 2f, 28, 28);
-        _updateRect = new RectangleF(_closeRect.X - 4f - 28f, _closeRect.Y, 28f, 28f);
+        var headerLeft = _closeRect.X;
+        if (_ctx.UpdateAvailable != null)
+        {
+            _updateRect = new RectangleF(headerLeft - 4f - 28f, _closeRect.Y, 28f, 28f);
+            headerLeft = _updateRect.X;
+        }
+        else
+        {
+            _updateRect = RectangleF.Empty;
+        }
+        var curRec = CurrentRecord();
+        _errorRect = curRec != null && !curRec.Ok
+            ? new RectangleF(headerLeft - 4f - 28f, _closeRect.Y, 28f, 28f)
+            : RectangleF.Empty;
 
         // 余额卡片
         _summaryRect = new RectangleF(PadX, HeadH + CardGap, WinW - PadX * 2, SummaryH);

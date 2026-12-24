@@ -20,7 +20,9 @@ export function workdaysFromToday(date = new Date()) {
 // 「剩余 + 今日已用」= 今天开始前的余额，同一天内不变 → 今日上限当天固定；
 // 跨天时按最新余额与剩余工作日数重算。
 export function expectedDaily(rec, date = new Date()) {
-  if (!rec || rec.ok !== true || rec.exhausted === true || !(rec.total > 0)) return null;
+  if (!rec || rec.exhausted === true || !(rec.total > 0)) return null;
+  // 采样失败但保留了上次成功读数（used / pct 仍在）时仍按旧读数算，不因失败把参考线弄没
+  if (rec.ok !== true && !(typeof rec.used === 'number' && typeof rec.pct === 'number')) return null;
   const workdaysLeft = workdaysFromToday(date);
   if (workdaysLeft <= 0) return null;
   const remain = typeof rec.remain === 'number' ? Math.max(0, rec.remain) : Math.max(0, rec.total - rec.used);

@@ -79,6 +79,16 @@ function currentRecord() {
   if (!app.selectedKeyId || !app.store) return null;
   return app.store.latest[app.selectedKeyId] || null;
 }
+// 是否有可展示的成功读数（采样失败时 recordSample 会保留上次成功的 used/total/remain/pct/today，只是 ok=false）
+function hasData(rec) {
+  return !!(
+    rec &&
+    typeof rec.used === 'number' &&
+    typeof rec.total === 'number' &&
+    rec.total > 0 &&
+    typeof rec.pct === 'number'
+  );
+}
 function currentHistory() {
   if (!app.selectedKeyId || !app.store) return {};
   return app.store.history[app.selectedKeyId] || {};
@@ -192,7 +202,7 @@ function drawCurve(series, rec, showExpected) {
   const C = chartPalette();
   // 今日上限线只在「当天用量尺度已到该层级」（ymax 已覆盖今日上限）时展示；不因参考线改变 ymax
   const exp = showExpected ? visibleExpectedDaily(rec, ymax, new Date()) : null;
-  const pct = rec && rec.ok === true ? rec.pct : 50;
+  const pct = rec && (rec.ok === true || hasData(rec)) ? rec.pct : 50;
   const color = tierColor(pct, C);
 
   let s =
@@ -407,7 +417,8 @@ function renderHero(rec) {
     return;
   }
 
-  if (!rec || rec.ok !== true) {
+  // 采样失败但保留了上次成功读数时照常展示（hasData），从未成功过才显示占位 —
+  if (!rec || (rec.ok !== true && !hasData(rec))) {
     $('ringArc').style.stroke = 'var(--line)';
     $('ringArc').setAttribute('stroke-dashoffset', '175.9');
     $('ringPct').textContent = '—';
@@ -442,10 +453,7 @@ function renderCurve(rec) {
     showChartEmpty('尚未配置密钥');
     return;
   }
-  if (rec && rec.ok === false) {
-    showChartEmpty('采样失败，暂无曲线');
-    return;
-  }
+  // 采样失败不清空已有曲线：history 未受影响，照常展示；失败原因由顶部错误条提示
   const series = seriesFor(off);
   if (!series.length) {
     showChartEmpty('当日暂无采样');
@@ -471,10 +479,7 @@ function renderStats(rec) {
     showEmptyState('尚未配置密钥');
     return;
   }
-  if (rec && rec.ok === false) {
-    showEmptyState('采样失败，暂无历史数据');
-    return;
-  }
+  // 采样失败不清空已有统计：按 history 照常画（今日柱用保留的 today 旧值）
   if (!rec) {
     showEmptyState('暂无历史数据');
     return;

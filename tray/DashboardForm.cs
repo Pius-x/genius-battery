@@ -81,7 +81,7 @@ public sealed class DashboardForm : Form
     private int _flyoutHoverRow = -1;
 
     // 悬停状态
-    private bool _hoverClose, _hoverRefresh, _hoverSettings, _hoverDay, _hoverSide, _hoverUpdate;
+    private bool _hoverClose, _hoverRefresh, _hoverSettings, _hoverDay, _hoverSide, _hoverUpdate, _hoverError;
     private int _hoverTab = -1, _hoverNav = -1, _hoverRange = -1;
 
     // 运行期布局（逻辑像素）
@@ -93,6 +93,7 @@ public sealed class DashboardForm : Form
     private RectangleF _refreshRect;
     private RectangleF _closeRect;
     private RectangleF _updateRect;
+    private RectangleF _errorRect;    // 顶栏采样失败感叹号（当前密钥 ok=false 时显示，位于更新按钮左侧）
     private RectangleF _sideRect;      // 右缘总剩余进度条（默认宽 22，贴右边缘垂直居中）
     private RectangleF _settingsRect;
     private RectangleF _tabCurveRect;
@@ -411,7 +412,7 @@ public sealed class DashboardForm : Form
 
     private static int SortPct(LatestRecord? rec)
     {
-        if (rec == null || !rec.Ok) return 101;
+        if (rec == null || !rec.HasData) return 101;
         if (rec.Exhausted) return 0;
         return MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
     }
@@ -652,7 +653,7 @@ public sealed class DashboardForm : Form
 
             if (ly >= HeaderH) return;
             // 顶栏交互按钮不触发窗口拖动
-            if (_closeRect.Contains(lx, ly) || _updateRect.Contains(lx, ly)) return;
+            if (_closeRect.Contains(lx, ly) || _updateRect.Contains(lx, ly) || _errorRect.Contains(lx, ly)) return;
             // 无边框窗口：标题栏区域交给系统拖动
             ReleaseCapture();
             SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
@@ -926,6 +927,11 @@ public sealed class DashboardForm : Form
             _ctx.OnUpdateClicked();
             return;
         }
+        if (_errorRect.Contains(lx, ly))
+        {
+            ShowFailureDetails();
+            return;
+        }
         if (_closeRect.Contains(lx, ly))
         {
             HideAnimated();
@@ -1001,9 +1007,9 @@ public sealed class DashboardForm : Form
         if (_flyoutOpen)
         {
             // 浮窗展开时右缘进度条隐藏，清空主窗悬停态
-            if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverUpdate
+            if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverUpdate && !_hoverError
                 && _hoverTab < 0 && _hoverNav < 0 && _hoverRange < 0) return;
-            _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = _hoverUpdate = false;
+            _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = _hoverUpdate = _hoverError = false;
             _hoverTab = _hoverNav = _hoverRange = -1;
             Cursor = Cursors.Default;
             Invalidate();
@@ -1012,6 +1018,7 @@ public sealed class DashboardForm : Form
 
         var hClose = _closeRect.Contains(lx, ly);
         var hUpdate = _ctx.UpdateAvailable != null && _updateRect.Contains(lx, ly);
+        var hError = _errorRect.Contains(lx, ly);
         var hRefresh = _refreshState == RefreshState.Idle && _refreshRect.Contains(lx, ly);
         var hSettings = _settingsRect.Contains(lx, ly);
         var hSide = _entries.Count >= 2 && _sideRect.Contains(lx, ly);
@@ -1035,7 +1042,7 @@ public sealed class DashboardForm : Form
         var hDay = _tab == "curve" && _dayOffset > 0 && _dayRect.Contains(lx, ly);
 
         if (hClose == _hoverClose && hRefresh == _hoverRefresh && hSettings == _hoverSettings
-            && hUpdate == _hoverUpdate
+            && hUpdate == _hoverUpdate && hError == _hoverError
             && hSide == _hoverSide
             && hTab == _hoverTab && hNav == _hoverNav && hRange == _hoverRange && hDay == _hoverDay)
             return;
@@ -1044,29 +1051,30 @@ public sealed class DashboardForm : Form
         _hoverRefresh = hRefresh;
         _hoverSettings = hSettings;
         _hoverUpdate = hUpdate;
+        _hoverError = hError;
         _hoverSide = hSide;
         _hoverDay = hDay;
         _hoverTab = hTab;
         _hoverNav = hNav;
         _hoverRange = hRange;
 
-        var clickable = hClose || hRefresh || hSettings || hUpdate || hSide || hTab >= 0 || hNav >= 0 || hRange >= 0 || hDay;
+        var clickable = hClose || hRefresh || hSettings || hUpdate || hError || hSide || hTab >= 0 || hNav >= 0 || hRange >= 0 || hDay;
         Cursor = clickable ? Cursors.Hand : Cursors.Default;
         Invalidate();
     }
 
     private void ClearHover()
     {
-        if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverUpdate
+        if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverUpdate && !_hoverError
             && _hoverTab < 0 && _hoverNav < 0 && _hoverRange < 0)
             return;
-        _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = _hoverUpdate = false;
+        _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = _hoverUpdate = _hoverError = false;
         _hoverTab = _hoverNav = _hoverRange = -1;
         Cursor = Cursors.Default;
         Invalidate();
     }
 
-    /// <summary>更新状态变化（找到新版本 / 下载进度 / 下载完成）：刷新顶栏更新按钮</summary>
+    /// <summary>更新状态变化（找到新版本 / 下载进度 / 下载完成）：刷新顶栏更新按钮并重算按钮位置</summary>
     private void OnUpdateChanged()
     {
         if (IsDisposed) return;
@@ -1075,6 +1083,7 @@ public sealed class DashboardForm : Form
             try { BeginInvoke(new Action(OnUpdateChanged)); } catch { }
             return;
         }
+        LayoutAll();
         Invalidate();
         RecomputeHover();
     }
@@ -1154,12 +1163,7 @@ public sealed class DashboardForm : Form
             _chartInfo = "";
             return;
         }
-        if (rec != null && !rec.Ok)
-        {
-            _curveChart.ShowEmpty("采样失败，暂无曲线", _pal, _pal.Bg);
-            _chartInfo = "";
-            return;
-        }
+        // 采样失败不清空已有曲线：history 未受影响，照常展示；失败详情由顶栏感叹号提示
         var series = SeriesFor(_dayOffset);
         if (series.Count == 0)
         {
@@ -1173,7 +1177,7 @@ public sealed class DashboardForm : Form
         var ymax = Math.Ceiling(maxV / step) * step;
         if (ymax <= 0) ymax = step;
         var expected = _dayOffset == 0 ? Algorithms.VisibleExpectedDaily(rec, ymax, DateTime.Now) : null;
-        var pct = rec != null && rec.Ok ? rec.Pct ?? 50 : 50;
+        var pct = rec != null && rec.HasData ? rec.Pct ?? 50 : 50;
         var color = TierColor((int)Math.Round(pct));
         _curveChart.SetCurve(series, color, expected, _pal, _pal.Bg);
 
@@ -1200,12 +1204,7 @@ public sealed class DashboardForm : Form
             _chartInfo = "";
             return;
         }
-        if (rec != null && !rec.Ok)
-        {
-            _barChart.ShowEmpty("采样失败，暂无历史数据", _pal, _pal.Bg);
-            _chartInfo = "";
-            return;
-        }
+        // 采样失败不清空已有统计：按 history 照常画（今日柱用保留的 today 旧值）
         if (rec == null)
         {
             _barChart.ShowEmpty("暂无历史数据", _pal, _pal.Bg);
@@ -1253,9 +1252,23 @@ public sealed class DashboardForm : Form
         var chartTop = bodyTop + SummaryH + CardGap;           // 264
         _chartCardRect = new RectangleF(bodyX, chartTop, bodyW, bodyBottom - chartTop);
 
-        // 顶栏按钮：关闭 ✕ + 左侧更新按钮（发现新版本时才显示）；多密钥时大面板右缘中部出现「总剩余」半边进度条
+        // 顶栏按钮：关闭 ✕ + 左侧更新按钮（发现新版本时才显示）+ 采样失败感叹号（当前密钥失败时显示，在更新按钮左侧）
+        // 多密钥时大面板右缘中部出现「总剩余」半边进度条
         _closeRect = new RectangleF(WinW - PadX - 32, (HeaderH - 32) / 2f, 32, 32);
-        _updateRect = new RectangleF(_closeRect.X - 6f - 32f, _closeRect.Y, 32f, 32f);
+        var headerLeft = _closeRect.X;
+        if (_ctx.UpdateAvailable != null)
+        {
+            _updateRect = new RectangleF(headerLeft - 6f - 32f, _closeRect.Y, 32f, 32f);
+            headerLeft = _updateRect.X;
+        }
+        else
+        {
+            _updateRect = RectangleF.Empty;
+        }
+        var curRec = CurrentRecord();
+        _errorRect = curRec != null && !curRec.Ok
+            ? new RectangleF(headerLeft - 6f - 32f, _closeRect.Y, 32f, 32f)
+            : RectangleF.Empty;
         _sideRect = _entries.Count >= 2
             ? new RectangleF(WinW - 1f - SideW, (WinH - SideH) / 2f, SideW, SideH)
             : RectangleF.Empty;
@@ -1367,7 +1380,7 @@ public sealed class DashboardForm : Form
     private void DrawHeader(Graphics g)
     {
         var rec = CurrentRecord();
-        var hasData = rec != null && rec.Ok;
+        var hasData = rec != null && rec.HasData;
         var pct = hasData ? (rec!.Exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : 0;
 
         // 品牌小圆环（22×22 视口：中心 PadX+8, HeaderH/2, r=6.5, 环宽 2.6）
@@ -1392,10 +1405,67 @@ public sealed class DashboardForm : Form
         DrawVersionTag(g, titleX + Measure("Genius Battery", fTitle) + 7f, HeaderH / 2f);
 
         DrawUpdateButton(g);
+        DrawErrorButton(g);
         DrawCloseButton(g);
 
         using var sep = new Pen(_pal.Line, 1f);
         g.DrawLine(sep, 0, HeaderH - 0.5f, WinW, HeaderH - 0.5f);
+    }
+
+    /// <summary>顶栏采样失败感叹号（当前密钥 ok=false 时显示，位于更新按钮左侧）：红圆底 + 白色 !；悬停显示失败原因气泡</summary>
+    private void DrawErrorButton(Graphics g)
+    {
+        var rec = CurrentRecord();
+        if (rec == null || rec.Ok || _errorRect.Width <= 0) return;
+        var r = _errorRect;
+        var cx = r.X + r.Width / 2f;
+        var cy = r.Y + r.Height / 2f;
+        if (_hoverError) DrawUtil.FillRound(g, r, 7f, Color.FromArgb(64, _pal.Red));
+        using (var bg = new SolidBrush(_pal.Red))
+            g.FillEllipse(bg, cx - 9f, cy - 9f, 18f, 18f);
+        UiIcons.DrawAlert(g, cx, cy, 13f, Color.White);
+        if (_hoverError) DrawErrorTooltip(g, rec);
+    }
+
+    /// <summary>失败原因悬停气泡：放在感叹号左侧，按 320px 宽换行（最多 3 行，完整内容点击查看）</summary>
+    private void DrawErrorTooltip(Graphics g, LatestRecord rec)
+    {
+        using var f = DrawUtil.Font(12f);
+        var lines = DrawUtil.WrapLines("采样失败：" + (string.IsNullOrEmpty(rec.Err) ? "未知错误" : rec.Err), f, 320f, 3);
+        if (lines.Count == 0) return;
+        var tw = 0f;
+        foreach (var line in lines) tw = Math.Max(tw, Measure(line, f));
+        var w = tw + 16f;
+        const float lineH = 17f;
+        var h = lines.Count * lineH + 10f;
+        var rect = new RectangleF(_errorRect.X - 8f - w, _errorRect.Y + (_errorRect.Height - h) / 2f, w, h);
+        if (rect.X < 4f) rect.X = 4f;
+        DrawUtil.FillRound(g, rect, 5f, _pal.TipBg);
+        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 5f, _pal.TipBorder, 1f);
+        using var brush = new SolidBrush(_pal.Text);
+        using var sf = DrawUtil.Typo();
+        for (var i = 0; i < lines.Count; i++)
+            g.DrawString(lines[i], f, brush, new RectangleF(rect.X + 8f, rect.Y + 5f + i * lineH, w - 16f, lineH), sf);
+    }
+
+    /// <summary>供预览截图使用：强制显示感叹号悬停气泡</summary>
+    internal void SetErrorHoverForPreview(bool hover)
+    {
+        _hoverError = hover;
+        Invalidate();
+    }
+
+    /// <summary>点击感叹号：弹窗展示采样失败的完整原因与发生时间</summary>
+    private void ShowFailureDetails()
+    {
+        var rec = CurrentRecord();
+        if (rec == null) return;
+        var at = rec.At > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(rec.At).LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")
+            : "—";
+        var text = "采样失败\n\n原因：" + (string.IsNullOrEmpty(rec.Err) ? "未知错误" : rec.Err) + "\n时间：" + at;
+        if (rec.HasData) text += "\n\n面板仍显示上次成功的数据。";
+        MessageBox.Show(this, text, "Genius Battery", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     /// <summary>标题右侧的版本号小标签（圆角胶囊：Panel2 底 + Line 细边 + Muted 字；开发构建显示 dev）</summary>
@@ -1596,7 +1666,8 @@ public sealed class DashboardForm : Form
 
         var rec = CurrentRecord();
         var hasKey = !string.IsNullOrEmpty(_selectedKeyId);
-        var ok = hasKey && rec != null && rec.Ok;
+        // 采样失败但保留了上次成功读数时照常展示（ok 表示「有数据」，exhausted 只在真实 ok 记录下成立）
+        var ok = hasKey && rec != null && rec.HasData;
         var exhausted = ok && rec!.Exhausted;
         var pct = ok ? (exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec!.Pct ?? 0), 0, 100)) : -1;
 
@@ -1887,7 +1958,8 @@ public sealed class DashboardForm : Form
                 if (selected) DrawUtil.FillRound(g, row, 6f, _pal.PanelActive);
                 else if (i == _flyoutHoverRow) DrawUtil.FillRound(g, row, 6f, _pal.Panel2);
 
-                var pct = rec != null && rec.Ok ? (rec.Exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : -1;
+                // 采样失败但保留了上次成功读数时照常显示旧余额与档位色；从未成功过才显示「失败」
+                var pct = rec != null && rec.HasData ? (rec.Exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : -1;
                 var dotColor = pct >= 0 ? TierColor(pct) : _pal.LineStrong;
                 using (var bDot = new SolidBrush(dotColor))
                     g.FillEllipse(bDot, row.X + 10f, row.Y + 12f, 9f, 9f);
@@ -1898,9 +1970,9 @@ public sealed class DashboardForm : Form
                 {
                     val = "—";
                 }
-                else if (!rec.Ok)
+                else if (!rec.HasData)
                 {
-                    val = "失败";
+                    val = rec.Ok ? "—" : "失败";
                 }
                 else
                 {

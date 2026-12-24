@@ -59,6 +59,13 @@ public sealed class LatestRecord
     public string Day { get; set; } = "";
     public long At { get; set; }
     public string? Err { get; set; }
+
+    /// <summary>
+    /// 是否有可展示的成功读数（含采样失败但保留了上次成功读数的记录）。
+    /// 采样失败只把 Ok 置 false 并写入 Err / At，Used / Total / Remain / Pct / Today 仍是上次成功值，面板照常展示。
+    /// </summary>
+    [JsonIgnore]
+    public bool HasData => Used is double && Total is double t && t > 0 && Pct is double;
 }
 
 public sealed class HistoryPoint

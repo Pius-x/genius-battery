@@ -94,6 +94,40 @@ public static class DrawUtil
         if (glow is { A: > 0 } inner)
             DrawRound(g, new RectangleF(2f, 2f, w - 4f, h - 4f), Math.Max(0f, radius - 2f), inner, 1f);
     }
+
+    /// <summary>
+    /// 按最大像素宽度把文本折成多行（逐字符折行，保留原文中的换行；maxLines > 0 时超出部分截断并在末行加省略号）。
+    /// 用于错误提示气泡：错误信息可能很长（HTTP 报错 / URL），需要多行完整展示。
+    /// </summary>
+    public static List<string> WrapLines(string text, Font font, float maxWidth, int maxLines = 0)
+    {
+        var lines = new List<string>();
+        if (string.IsNullOrEmpty(text)) return lines;
+        foreach (var para in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            var cur = "";
+            foreach (var ch in para)
+            {
+                var next = cur + ch;
+                if (cur.Length > 0 && TextCompat.MeasureWidthNoPadding(next, font) > maxWidth)
+                {
+                    lines.Add(cur);
+                    cur = ch.ToString();
+                }
+                else
+                {
+                    cur = next;
+                }
+            }
+            lines.Add(cur);
+        }
+        if (maxLines > 0 && lines.Count > maxLines)
+        {
+            lines = lines.Take(maxLines).ToList();
+            lines[^1] = lines[^1].TrimEnd() + "…";
+        }
+        return lines;
+    }
 }
 
 /// <summary>

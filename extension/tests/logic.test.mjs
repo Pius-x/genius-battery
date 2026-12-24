@@ -312,6 +312,9 @@ test('stats: 含今天剩余工作日与今日上限（滚动版）', () => {
   assert.equal(round(expectedDaily(nextDay, new Date(2026, 11, 19)).daily, 2), 33.44);
 
   assert.equal(expectedDaily({ ok: false }, new Date(2026, 11, 18)), null);
+  // 采样失败但保留了上次成功读数（used/total/pct 仍在）→ 仍按旧读数计算
+  const failedOld = { ok: false, total: 501, used: 185.4, remain: 315.6, pct: 63, today: 12.3, err: 'HTTP 500' };
+  assert.equal(round(expectedDaily(failedOld, new Date(2026, 11, 18)).daily, 2), 32.79);
   assert.equal(expectedDaily({ ok: true, exhausted: true, total: 501, remain: 0, pct: 0 }, new Date(2026, 11, 18)), null);
   // 2026-05-31 周日：从今天起到月底已无工作日 → 不计算
   assert.equal(expectedDaily({ ok: true, total: 501, used: 185.4, remain: 315.6 }, new Date(2026, 4, 31)), null);

@@ -195,6 +195,7 @@ internal static class Preview
             Application.DoEvents();
             Thread.Sleep(30);
         }
+        if (tab.Contains("errhover")) popup.SetErrorHoverForPreview(true);
 
         using (var bmp = new Bitmap(popup.Width, popup.Height))
         {
@@ -233,6 +234,7 @@ internal static class Preview
             Application.DoEvents();
             Thread.Sleep(30);
         }
+        if (tab.Contains("errhover")) dash.SetErrorHoverForPreview(true);
         using (var bmp = new Bitmap(dash.Width, dash.Height))
         {
             dash.DrawToBitmap(bmp, new Rectangle(0, 0, dash.Width, dash.Height));

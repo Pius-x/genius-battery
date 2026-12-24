@@ -880,9 +880,9 @@ public sealed class TaskbarWidget : Form
             }
         }
 
-        // 今日消耗：成功且有值才显示 +¥xx，失败 / 无数据统一显示 —
+        // 今日消耗：有值就显示 +¥xx（采样失败时保留上次成功值），从未成功过显示 —
         var todayText = "—";
-        if (keyId != null && rec != null && rec.Ok && rec.Today is double td)
+        if (keyId != null && rec != null && rec.Today is double td)
             todayText = "+¥" + Algorithms.FmtMoney(td);
         return (keyId, text, color, todayText);
     }

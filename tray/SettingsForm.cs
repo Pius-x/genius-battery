@@ -805,7 +805,7 @@ public sealed class SettingsForm : Form
 
     private Color KeyDotColor(string keyId)
     {
-        if (!_draft.Latest.TryGetValue(keyId, out var rec) || rec == null || !rec.Ok) return _pal.LineStrong;
+        if (!_draft.Latest.TryGetValue(keyId, out var rec) || rec == null || !rec.HasData) return _pal.LineStrong;
         if (rec.Exhausted) return _pal.Red;
         return rec.Pct is double pct ? _pal.Tier((int)Math.Round(pct)) : _pal.LineStrong;
     }

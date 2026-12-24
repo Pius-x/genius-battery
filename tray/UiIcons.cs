@@ -57,6 +57,18 @@ public static class UiIcons
         g.DrawLine(pen, cx + 6f * k, cy - 6f * k, cx - 6f * k, cy + 6f * k);
     }
 
+    /// <summary>感叹号（警示圆底内用：竖线 + 圆点；size 为感叹号总高度，约 12–14px）</summary>
+    public static void DrawAlert(Graphics g, float cx, float cy, float size, Color color)
+    {
+        var half = size / 2f;
+        var lw = Math.Max(1.6f, size * 0.16f);
+        using var pen = new Pen(color, lw) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(pen, cx, cy - half + lw / 2f, cx, cy + half * 0.12f);
+        using var dot = new SolidBrush(color);
+        var r = Math.Max(1.1f, size * 0.11f);
+        g.FillEllipse(dot, cx - r, cy + half - r * 2f, r * 2f, r * 2f);
+    }
+
     /// <summary>下载更新（24 视口：向下箭头 + 底部托盘线，圆头线帽）</summary>
     public static void DrawDownload(Graphics g, float cx, float cy, float size, Color color)
     {

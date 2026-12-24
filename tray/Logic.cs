@@ -379,10 +379,13 @@ public static class Algorithms
         return left;
     }
 
-    /// <summary>今日上限 =（当前剩余 + 今日已用）÷ 含今天剩余工作日数</summary>
+    /// <summary>
+    /// 今日上限 =（当前剩余 + 今日已用）÷ 含今天剩余工作日数。
+    /// 采样失败但保留上次成功读数（used / total）时仍按旧读数计算，不因失败把参考线弄没。
+    /// </summary>
     public static (double Daily, int WorkdaysLeft)? ExpectedDaily(LatestRecord? rec, DateTime date)
     {
-        if (rec == null || rec.Ok != true || rec.Exhausted) return null;
+        if (rec == null || rec.Exhausted) return null;
         if (rec.Total is not double total || total <= 0) return null;
         var left = WorkdaysFromToday(date);
         if (left <= 0) return null;
@@ -418,10 +421,7 @@ public static class Algorithms
         }
 
         state.Latest.TryGetValue(iconKey?.Id ?? "", out var rec);
-        var hasData = rec != null &&
-                      rec.Used is double &&
-                      rec.Total is double tot && tot > 0 &&
-                      rec.Pct is double;
+        var hasData = rec != null && rec.HasData;
         int? pct = hasData ? Math.Max(0, Math.Min(100, (int)Math.Round(rec!.Pct!.Value, MidpointRounding.AwayFromZero))) : null;
         var remain = hasData
             ? (rec!.Remain is double rm ? Math.Max(0, rm) : Math.Max(0, rec.Total!.Value - rec.Used!.Value))

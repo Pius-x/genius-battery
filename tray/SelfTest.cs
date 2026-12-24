@@ -64,6 +64,7 @@ internal static class SelfTest
         TestWidgetSize();
         TestAdapter();
         TestUpdateChecker();
+        TestFailureHelpers();
 
         Console.WriteLine((_fail == 0 ? "ALL PASS " : "FAILED ") + _pass + " passed, " + _fail + " failed");
         return _fail == 0 ? 0 : 1;
@@ -113,6 +114,8 @@ internal static class SelfTest
         Eq(rec.Used, 5.0, "record: 失败保留 used");
         Eq(rec.Total, 501.0, "record: 失败保留 total");
         Eq(rec.Today, 5.0, "record: 失败保留 today");
+        Eq(rec.Pct, 99.0, "record: 失败保留 pct");
+        Assert(rec.HasData, "record: 失败保留旧数据 HasData=true");
         Eq(rec.Err, "HTTP 401 无效的令牌", "record: 失败 err");
 
         // 额度用尽：ok:true + exhausted:true，保留旧值，不追加 history
@@ -157,6 +160,11 @@ internal static class SelfTest
         Eq(Math.Round(Algorithms.ExpectedDaily(next, D1219)!.Value.Daily, 2, MidpointRounding.AwayFromZero), 33.44, "expectedDaily 跨天重算");
 
         Assert(Algorithms.ExpectedDaily(new LatestRecord { Ok = false }, D1218) == null, "expectedDaily: 失败态 null");
+        // 失败但保留了上次成功读数：仍按旧读数计算今日上限，不因失败把参考线弄没
+        var failedOld = new LatestRecord { Ok = false, Total = 501, Used = 185.4, Remain = 315.6, Pct = 63, Today = 12.3, Err = "HTTP 500" };
+        var failedExp = Algorithms.ExpectedDaily(failedOld, D1218);
+        Assert(failedExp != null, "expectedDaily: 失败保留旧数据仍计算");
+        Eq(Math.Round(failedExp!.Value.Daily, 2, MidpointRounding.AwayFromZero), 32.79, "expectedDaily: 失败保留旧数据值");
         Assert(Algorithms.ExpectedDaily(new LatestRecord { Ok = true, Exhausted = true, Total = 501, Remain = 0, Pct = 0 }, D1218) == null, "expectedDaily: exhausted null");
         Assert(Algorithms.ExpectedDaily(rec, new DateTime(2026, 5, 31)) == null, "expectedDaily: 月末周末无工作日 null");
 
@@ -557,5 +565,23 @@ internal static class SelfTest
         Eq(UpdateChecker.CheckAsync(okHttp, new Version(0, 4, 1)).GetAwaiter().GetResult(), null, "update: 没有重定向（无更新）返回 null");
 
         Eq(UpdateChecker.CheckAsync(null, new Version(0, 0, 0)).GetAwaiter().GetResult(), null, "update: 开发构建（0.0.0）不检查");
+    }
+
+    private static void TestFailureHelpers()
+    {
+        // HasData：有成功读数（含采样失败保留旧值）为 true；从未成功过的失败记录为 false
+        Assert(new LatestRecord { Ok = false, Used = 5, Total = 501, Pct = 99 }.HasData, "hasData: 失败保留旧值 true");
+        Assert(!new LatestRecord { Ok = false, Err = "HTTP 401" }.HasData, "hasData: 失败无旧值 false");
+        Assert(new LatestRecord { Ok = true, Used = 5, Total = 501, Pct = 99 }.HasData, "hasData: 正常 true");
+        Assert(!new LatestRecord { Ok = true, Used = 0, Total = 0, Pct = 0 }.HasData, "hasData: total=0 false");
+
+        // 错误气泡折行：短文本一行；保留原文换行；超宽折成多行；maxLines 截断加省略号
+        using var f = DrawUtil.Font(12f);
+        Eq(DrawUtil.WrapLines("短文本", f, 200f).Count, 1, "wrap: 短文本一行");
+        Eq(DrawUtil.WrapLines("第一行\n第二行", f, 200f).Count, 2, "wrap: 保留原文换行");
+        Assert(DrawUtil.WrapLines(new string('测', 40), f, 100f).Count > 1, "wrap: 超宽折成多行");
+        var clamp = DrawUtil.WrapLines("a\nb\nc\nd", f, 200f, 2);
+        Eq(clamp.Count, 2, "wrap: maxLines 限制行数");
+        Assert(clamp[1].EndsWith("…"), "wrap: 末行加省略号");
     }
 }
