@@ -105,15 +105,14 @@ python scripts/pack_extension.py --version 0.4.3
 
 ## 发布
 
-推送一个递增的 `v*` tag 触发 GitHub Actions 构建并创建 Release（版本号取自 tag，无需改代码）：
+仅推送 `v*` tag 时触发 GitHub Actions，推送 `main` 或创建 PR 不触发。版本号取自 tag，无需改代码：
 
 ```bash
 git tag v0.4.3
 git push origin v0.4.3
 ```
 
-- `ci.yml`：push `main` / PR 时跑扩展单测 + 托盘构建自检。
-- `build-release.yml`：校验 tag 格式（`vX.Y.Z`）与递增 → 打包扩展 zip、构建 NSIS 安装包并自检 → 创建 Release（附件为上面两个产物）。
+`build-release.yml` 校验 tag 格式（`vX.Y.Z`）与递增性，运行扩展单测、打包扩展 zip、构建 NSIS 安装包并执行托盘自检。全部通过后创建 Release，附上这两个产物。
 
 ## 关键限制
 
