@@ -4,6 +4,7 @@ import { fmtMoney } from '../src/format.js';
 
 const $ = (id) => document.getElementById(id);
 const ADAPTER_LIST = Object.values(adapters).map((a) => a.id);
+const DEFAULT_BASE_URL = 'https://www.packyapi.net';
 
 let draft = null;
 let editingSecrets = new Set();
@@ -87,6 +88,13 @@ async function loadDraft() {
   };
   editingSecrets = new Set();
   $('intervalSel').value = String(draft.settings.intervalMin);
+  // 只在空配置的草稿中预填，保存前不写入存储或发起采样。
+  if (!draft.groups.length) {
+    const group = { id: makeId(), name: '默认分组', baseUrl: DEFAULT_BASE_URL, adapter: 'packy', keys: [] };
+    draft.groups.push(group);
+    addKey(group);
+    return;
+  }
   renderGroups();
 }
 
@@ -237,7 +245,7 @@ function buildGroupCard(group) {
   const urlInput = el('input', 'gurl');
   urlInput.id = 'gurl-' + group.id;
   urlInput.type = 'text';
-  urlInput.placeholder = 'https://www.packyapi.net';
+  urlInput.placeholder = DEFAULT_BASE_URL;
   urlInput.value = group.baseUrl;
   urlInput.addEventListener('input', () => {
     group.baseUrl = urlInput.value;

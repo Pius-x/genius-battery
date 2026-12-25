@@ -1908,7 +1908,7 @@ public sealed class DashboardForm : Form
             g.DrawPath(pen, border);
         }
 
-        // 头部：全部密钥 / 剩余（卡片 1px 边框 + padding 12/8/8，头部左右 padding 10）
+        // 头部：全部密钥 / 剩余 / 总额（卡片 1px 边框 + padding 12/8/8，头部左右 padding 10）
         using (var fHead = DrawUtil.Font(13.5f))
         using (var bMuted = new SolidBrush(_pal.Muted))
         using (var typo = DrawUtil.Typo())
@@ -1918,7 +1918,7 @@ public sealed class DashboardForm : Form
             var headW = w - 2f - 16f;
             var headY = 1f + 12f;
             g.DrawString("全部密钥", fHead, bMuted, headX + 10f, headY, typo);
-            g.DrawString("剩余", fHead, bMuted, new RectangleF(headX, headY, headW - 10f, 21f), sfRight);
+            g.DrawString("剩余 / 总额", fHead, bMuted, new RectangleF(headX, headY, headW - 10f, 21f), sfRight);
         }
 
         var list = new RectangleF(1f + 8f, 1f + 12f + 21f + 8f, w - 2f - 16f, h - 2f - 12f - 21f - 8f - 8f);
@@ -1980,14 +1980,23 @@ public sealed class DashboardForm : Form
                     val = FmtYuan(rv);
                     isNum = true;
                 }
+
                 var valFont = isNum ? fVal : fSmall;
                 var valW = Measure(val, valFont);
+                // 从右往左排列总额和余额，剩余空间留给密钥名。
                 var topRect = new RectangleF(row.X + 10f, row.Y, row.Width - 20f, 33f);
+                if (isNum && rec?.Total is double total)
+                {
+                    var suffix = "/ " + FmtTotal(total);
+                    g.DrawString(suffix, fSmall, bMutedRow, topRect, sfVal);
+                    topRect.Width -= g.MeasureString(suffix, fSmall, 1000, sfVal).Width + 4f;
+                }
+
                 g.DrawString(val, valFont, isNum ? bText : bMutedRow, topRect, sfVal);
 
                 var name = multiGroup ? gname + " / " + kname : kname;
                 var nameX = row.X + 28f;
-                var nameW = Math.Max(0f, row.Right - 10f - valW - 8f - nameX);
+                var nameW = Math.Max(0f, topRect.Right - valW - 8f - nameX);
                 g.DrawString(name, selected ? fNameBold : fName, bText,
                     new RectangleF(nameX, row.Y, nameW, 33f), sfName);
 
