@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Genius Battery",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAr3nDZst1ecW2CeAUfkV1MfqQOtFz7pPQkn3a+sSO8ZaxNkHvwY7gyviw77TInH5YAs/bvua8pOkxZV6o+gH1/HY3y47vcrB5muj5LreiN/eCKO48s+EWvA5Ajdqe83QCE7wxPgV1HbBBmHobzqzGj6V/fNCM2QJvxRMlZFQZ9OY2cJrf10ibijZlpTISfyrBauUdxA5OyshB/kS9vUh0Urtj5gUqQ0Q3bS7BSq3n8kS2EHckohiE8CMYS79Jokfe1B4FggRMKBHBb8R45rCDwk8zGK/y11Vbe/yXDVy79145sPc2kUgoE4f6MXl6JDSe1RtwZbvJw9qfwZBLwhl3fQIDAQAB",
   "version": "0.2.0",
   "description": "在工具栏用圆环图标显示 API 额度余量，点击查看当日消耗曲线与每日统计",
   "permissions": ["storage", "alarms", "clipboardWrite"],

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { computeToday, recordSample } from '../src/sample.js';
 import { maskSecret, pruneHistory, pruneOrphans, localDayKey } from '../src/storage.js';
@@ -7,6 +9,13 @@ import { adapters } from '../src/adapters.js';
 import { fmtMoney, niceStep, hm, round } from '../src/format.js';
 import { workdaysFromToday, expectedDaily, visibleExpectedDaily } from '../src/stats.js';
 import { computeActionState } from '../src/action-icon.js';
+
+test('manifest: 固定扩展 ID，防止升级后读不到原有本地数据', () => {
+  const { key } = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  const hash = createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex');
+  const id = hash.slice(0, 32).replace(/./g, c => 'abcdefghijklmnop'[parseInt(c, 16)]);
+  assert.equal(id, 'djfodnmkljkggjgcmoahjphhpeabpoof');
+});
 
 test('computeToday: 首次成功', () => {
   assert.deepEqual(computeToday(null, 5.09, '2026-12-18'), { today: 5.09, reset: false });
