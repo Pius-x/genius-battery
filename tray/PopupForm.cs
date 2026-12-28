@@ -160,11 +160,11 @@ public sealed class PopupForm : Form
     {
         if (_state == null) return;
         var ids = _state.Groups.SelectMany(g => g.Keys).Select(k => k.Id).ToHashSet();
-        if (!string.IsNullOrEmpty(_selectedKeyId) && ids.Contains(_selectedKeyId!)) return;
         var prefer = _state.Settings.IconKeyId;
-        _selectedKeyId = !string.IsNullOrEmpty(prefer) && ids.Contains(prefer!)
-            ? prefer
-            : ids.Count > 0 ? _state.Groups.SelectMany(g => g.Keys).First().Id : null;
+        if (!string.IsNullOrEmpty(prefer) && ids.Contains(prefer!))
+            _selectedKeyId = prefer;
+        else if (string.IsNullOrEmpty(_selectedKeyId) || !ids.Contains(_selectedKeyId!))
+            _selectedKeyId = ids.Count > 0 ? _state.Groups.SelectMany(g => g.Keys).First().Id : null;
     }
 
     private LatestRecord? CurrentRecord()

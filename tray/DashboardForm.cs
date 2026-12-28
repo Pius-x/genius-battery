@@ -1944,6 +1944,15 @@ public sealed class DashboardForm : Form
             return;
         }
 
+        var totalColumnWidth = 0f;
+        foreach (var item in _listItems)
+        {
+            if (item.Rec?.Total is not double total || !item.Rec.HasData) continue;
+            totalColumnWidth = Math.Max(totalColumnWidth, Measure("/ " + FmtTotal(total), fSmall));
+        }
+        var totalRight = list.Right - 10f;
+        var valueRight = totalRight - totalColumnWidth - (totalColumnWidth > 0 ? 4f : 0f);
+
         var state = g.Save();
         try
         {
@@ -1984,19 +1993,19 @@ public sealed class DashboardForm : Form
                 var valFont = isNum ? fVal : fSmall;
                 var valW = Measure(val, valFont);
                 // 从右往左排列总额和余额，剩余空间留给密钥名。
-                var topRect = new RectangleF(row.X + 10f, row.Y, row.Width - 20f, 33f);
+                var valueRect = new RectangleF(row.X + 10f, row.Y, Math.Max(0f, valueRight - row.X - 10f), 33f);
                 if (isNum && rec?.Total is double total)
                 {
                     var suffix = "/ " + FmtTotal(total);
-                    g.DrawString(suffix, fSmall, bMutedRow, topRect, sfVal);
-                    topRect.Width -= g.MeasureString(suffix, fSmall, 1000, sfVal).Width + 4f;
+                    g.DrawString(suffix, fSmall, bMutedRow,
+                        new RectangleF(totalRight - totalColumnWidth, row.Y, totalColumnWidth, 33f), sfVal);
                 }
 
-                g.DrawString(val, valFont, isNum ? bText : bMutedRow, topRect, sfVal);
+                g.DrawString(val, valFont, isNum ? bText : bMutedRow, valueRect, sfVal);
 
                 var name = multiGroup ? gname + " / " + kname : kname;
                 var nameX = row.X + 28f;
-                var nameW = Math.Max(0f, topRect.Right - valW - 8f - nameX);
+                var nameW = Math.Max(0f, valueRect.Right - valW - 8f - nameX);
                 g.DrawString(name, selected ? fNameBold : fName, bText,
                     new RectangleF(nameX, row.Y, nameW, 33f), sfName);
 
