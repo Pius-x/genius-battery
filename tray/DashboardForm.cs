@@ -1082,7 +1082,7 @@ public sealed class DashboardForm : Form
             return;
         }
 
-        if (_alertCount > 0 && _alertsRect.Contains(lx, ly))
+        if (_alertsRect.Contains(lx, ly))
         {
             OpenFlyout(true);
             return;
@@ -1202,7 +1202,7 @@ public sealed class DashboardForm : Form
 
         var hClose = _closeRect.Contains(lx, ly);
         var hUpdate = _updateRect.Contains(lx, ly);
-        var hAlert = _alertCount > 0 && _alertsRect.Contains(lx, ly);
+        var hAlert = _alertsRect.Contains(lx, ly);
         var hError = _errorRect.Contains(lx, ly);
         var hRefresh = _refreshState == RefreshState.Idle && _refreshRect.Contains(lx, ly);
         var hSettings = _settingsRect.Contains(lx, ly);
@@ -1592,7 +1592,10 @@ public sealed class DashboardForm : Form
         DrawVersionTag(g, titleX + Measure("Genius Battery", fTitle) + 7f, HeaderH / 2f);
 
         if (_alertCount == 0)
-            UiIcons.DrawBell(g, _alertsRect.X + 16, _alertsRect.Y + 16, _pal.Muted);
+        {
+            if (_hoverAlert) DrawUtil.FillRound(g, _alertsRect, 7, _pal.PanelActive);
+            UiIcons.DrawBell(g, _alertsRect.X + 16, _alertsRect.Y + 16, _hoverAlert ? _pal.Text : _pal.Muted);
+        }
         else
         {
             var ink = _pal.Orange;
@@ -2170,7 +2173,15 @@ public sealed class DashboardForm : Form
         {
             using var fEmpty = DrawUtil.Font(13f);
             using var sfEmpty = SfCenter();
-            g.DrawString(_alertsOnly ? "暂无余额告警" : "尚未配置密钥", fEmpty, bMutedRow, list, sfEmpty);
+            if (_alertsOnly)
+            {
+                var centerY = list.Y + list.Height * .42f;
+                UiIcons.DrawEmptyAlerts(g, list.X + list.Width / 2, centerY, _pal);
+                g.DrawString("暂无余额告警", fNameBold, headingInk,
+                    new RectangleF(list.X, centerY + 39, list.Width, 26), sfEmpty);
+            }
+            else g.DrawString("尚未配置密钥", fEmpty, bMutedRow, list, sfEmpty);
+
             return;
         }
 

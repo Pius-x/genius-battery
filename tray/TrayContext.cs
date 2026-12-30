@@ -284,15 +284,21 @@ public sealed class TrayContext : ApplicationContext
         var popup = EnsurePopup();
         popup.Bind(CurrentState);
         var screen = Screen.FromRectangle(widgetBounds);
-        var wa = screen.WorkingArea;
-        var w = popup.Width;
-        var h = popup.Height;
-        int x, y;
+        var size = popup.PrepareForScreen(screen);
+        popup.ShowHover(HoverLocation(widgetBounds, screen.Bounds, screen.WorkingArea, size,
+            _widget?.IsVertical == true));
+    }
 
-        if (_widget != null && _widget.IsVertical)
+    internal static Point HoverLocation(Rectangle widgetBounds, Rectangle bounds, Rectangle wa, Size size,
+        bool vertical)
+    {
+        var w = size.Width;
+        var h = size.Height;
+        int x, y;
+        if (vertical)
         {
             // 竖排任务栏（左/右）：面板出现在任务栏内侧
-            var taskbarOnLeft = widgetBounds.Left < screen.Bounds.Left + screen.Bounds.Width / 2;
+            var taskbarOnLeft = widgetBounds.Left < bounds.Left + bounds.Width / 2;
             x = taskbarOnLeft ? wa.Left + 8 : wa.Right - w - 8;
             y = MathCompat.Clamp(widgetBounds.Bottom - h, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - h - 8));
         }
@@ -300,12 +306,13 @@ public sealed class TrayContext : ApplicationContext
         {
             // 横排任务栏（上/下）：面板出现在组件上方（底部任务栏）或下方（顶部任务栏）
             x = MathCompat.Clamp(widgetBounds.Right - w, wa.Left + 8, Math.Max(wa.Left + 8, wa.Right - w - 8));
-            var taskbarAtTop = widgetBounds.Top < screen.Bounds.Top + screen.Bounds.Height / 2;
+            var taskbarAtTop = widgetBounds.Top < bounds.Top + bounds.Height / 2;
             y = taskbarAtTop ? widgetBounds.Bottom + 8 : widgetBounds.Top - h - 8;
             y = MathCompat.Clamp(y, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - h - 8));
         }
 
-        popup.ShowHover(new Point(x, y));
+        return new Point(MathCompat.Clamp(x, wa.Left, Math.Max(wa.Left, wa.Right - w)),
+            MathCompat.Clamp(y, wa.Top, Math.Max(wa.Top, wa.Bottom - h)));
     }
 
     // ---------- 主题 ----------
@@ -724,9 +731,11 @@ public sealed class TrayContext : ApplicationContext
         var popup = EnsurePopup();
         popup.Bind(CurrentState);
         var cursor = Cursor.Position;
-        var wa = Screen.FromPoint(cursor).WorkingArea;
-        var w = popup.Width;
-        var h = popup.Height;
+        var screen = Screen.FromPoint(cursor);
+        var wa = screen.WorkingArea;
+        var size = popup.PrepareForScreen(screen);
+        var w = size.Width;
+        var h = size.Height;
         var x = MathCompat.Clamp(cursor.X - w / 2, wa.Left, Math.Max(wa.Left, wa.Right - w));
         var y = MathCompat.Clamp(cursor.Y - h - 12, wa.Top, Math.Max(wa.Top, wa.Bottom - h));
         popup.ShowAnimated(new Point(x, y));

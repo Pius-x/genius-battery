@@ -19,6 +19,7 @@ ManifestDPIAware true
 !define ROOT ".."
 !define SRCDIR "..\tray\bin\Release\net48"
 !define ICON "..\tray\installer\icon.ico"
+!define SHORTCUT_ICON "GeniusBattery-G1.ico"
 
 !define APP_NAME "Genius Battery"
 !define APP_EXE "BloodBarTray.exe"
@@ -111,6 +112,7 @@ Section "Genius Battery" SecMain
   File "${SRCDIR}\${APP_EXE}"
   File "${SRCDIR}\${APP_EXE}.config"
   File "${SRCDIR}\*.dll"
+  File "/oname=${SHORTCUT_ICON}" "${ICON}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ; 开始菜单 + 桌面快捷方式（所有用户）；先清掉旧版中文命名的快捷方式
@@ -119,9 +121,12 @@ Section "Genius Battery" SecMain
   Delete "${STARTMENU_DIR}\血条余额.lnk"
   Delete "${STARTMENU_DIR}\卸载 BloodBarTray.lnk"
   Delete "$DESKTOP\血条余额.lnk"
-  CreateShortcut "${STARTMENU_DIR}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  CreateShortcut "${STARTMENU_DIR}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${SHORTCUT_ICON}" 0
   CreateShortcut "${STARTMENU_DIR}\卸载 ${APP_NAME}.lnk" "$INSTDIR\uninstall.exe"
-  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${SHORTCUT_ICON}" 0
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x5, w "$INSTDIR\${SHORTCUT_ICON}", p 0)'
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x5, w "$DESKTOP\${APP_NAME}.lnk", p 0)'
+  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x5, w "${STARTMENU_DIR}\${APP_NAME}.lnk", p 0)'
 
   ; 「应用和功能」卸载项（64 位视图）
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
@@ -207,6 +212,7 @@ Section "Uninstall"
   ; 程序文件（只删安装包写入的文件，避免误删用户放在该目录的其它文件）
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\${APP_EXE}.config"
+  Delete "$INSTDIR\${SHORTCUT_ICON}"
   Delete "$INSTDIR\Microsoft.Bcl.AsyncInterfaces.dll"
   Delete "$INSTDIR\System.Buffers.dll"
   Delete "$INSTDIR\System.Memory.dll"

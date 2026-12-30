@@ -64,6 +64,7 @@ internal static class SelfTest
         TestThresholds();
         TestCurveAxis();
         TestWidgetSize();
+        TestHoverLocation();
         TestAdapter();
         TestUpdateChecker();
         TestFailureHelpers();
@@ -426,6 +427,24 @@ internal static class SelfTest
         // 空列表 / null 安全
         Eq(Algorithms.CurveAxisOf(Array.Empty<double>()).Flat, true, "curveAxis: 空 flat=true");
         Eq(Algorithms.CurveAxisOf(null!).Flat, true, "curveAxis: null flat=true");
+    }
+
+    private static void TestHoverLocation()
+    {
+        var screen = new Rectangle(-1920, 0, 1920, 1080);
+        var size = new Size(460, 435);
+        var bottom = new Rectangle(-1920, 0, 1920, 1040);
+        Eq(TrayContext.HoverLocation(new Rectangle(-220, 1040, 160, 40), screen, bottom, size, false),
+            new Point(-520, 597), "负坐标显示器底部任务栏按缩放后尺寸定位");
+        var top = new Rectangle(-1920, 40, 1920, 1040);
+        Eq(TrayContext.HoverLocation(new Rectangle(-1920, 0, 160, 40), screen, top, size, false),
+            new Point(-1912, 48), "顶部任务栏靠左不越界");
+        var left = new Rectangle(-1860, 0, 1860, 1080);
+        Eq(TrayContext.HoverLocation(new Rectangle(-1920, 820, 60, 160), screen, left, size, true),
+            new Point(-1852, 545), "左侧任务栏从工作区内侧展开");
+        var right = new Rectangle(-1920, 0, 1860, 1080);
+        Eq(TrayContext.HoverLocation(new Rectangle(-60, 0, 60, 160), screen, right, size, true),
+            new Point(-528, 8), "右侧任务栏贴近顶部不越界");
     }
 
     private static void TestWidgetSize()

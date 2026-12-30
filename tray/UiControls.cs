@@ -14,6 +14,7 @@ public static class DrawUtil
             path.AddRectangle(r);
             return path;
         }
+
         var arc = new RectangleF(r.X, r.Y, d, d);
         path.AddArc(arc, 180, 90);
         arc.X = r.Right - d;
@@ -36,6 +37,7 @@ public static class DrawUtil
             path.AddRectangle(r);
             return path;
         }
+
         path.AddArc(r.X, r.Y, d, d, 180, 90);
         path.AddLine(r.X + d / 2f, r.Y, r.Right, r.Y);
         path.AddLine(r.Right, r.Y, r.Right, r.Bottom);
@@ -87,7 +89,8 @@ public static class DrawUtil
     /// 圆角处描边连续均匀，不再出现「Region 硬裁剪把描边切半」的割裂。调用方需已完成 DPI 缩放，
     /// 坐标为逻辑像素；窗口 Region 应使用同一 radius 的圆角矩形。
     /// </summary>
-    public static void DrawWindowFrame(Graphics g, float w, float h, float radius, Color border, Color panel, Color? glow = null)
+    public static void DrawWindowFrame(Graphics g, float w, float h, float radius, Color border, Color panel,
+        Color? glow = null)
     {
         g.Clear(border);
         FillRound(g, new RectangleF(1f, 1f, w - 2f, h - 2f), Math.Max(0f, radius - 1f), panel);
@@ -119,13 +122,16 @@ public static class DrawUtil
                     cur = next;
                 }
             }
+
             lines.Add(cur);
         }
+
         if (maxLines > 0 && lines.Count > maxLines)
         {
             lines = lines.Take(maxLines).ToList();
             lines[^1] = lines[^1].TrimEnd() + "…";
         }
+
         return lines;
     }
 }
@@ -138,6 +144,7 @@ public static class DrawUtil
 public sealed class ChartPanel : Control
 {
     public readonly record struct CurvePoint(double H, double Today, bool Reset);
+
     public readonly record struct BarItem(int Off, string Short, double Total, bool Reset);
 
     private const float PadL = 30f;
@@ -178,7 +185,8 @@ public sealed class ChartPanel : Control
         Invalidate();
     }
 
-    public void SetCurve(List<CurvePoint> pts, Color color, (double Daily, int WorkdaysLeft)? expected, Palette pal, Color chartBg)
+    public void SetCurve(List<CurvePoint> pts, Color color, (double Daily, int WorkdaysLeft)? expected, Palette pal,
+        Color chartBg)
     {
         _pal = pal;
         _isBars = false;
@@ -233,9 +241,14 @@ public sealed class ChartPanel : Control
             {
                 var px = _plotLeft + _curve[i].H / 24.0 * plotW;
                 var d = Math.Abs(px - sx);
-                if (d < bestD) { bestD = d; idx = i; }
+                if (d < bestD)
+                {
+                    bestD = d;
+                    idx = i;
+                }
             }
         }
+
         if (idx == _hover) return;
         _hover = idx;
         Invalidate();
@@ -283,12 +296,14 @@ public sealed class ChartPanel : Control
         g.ScaleTransform(s, s);
         if (_empty != null)
         {
-            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            using var sf = new StringFormat
+                { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             using var f = DrawUtil.Font(12f);
             using var b = new SolidBrush(_pal.Muted);
             g.DrawString(_empty, f, b, new RectangleF(0, 0, w, h), sf);
             return;
         }
+
         if (_isBars) DrawBars(g, w, h);
         else DrawCurve(g, w, h);
     }
@@ -305,11 +320,13 @@ public sealed class ChartPanel : Control
             var tw = g.MeasureString("¥" + Algorithms.FmtTick(v), font, 1000, sf).Width;
             if (tw > maxW) maxW = tw;
         }
+
         return Math.Max(PadL, (float)Math.Ceiling(maxW) + 8f);
     }
 
     /// <summary>Y 轴：刻度带 ¥ 单位（如 ¥40），不再单独画「元」；右侧对齐到动态绘图区左边距</summary>
-    private static void DrawYAxis(Graphics g, Palette pal, float w, float left, double ymax, double step, Func<double, float> y)
+    private static void DrawYAxis(Graphics g, Palette pal, float w, float left, double ymax, double step,
+        Func<double, float> y)
     {
         using var gridPen = new Pen(Color.FromArgb(150, pal.Grid), 0.6f) { DashPattern = new[] { 2f, 2f } };
         using var axisPen = new Pen(pal.Grid, 1f);
@@ -387,7 +404,9 @@ public sealed class ChartPanel : Control
                     Color.FromArgb(48, _seriesColor), Color.FromArgb(0, _seriesColor));
                 g.FillPath(grad, area);
             }
-            using var linePen = new Pen(_seriesColor, 2f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+
+            using var linePen = new Pen(_seriesColor, 2f)
+                { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
             g.DrawLines(linePen, pts);
         }
 
@@ -406,9 +425,11 @@ public sealed class ChartPanel : Control
                 g.FillEllipse(bgBrush, px - 2.4f, py - 2.4f, 4.8f, 4.8f);
                 g.DrawEllipse(orangeRing, px - 2.4f, py - 2.4f, 4.8f, 4.8f);
                 var anchorRight = px > left + plotW * 0.75;
-                using var sf = new StringFormat { Alignment = anchorRight ? StringAlignment.Far : StringAlignment.Near };
+                using var sf = new StringFormat
+                    { Alignment = anchorRight ? StringAlignment.Far : StringAlignment.Near };
                 var tx = anchorRight ? px - 3 : px + 3;
-                g.DrawString("额度重置", resetFont, orange, new RectangleF(anchorRight ? tx - 60 : tx, PadT - 3, 60, 14), sf);
+                g.DrawString("额度重置", resetFont, orange, new RectangleF(anchorRight ? tx - 60 : tx, PadT - 3, 60, 14),
+                    sf);
             }
         }
 
@@ -427,8 +448,7 @@ public sealed class ChartPanel : Control
             using (var bluePen = new Pen(_pal.Blue, 1.2f) { DashPattern = new[] { 3f, 2f } })
                 g.DrawLine(bluePen, left, ey, w - PadR, ey);
             var lbl = "今日上限 ¥" + Algorithms.FmtMoney(exp.Daily) + " · 剩 " + exp.WorkdaysLeft + " 工作日";
-            var ly = ey < PadT + 14 ? ey + 12 : ey - 4;
-            DrawLabelWithHalo(g, lbl, left + 3, ly, _pal.Blue, _pal.Bg, w >= 600f ? 10.5f : 9.5f);
+            DrawLabelWithHalo(g, lbl, left + 3, ey, _pal.Blue, _pal.Bg, w >= 600f ? 10.5f : 9.5f);
         }
 
         // hover 十字线 + 点 + 浮层
@@ -445,7 +465,9 @@ public sealed class ChartPanel : Control
                 g.FillEllipse(dotFill, px - 3.2f, py - 3.2f, 6.4f, 6.4f);
                 g.DrawEllipse(dotPen, px - 3.2f, py - 3.2f, 6.4f, 6.4f);
             }
-            var text = Algorithms.Hm(d.H) + (d.Reset ? " · 额度重置" : "") + " · 累计消耗 ¥" + d.Today.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+
+            var text = Algorithms.Hm(d.H) + (d.Reset ? " · 额度重置" : "") + " · 累计消耗 ¥" +
+                       d.Today.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             DrawTip(g, text, px, py, w, PadT, plotH);
         }
     }
@@ -493,10 +515,12 @@ public sealed class ChartPanel : Control
             if (bh > 0)
             {
                 var r = Math.Min(2.5f, bw / 2);
-                DrawUtil.FillRound(g, new RectangleF(cx - bw / 2, top, bw, bh), r, i == n - 1 ? _pal.Green : _pal.BarDim);
+                DrawUtil.FillRound(g, new RectangleF(cx - bw / 2, top, bw, bh), r,
+                    i == n - 1 ? _pal.Green : _pal.BarDim);
                 if (d.Reset)
                     g.FillEllipse(orange, cx - 1.8f, Math.Max(PadT - 1, top - 3) - 1.8f, 3.6f, 3.6f);
             }
+
             if (labelIdx.Contains(i))
             {
                 // 居中但左右钳制在绘图区内，避免首尾日期被截断 / 压到 Y 轴刻度
@@ -512,16 +536,24 @@ public sealed class ChartPanel : Control
             var cx = (float)(left + slot * (_hover + 0.5));
             var bh = d.Total > 0 ? (float)Math.Max(d.Total / ymax * plotH, 1.5) : 0;
             var top = PadT + plotH - bh;
-            var text = (d.Off == 0 ? "今天" : d.Short) + " · 消耗 ¥" + Algorithms.FmtMoney(d.Total) + (d.Reset ? " · 含额度重置" : "");
+            var text = (d.Off == 0 ? "今天" : d.Short) + " · 消耗 ¥" + Algorithms.FmtMoney(d.Total) +
+                       (d.Reset ? " · 含额度重置" : "");
             DrawTip(g, text, cx, top, w, PadT, plotH);
         }
     }
 
-    private void DrawLabelWithHalo(Graphics g, string text, float x, float baselineY, Color color, Color halo, float sizePx)
+    private void DrawLabelWithHalo(Graphics g, string text, float x, float lineY, Color color, Color halo, float sizePx)
     {
         using var family = new FontFamily("Microsoft YaHei UI");
         using var path = new GraphicsPath();
-        path.AddString(text, family, (int)FontStyle.Regular, sizePx, new PointF(x, baselineY), StringFormat.GenericTypographic);
+        path.AddString(text, family, (int)FontStyle.Regular, sizePx, PointF.Empty, StringFormat.GenericTypographic);
+        var bounds = path.GetBounds();
+        const float gap = 5f;
+        var top = lineY - gap - bounds.Height;
+        if (top < PadT) top = lineY + gap;
+        using var translation = new Matrix();
+        translation.Translate(x - bounds.Left, top - bounds.Top);
+        path.Transform(translation);
         using var haloPen = new Pen(halo, 2.5f) { LineJoin = LineJoin.Round };
         g.DrawPath(haloPen, path);
         using var brush = new SolidBrush(color);
@@ -576,8 +608,9 @@ public sealed class ChipLabel : Control
     }
 
     public Font MakeFont() =>
-        NumFont ? DrawUtil.NumFont(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular)
-                : DrawUtil.Font(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular);
+        NumFont
+            ? DrawUtil.NumFont(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular)
+            : DrawUtil.Font(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular);
 
     protected override void OnMouseEnter(EventArgs e)
     {
@@ -612,6 +645,7 @@ public sealed class ChipLabel : Control
             sf.FormatFlags = StringFormatFlags.NoWrap;
             sf.Trimming = StringTrimming.EllipsisCharacter;
         }
+
         var pad = Align == StringAlignment.Center ? 0 : 2;
         g.DrawString(Text, font, brush, new RectangleF(pad, 0, Width - pad * 2, Height), sf);
         if (Underline)

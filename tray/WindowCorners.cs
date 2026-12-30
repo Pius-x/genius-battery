@@ -49,7 +49,8 @@ internal sealed class WindowCorners : IDisposable
         IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, uint dwFlags);
 
     [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy,
+        uint uFlags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetDC(IntPtr hWnd);
@@ -151,6 +152,7 @@ internal sealed class WindowCorners : IDisposable
                 RenderAll();
                 _rendered = true;
             }
+
             SyncPosition();
         }
         catch
@@ -195,6 +197,7 @@ internal sealed class WindowCorners : IDisposable
                 // 退出时忽略
             }
         }
+
         foreach (var p in _patches)
         {
             try
@@ -233,8 +236,10 @@ internal sealed class WindowCorners : IDisposable
         var s = _patchSize;
         var w = _owner.Width;
         var h = _owner.Height;
-        var bmp = new Bitmap(s, s, PixelFormat.Format32bppPArgb);
-        using var g = Graphics.FromImage(bmp);
+        const int samples = 4;
+        using var surface = new Bitmap(s * samples, s * samples, PixelFormat.Format32bppPArgb);
+        using var g = Graphics.FromImage(surface);
+        g.ScaleTransform(samples, samples);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.Clear(Color.Transparent);
@@ -248,7 +253,8 @@ internal sealed class WindowCorners : IDisposable
             g.FillPath(b, outer);
 
         var bw = _scale;
-        using (var inner = DrawUtil.RoundRect(new RectangleF(bw, bw, w - 2f * bw, h - 2f * bw), Math.Max(0f, _radiusPx - bw)))
+        using (var inner = DrawUtil.RoundRect(new RectangleF(bw, bw, w - 2f * bw, h - 2f * bw),
+                   Math.Max(0f, _radiusPx - bw)))
         using (var b = new SolidBrush(_panel))
             g.FillPath(b, inner);
 
@@ -259,7 +265,13 @@ internal sealed class WindowCorners : IDisposable
             using var gp = new Pen(_glow, bw);
             g.DrawPath(gp, glowPath);
         }
-        return bmp;
+
+        var result = new Bitmap(s, s, PixelFormat.Format32bppPArgb);
+        using var target = Graphics.FromImage(result);
+        target.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        target.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        target.DrawImage(surface, new Rectangle(0, 0, s, s), 0, 0, surface.Width, surface.Height, GraphicsUnit.Pixel);
+        return result;
     }
 
     /// <summary>把四角补丁移到宿主窗口对应的角上，并随宿主显隐 / 最小化同步</summary>
@@ -272,18 +284,28 @@ internal sealed class WindowCorners : IDisposable
             if (!visible)
             {
                 foreach (var p in _patches)
-                    if (p.Visible) p.Hide();
+                    if (p.Visible)
+                        p.Hide();
                 return;
             }
+
             var b = _owner.Bounds;
             var s = _patchSize;
             for (var i = 0; i < 4; i++)
             {
                 var p = _patches[i];
-                if (!p.Visible) p.Show();
+                if (!p.Visible)
+                {
+                    p.Show();
+                    Present(p.Handle, _bitmaps[i]!, _opacity);
+                }
+
                 var x = i == 1 || i == 3 ? b.Right - s : b.Left;
                 var y = i == 2 || i == 3 ? b.Bottom - s : b.Top;
-                SetWindowPos(p.Handle, IntPtr.Zero, x, y, s, s, SWP_NOACTIVATE | SWP_NOZORDER);
+                var topmost = _owner.TopMost;
+                var order = topmost ? new IntPtr(-1) : IntPtr.Zero;
+                SetWindowPos(p.Handle, order, x, y, s, s,
+                    (uint)(topmost ? SWP_NOACTIVATE : SWP_NOACTIVATE | SWP_NOZORDER));
             }
         }
         catch
@@ -344,6 +366,7 @@ internal sealed class WindowCorners : IDisposable
             Text = "";
             Size = new Size(1, 1);
             BackColor = Color.Black;
+            TopMost = owner.TopMost;
             Owner = owner;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
         }
@@ -369,6 +392,7 @@ internal sealed class WindowCorners : IDisposable
                 m.Result = (IntPtr)MA_NOACTIVATE;
                 return;
             }
+
             base.WndProc(ref m);
         }
 

@@ -45,6 +45,27 @@ public static class UiIcons
             });
     }
 
+    internal static void DrawEmptyAlerts(Graphics graphics, float centerX, float centerY, Palette palette)
+    {
+        using var fill = new SolidBrush(palette.Panel2);
+        graphics.FillEllipse(fill, centerX - 32, centerY - 32, 64, 64);
+        var transform = graphics.Save();
+        graphics.TranslateTransform(centerX, centerY);
+        graphics.ScaleTransform(2, 2);
+        DrawBell(graphics, 0, 0, palette.Muted);
+        graphics.Restore(transform);
+        using var accent = new SolidBrush(palette.Green);
+        graphics.FillEllipse(accent, centerX + 5, centerY + 3, 22, 22);
+        DrawCheck(graphics, centerX + 16, centerY + 14, 16, palette.Panel);
+    }
+
+    internal static void DrawPlus(Graphics graphics, float centerX, float centerY, Color color)
+    {
+        using var pen = new Pen(color, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        graphics.DrawLine(pen, centerX - 5, centerY, centerX + 5, centerY);
+        graphics.DrawLine(pen, centerX, centerY - 5, centerX, centerY + 5);
+    }
+
     internal static void DrawBell(Graphics graphics, float centerX, float centerY, Color color)
     {
         using var pen = new Pen(color, 1.6f)
@@ -120,13 +141,12 @@ public static class UiIcons
         });
     }
 
-    /// <summary>关闭 ✕（SVG: M6 6l12 12M18 6L6 18）</summary>
-    public static void DrawClose(Graphics g, float cx, float cy, float size, Color color)
+    public static void DrawClose(Graphics graphics, float centerX, float centerY, float size, Color color)
     {
-        var k = size / 24f;
-        using var pen = new Pen(color, 2f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        g.DrawLine(pen, cx - 6f * k, cy - 6f * k, cx + 6f * k, cy + 6f * k);
-        g.DrawLine(pen, cx + 6f * k, cy - 6f * k, cx - 6f * k, cy + 6f * k);
+        var radius = size * .27f;
+        using var pen = new Pen(color, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        graphics.DrawLine(pen, centerX - radius, centerY - radius, centerX + radius, centerY + radius);
+        graphics.DrawLine(pen, centerX + radius, centerY - radius, centerX - radius, centerY + radius);
     }
 
     /// <summary>感叹号（警示圆底内用：竖线 + 圆点；size 为感叹号总高度，约 12–14px）</summary>

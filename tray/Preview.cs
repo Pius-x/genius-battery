@@ -125,7 +125,16 @@ internal static class Preview
             first.Keys = first.Keys.Take(3).ToList();
         }
 
-        if (tab.Contains("alerts"))
+        if (tab.Contains("limit"))
+        {
+            var today = demo.Latest["k1"];
+            var workdays = Algorithms.WorkdaysFromToday(DateTime.Today);
+            today.Remain = Math.Max(0, 39.0 * workdays - (today.Today ?? 0));
+            today.Total = today.Remain + today.Used;
+            today.Pct = Math.Round(100 * today.Remain.Value / today.Total!.Value);
+        }
+
+        if (tab.Contains("alerts") && !tab.Contains("noalerts"))
         {
             demo.Groups[0].AlertLimit = 600m;
             demo.Groups[0].Keys[0].AlertLimit = 350m;

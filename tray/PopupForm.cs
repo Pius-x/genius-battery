@@ -112,19 +112,27 @@ public sealed class PopupForm : Form
 
     private WindowAnimator Anim => _anim ??= new WindowAnimator(this, o => _corners?.SetOpacity(o));
 
-    /// <summary>任务栏组件悬停时弹出：不抢焦点，淡入 + 上滑；由 TrayContext 的悬停定时器控制收起</summary>
+    internal Size PrepareForScreen(Screen screen)
+    {
+        if (Visible && Screen.FromControl(this).DeviceName != screen.DeviceName) Hide();
+        if (!Visible) Location = new Point(screen.WorkingArea.Left + 8, screen.WorkingArea.Top + 8);
+        _ = Handle;
+        ApplyDpi();
+        return Size;
+    }
+
     public void ShowHover(Point location)
     {
         _hiding = false;
         _noActivate = true;
         Anim.ShowAt(location, slideY: 8, durationMs: 160, activate: false);
-        _noActivate = false;
     }
 
     /// <summary>主动弹出（抢焦点，托盘菜单等）：淡入 + 上滑</summary>
     public void ShowAnimated(Point location)
     {
         _hiding = false;
+        _noActivate = false;
         Anim.ShowAt(location, slideY: 8, durationMs: 160, activate: true);
     }
 
@@ -248,7 +256,7 @@ public sealed class PopupForm : Form
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
-        if (Visible) HideAnimated();
+        if (Visible && !_noActivate) HideAnimated();
     }
 
     protected override void OnVisibleChanged(EventArgs e)
@@ -297,7 +305,7 @@ public sealed class PopupForm : Form
         var x = p.X / _scale;
         var y = p.Y / _scale;
         if (_closeRect.Contains(x, y)) return Hit.Close;
-        if (_bellRect.Contains(x, y) && _state != null && Algorithms.Alerts(_state).Any()) return Hit.Bell;
+        if (_bellRect.Contains(x, y)) return Hit.Bell;
         if (_errorRect.Contains(x, y)) return Hit.Error;
         if (_refreshRect.Contains(x, y)) return Hit.Refresh;
         return Hit.None;
@@ -309,6 +317,7 @@ public sealed class PopupForm : Form
         var hit = HitTest(e.Location);
         if (hit == _hover) return;
         _hover = hit;
+        Cursor = hit == Hit.None ? Cursors.Default : Cursors.Hand;
         Invalidate();
     }
 
@@ -317,6 +326,7 @@ public sealed class PopupForm : Form
         base.OnMouseLeave(e);
         if (_hover == Hit.None) return;
         _hover = Hit.None;
+        Cursor = Cursors.Default;
         Invalidate();
     }
 
@@ -418,6 +428,7 @@ public sealed class PopupForm : Form
         }
 
         var warning = _state != null && Algorithms.Alerts(_state).Any();
+        if (_hover == Hit.Bell) DrawUtil.FillRound(g, _bellRect, 6, _pal.PanelActive);
         UiIcons.DrawBell(g, _bellRect.X + 14, _bellRect.Y + 14, warning ? _pal.Orange : _pal.Muted);
         DrawErrorButton(g);
 
