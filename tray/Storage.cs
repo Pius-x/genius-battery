@@ -18,7 +18,8 @@ public static class Storage
     public static void SetDataDirOverride(string? dir) => _dataDirOverride = dir;
 
     public static string DataDir =>
-        _dataDirOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BloodBarTray");
+        _dataDirOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "BloodBarTray");
 
     public static string StatePath => Path.Combine(DataDir, "state.json");
 
@@ -46,6 +47,7 @@ public static class Storage
                 writer.WriteNumberValue(value);
                 return;
             }
+
             writer.WriteRawValue(value.ToString("R", CultureInfo.InvariantCulture), skipInputValidation: false);
         }
     }
@@ -64,7 +66,14 @@ public static class Storage
             catch
             {
                 // 文件损坏时保留现场，从空白状态开始
-                try { FileCompat.MoveReplace(StatePath, StatePath + ".bad"); } catch { }
+                try
+                {
+                    FileCompat.MoveReplace(StatePath, StatePath + ".bad");
+                }
+                catch
+                {
+                }
+
                 return DefaultState();
             }
         }
@@ -91,6 +100,17 @@ public static class Storage
             },
         },
     };
+
+    internal static AppState Update(Action<AppState> apply)
+    {
+        lock (Gate)
+        {
+            var state = Load();
+            apply(state);
+            Save(state);
+            return state;
+        }
+    }
 
     public static void Save(AppState state)
     {
@@ -123,22 +143,23 @@ public static class Storage
             state.Settings.WidgetToday = false;
             state.Settings.WidgetCurve = false;
         }
+
         state.Settings.ShowWidget = null;
         foreach (var g in state.Groups)
         {
             g.Keys ??= new List<KeyConfig>();
             if (string.IsNullOrEmpty(g.Adapter)) g.Adapter = "packy";
         }
+
         return state;
     }
 
-    /// <summary>保留前 6 位 + 10 个圆点 + 后 4 位；长度不足 10 时全部圆点</summary>
     public static string MaskSecret(string? secret)
     {
-        var s = secret ?? "";
-        if (s.Length == 0) return "";
-        if (s.Length < 10) return new string('•', s.Length);
-        return s.Substring(0, 6) + "••••••••••" + s.Substring(s.Length - 4);
+        if (string.IsNullOrEmpty(secret)) return "";
+        return secret!.Length <= 12
+            ? "********"
+            : secret.Substring(0, 6) + "********" + secret.Substring(secret.Length - 4);
     }
 
     public static string NewId() => Guid.NewGuid().ToString();
@@ -155,6 +176,7 @@ public static class Storage
             {
                 if (string.CompareOrdinal(day, cutoffKey) < 0) days.Remove(day);
             }
+
             if (days.Count == 0) state.History.Remove(keyId);
         }
     }
@@ -164,10 +186,13 @@ public static class Storage
     {
         var live = new HashSet<string>();
         foreach (var g in state.Groups)
-            foreach (var k in g.Keys) live.Add(k.Id);
+        foreach (var k in g.Keys)
+            live.Add(k.Id);
         foreach (var id in state.Latest.Keys.ToList())
-            if (!live.Contains(id)) state.Latest.Remove(id);
+            if (!live.Contains(id))
+                state.Latest.Remove(id);
         foreach (var id in state.History.Keys.ToList())
-            if (!live.Contains(id)) state.History.Remove(id);
+            if (!live.Contains(id))
+                state.History.Remove(id);
     }
 }

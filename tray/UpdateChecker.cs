@@ -68,6 +68,7 @@ public static class UpdateChecker
             if (parts[i].Length == 0) return null;
             if (!int.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out nums[i])) return null;
         }
+
         return new Version(nums[0], nums[1], nums[2]);
     }
 
@@ -95,29 +96,40 @@ public static class UpdateChecker
         return new UpdateInfo(tag, version.ToString(), download, page);
     }
 
-    /// <summary>查询最新 Release；开发构建、网络错误、非 3xx 重定向、解析失败都返回 null（静默忽略）</summary>
-    public static async Task<UpdateInfo?> CheckAsync(HttpClient? http = null, Version? current = null, CancellationToken ct = default)
+    public static async Task<UpdateInfo?> CheckAsync(HttpClient? http = null, Version? current = null,
+        CancellationToken ct = default)
+    {
+        var result = await CheckResultAsync(http, current, ct).ConfigureAwait(false);
+        return result.Info;
+    }
+
+    internal static async Task<(UpdateInfo? Info, string Message)> CheckResultAsync(
+        HttpClient? http = null, Version? current = null, CancellationToken ct = default)
     {
         var cur = current ?? CurrentVersion;
-        if (cur == new Version(0, 0, 0)) return null;
-        var client = http ?? Http;
+        if (cur == new Version(0, 0, 0)) return (null, "开发版本不检查更新");
         try
         {
-            using var resp = await client.GetAsync(LatestPageUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            var code = (int)resp.StatusCode;
-            if (code < 300 || code >= 400) return null;
-            var location = resp.Headers.Location?.ToString();
-            return ParseLatestLocation(location, cur);
+            using var response = await (http ?? Http)
+                .GetAsync(LatestPageUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            var code = (int)response.StatusCode;
+            var location = response.Headers.Location?.ToString();
+            if (code < 300 || code >= 400 || string.IsNullOrEmpty(location))
+                return (null, "无法获取版本信息，请稍后重试");
+            var latest = ParseLatestLocation(location, new Version(0, 0, 0));
+            if (latest == null) return (null, "无法识别最新版本");
+            if (ParseVersion(latest.Version)!.CompareTo(cur) <= 0) return (null, "已是最新版本");
+            return (latest, "发现新版本 " + latest.Tag);
         }
-        catch (Exception)
+        catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException)
         {
-            // 检查更新失败不打扰用户，下一小时会再试
-            return null;
+            return (null, "检查更新失败，请检查网络");
         }
     }
 
     /// <summary>下载安装包到 %TEMP%\BloodBarTray-update\&lt;文件名&gt;，完成后返回本地路径；onProgress 回调 0..1</summary>
-    public static async Task<string> DownloadAsync(UpdateInfo info, Action<double>? onProgress = null, CancellationToken ct = default)
+    public static async Task<string> DownloadAsync(UpdateInfo info, Action<double>? onProgress = null,
+        CancellationToken ct = default)
     {
         var dir = Path.Combine(Path.GetTempPath(), "BloodBarTray-update");
         Directory.CreateDirectory(dir);
@@ -126,7 +138,8 @@ public static class UpdateChecker
         var path = Path.Combine(dir, fileName);
         var tmp = path + ".part";
 
-        using (var resp = await DownloadHttp.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+        using (var resp = await DownloadHttp.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct)
+                   .ConfigureAwait(false))
         {
             resp.EnsureSuccessStatusCode();
             var total = resp.Content.Headers.ContentLength ?? -1;
@@ -142,6 +155,7 @@ public static class UpdateChecker
                 if (total > 0) onProgress?.Invoke(Math.Min(1.0, (double)done / total));
             }
         }
+
         FileCompat.MoveReplace(tmp, path);
         onProgress?.Invoke(1.0);
         return path;

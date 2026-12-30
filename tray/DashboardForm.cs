@@ -23,15 +23,15 @@ public sealed class DashboardForm : Form
     private const int BodyBottomGap = 12;
     private const int SummaryH = 180;
     private const int CardGap = 14;
-    private const int KeyRowH = 46;
-    private const int KeyRowGap = 2;
+    private const int KeyRowH = 82;
+    private const int KeyRowGap = 8;
     private const int MaxOff = 29;
-    private const int FlyoutW = 288;
-    private const int FlyoutOpenMs = 200;
-    private const int FlyoutCloseMs = 130;
-    private const int FlyoutSlide = 26;
-    private const float SideW = 22f;          // 右缘总剩余半边进度条宽
-    private const float SideWHover = 28f;     // 悬停加宽（用于命中与绘制）
+    private const int FlyoutW = 348;
+    private const int FlyoutOpenMs = 190;
+    private const int FlyoutCloseMs = 150;
+    private const int FlyoutSlide = FlyoutW;
+    private const float SideW = 22f; // 右缘总剩余半边进度条宽
+    private const float SideWHover = 28f; // 悬停加宽（用于命中与绘制）
     private const float SideH = 120f;
 
     private const int WM_NCLBUTTONDOWN = 0xA1;
@@ -47,14 +47,23 @@ public sealed class DashboardForm : Form
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
 
-    private enum RefreshState { Idle, Busy, Done }
+    private enum RefreshState
+    {
+        Idle,
+        Busy,
+        Done
+    }
 
     private readonly TrayContext _ctx;
     private readonly WheelRouter _wheelRouter;
     private Palette _pal = Palette.Dark;
     private AppState? _state;
     private readonly List<(string Id, string GroupName, string KeyName)> _entries = new();
-    private readonly List<(string Id, string GroupName, string KeyName, LatestRecord? Rec)> _listItems = new();
+    private readonly List<(GroupConfig Group, KeyConfig? Key, UsageTotal Usage)> _listItems = new();
+    private readonly ToolTip _feedback = new();
+    private RectangleF _alertsRect;
+    private bool _alertsOnly, _hoverAlert;
+    private int _alertCount;
     private string? _selectedKeyId;
     private string _tab = "curve";
     private int _dayOffset;
@@ -79,6 +88,18 @@ public sealed class DashboardForm : Form
     private bool _flyoutOpen;
     private float _flyoutProgress;
     private int _flyoutHoverRow = -1;
+    private bool _copyHover;
+    private bool _updatePressed;
+    private const int ManageHeight = 50;
+
+    private RectangleF ManageRect => _alertsOnly
+        ? RectangleF.Empty
+        : new RectangleF(0, _flyoutRect.Height - ManageHeight, FlyoutW, ManageHeight);
+
+    private readonly List<int> _rowTops = new();
+    private const int GroupLabelHeight = 28;
+    private const int ListTop = 52;
+    private int ListHeight => _rowTops.Count == 0 ? 0 : _rowTops[_rowTops.Count - 1] + KeyRowH;
 
     // 悬停状态
     private bool _hoverClose, _hoverRefresh, _hoverSettings, _hoverDay, _hoverSide, _hoverUpdate, _hoverError;
@@ -89,12 +110,13 @@ public sealed class DashboardForm : Form
     private RectangleF _chartCardRect;
     private RectangleF _flyoutRect;
     private RectangleF _listRect;
+    private RectangleF _localList;
     private RectangleF _ringRect;
     private RectangleF _refreshRect;
     private RectangleF _closeRect;
     private RectangleF _updateRect;
-    private RectangleF _errorRect;    // 顶栏采样失败感叹号（当前密钥 ok=false 时显示，位于更新按钮左侧）
-    private RectangleF _sideRect;      // 右缘总剩余进度条（默认宽 22，贴右边缘垂直居中）
+    private RectangleF _errorRect; // 顶栏采样失败感叹号（当前密钥 ok=false 时显示，位于更新按钮左侧）
+    private RectangleF _sideRect; // 右缘总剩余进度条（默认宽 22，贴右边缘垂直居中）
     private RectangleF _settingsRect;
     private RectangleF _tabCurveRect;
     private RectangleF _tabStatsRect;
@@ -143,6 +165,7 @@ public sealed class DashboardForm : Form
     private sealed class FlyoutPanel : Control
     {
         private readonly DashboardForm _form;
+        private Bitmap? _frame;
 
         public FlyoutPanel(DashboardForm form)
         {
@@ -150,20 +173,46 @@ public sealed class DashboardForm : Form
             DoubleBuffered = true;
             TabStop = false;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
-                | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                                             | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         }
 
-        // 注意：子控件加 WS_EX_LAYERED 在 WinForms 下会导致 CreateHandle 失败（创建窗口句柄时出错）；
-        // 淡入淡出不在子控件上做，改由绘制层按动画进度混合透明度。
+        public void ClearFrame()
+        {
+            _frame?.Dispose();
+            _frame = null;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) ClearFrame();
+            base.Dispose(disposing);
+        }
+
+        private void PaintRows(Graphics graphics)
+        {
+            DrawUtil.InitGraphics(graphics);
+            graphics.ScaleTransform(_form._scale, _form._scale);
+            _form.DrawFlyoutContent(graphics);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             try
             {
-                var g = e.Graphics;
-                DrawUtil.InitGraphics(g);
-                g.ScaleTransform(_form._scale, _form._scale);
-                _form.DrawFlyoutContent(g);
+                if (!_form._flyoutAnimTimer.Enabled)
+                {
+                    PaintRows(e.Graphics);
+                    return;
+                }
+
+                if (_frame == null)
+                {
+                    _frame = new Bitmap(Width, Height);
+                    using var graphics = Graphics.FromImage(_frame);
+                    PaintRows(graphics);
+                }
+
+                e.Graphics.DrawImageUnscaled(_frame, 0, 0);
             }
             catch (Exception ex)
             {
@@ -175,9 +224,14 @@ public sealed class DashboardForm : Form
         {
             base.OnMouseMove(e);
             var row = _form.FlyoutRowAt(e.Location);
-            if (row == _form._flyoutHoverRow) return;
+            var copy = _form.CopyHit(row, e.Location);
+            if (row >= 0 && row == _form._flyoutHoverRow && copy == _form._copyHover) return;
+            _form._copyHover = copy;
             _form._flyoutHoverRow = row;
-            Cursor = row >= 0 ? Cursors.Hand : Cursors.Default;
+            Cursor = row >= 0 || _form.ManageRect.Contains(e.X / _form._scale, e.Y / _form._scale) ||
+                     (e.Y / _form._scale < ListTop && e.X / _form._scale > FlyoutW - 48)
+                ? Cursors.Hand
+                : Cursors.Default;
             Invalidate();
         }
 
@@ -186,6 +240,7 @@ public sealed class DashboardForm : Form
             base.OnMouseLeave(e);
             if (_form._flyoutHoverRow == -1) return;
             _form._flyoutHoverRow = -1;
+            _form._copyHover = false;
             Cursor = Cursors.Default;
             Invalidate();
         }
@@ -196,8 +251,22 @@ public sealed class DashboardForm : Form
             if (e.Button != MouseButtons.Left) return;
             try
             {
+                if (!_form._flyoutOpen) return;
+                if (_form.ManageRect.Contains(e.X / _form._scale, e.Y / _form._scale))
+                {
+                    _form.CloseFlyout();
+                    _form._ctx.ShowSettings();
+                    return;
+                }
+
+                if (e.X / _form._scale > FlyoutW - 48 && e.Y / _form._scale < ListTop)
+                {
+                    _form.CloseFlyout();
+                    return;
+                }
+
                 var row = _form.FlyoutRowAt(e.Location);
-                if (row >= 0 && row < _form._listItems.Count) _form.SelectKey(_form._listItems[row].Id);
+                _form.ActivateRow(row, e.Location);
             }
             catch (Exception ex)
             {
@@ -242,7 +311,7 @@ public sealed class DashboardForm : Form
         BackColor = _pal.Panel;
         ForeColor = _pal.Text;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
-            | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                                         | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
 
         // 图表宿主（宿主底色 = 卡片底色，ChartPanel 清底时使用）
         _chartHost = new Panel { TabStop = false, BackColor = _pal.Bg };
@@ -251,9 +320,18 @@ public sealed class DashboardForm : Form
         _chartHost.Controls.Add(_curveChart);
         _chartHost.Controls.Add(_barChart);
         _chartHost.MouseEnter += (_, __) => ClearHoverSafe();
-        _chartHost.MouseDown += (_, __) => { if (_flyoutOpen) CloseFlyout(); };
-        _curveChart.MouseDown += (_, __) => { if (_flyoutOpen) CloseFlyout(); };
-        _barChart.MouseDown += (_, __) => { if (_flyoutOpen) CloseFlyout(); };
+        _chartHost.MouseDown += (_, __) =>
+        {
+            if (_flyoutOpen) CloseFlyout();
+        };
+        _curveChart.MouseDown += (_, __) =>
+        {
+            if (_flyoutOpen) CloseFlyout();
+        };
+        _barChart.MouseDown += (_, __) =>
+        {
+            if (_flyoutOpen) CloseFlyout();
+        };
         _barChart.BarClicked += OnBarClicked;
         Controls.Add(_chartHost);
 
@@ -379,8 +457,8 @@ public sealed class DashboardForm : Form
         if (_state == null) return;
         _entries.Clear();
         foreach (var g in _state.Groups)
-            foreach (var k in g.Keys)
-                _entries.Add((k.Id, g.Name, k.Name));
+        foreach (var k in g.Keys)
+            _entries.Add((k.Id, g.Name, k.Name));
 
         var ids = _entries.Select(e => e.Id).ToHashSet();
         if (string.IsNullOrEmpty(_selectedKeyId) || !ids.Contains(_selectedKeyId!))
@@ -388,33 +466,83 @@ public sealed class DashboardForm : Form
             var prefer = _state.Settings.IconKeyId;
             _selectedKeyId = !string.IsNullOrEmpty(prefer) && ids.Contains(prefer!)
                 ? prefer
-                : _entries.Count > 0 ? _entries[0].Id : null;
+                : _entries.Count > 0
+                    ? _entries[0].Id
+                    : null;
         }
     }
 
     private void BuildListItems()
     {
         _listItems.Clear();
+        _rowTops.Clear();
+        _flyoutHoverRow = -1;
+        _copyHover = false;
         if (_state == null) return;
-        var all = new List<(string Id, string GroupName, string KeyName, LatestRecord? Rec)>();
-        foreach (var g in _state.Groups)
-            foreach (var k in g.Keys)
+        var alerts = Algorithms.Alerts(_state).ToList();
+        _alertCount = alerts.Count;
+        if (_alertsOnly) _listItems.AddRange(alerts);
+        else
+        {
+            foreach (var group in _state.Groups)
+            foreach (var key in group.Keys)
             {
-                _state.Latest.TryGetValue(k.Id, out var rec);
-                all.Add((k.Id, g.Name, k.Name, rec));
+                _state.Latest.TryGetValue(key.Id, out var record);
+                _listItems.Add((group, key, Algorithms.UsageOf(record)));
             }
-        var sorted = all
-            .OrderBy(x => x.Id == _selectedKeyId ? 0 : 1)
-            .ThenBy(x => SortPct(x.Rec))
-            .ToList();
-        _listItems.AddRange(sorted);
+        }
+
+        var top = 0;
+        for (var index = 0; index < _listItems.Count; index++)
+        {
+            if (ShowGroupLabel(index)) top += GroupLabelHeight;
+            _rowTops.Add(top);
+            top += KeyRowH + KeyRowGap;
+        }
     }
 
-    private static int SortPct(LatestRecord? rec)
+    private bool ShowGroupLabel(int index) => !_alertsOnly && _state!.Groups.Count > 1 &&
+                                              (index == 0 || _listItems[index - 1].Group != _listItems[index].Group);
+
+    private static RectangleF CopyBounds(RectangleF row) => new(row.X + 8, row.Y + 31, 169, 27);
+
+    private bool CopyHit(int index, Point point) => !_alertsOnly && index >= 0 && index < _rowTops.Count &&
+                                                    CopyBounds(FlyoutRowRect(index))
+                                                        .Contains(point.X / _scale, point.Y / _scale);
+
+    internal void ShowFeedback(string message)
     {
-        if (rec == null || !rec.HasData) return 101;
-        if (rec.Exhausted) return 0;
-        return MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100);
+        if (Visible && !IsDisposed) _feedback.Show(message, this, Width / 2 - 70, Height - 65, 2200);
+    }
+
+    private void ActivateRow(int index, Point point)
+    {
+        if (index < 0 || index >= _listItems.Count) return;
+        var item = _listItems[index];
+        if (_alertsOnly || item.Key == null)
+        {
+            CloseFlyout();
+            _ctx.ShowSettings(false, item.Group.Id, item.Key?.Id);
+            return;
+        }
+
+        if (CopyHit(index, point))
+        {
+            try
+            {
+                if (item.Key.Secret.Length == 0) return;
+                Clipboard.SetText(item.Key.Secret);
+                ShowFeedback("已复制完整密钥");
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                ShowFeedback("剪贴板被占用，请重试");
+            }
+
+            return;
+        }
+
+        SelectKey(item.Key.Id);
     }
 
     private LatestRecord? CurrentRecord()
@@ -460,6 +588,7 @@ public sealed class DashboardForm : Form
             var d = DateTimeOffset.FromUnixTimeMilliseconds(p.T).LocalDateTime;
             list.Add(new ChartPanel.CurvePoint(d.Hour + d.Minute / 60.0, p.Today, p.Reset == true));
         }
+
         return list;
     }
 
@@ -484,6 +613,7 @@ public sealed class DashboardForm : Form
             var reset = series != null && series.Any(p => p.Reset == true);
             items.Add(new ChartPanel.BarItem(off, ShortDay(off), total, reset));
         }
+
         return items;
     }
 
@@ -519,6 +649,7 @@ public sealed class DashboardForm : Form
             {
                 CrashLog.Write("Dashboard", ex);
             }
+
             var remain = 800 - (int)sw.ElapsedMilliseconds;
             if (remain > 0) await Task.Delay(remain);
             if (IsDisposed) return;
@@ -624,6 +755,7 @@ public sealed class DashboardForm : Form
                 CloseFlyout();
                 return;
             }
+
             HideAnimated();
         }
         catch (Exception ex)
@@ -642,18 +774,19 @@ public sealed class DashboardForm : Form
             var ly = e.Y / _scale;
 
             // 浮窗打开时点击主窗其它区域：只关闭浮窗，不触发拖动 / 底层按钮
-            if (_flyoutOpen)
-            {
-                if (ly < HeaderH && !_closeRect.Contains(lx, ly))
-                {
-                    CloseFlyout();
-                    return;
-                }
-            }
+            if (_flyoutOpen) return;
 
             if (ly >= HeaderH) return;
+            if (_updateRect.Contains(lx, ly))
+            {
+                _updatePressed = true;
+                Invalidate();
+                return;
+            }
+
             // 顶栏交互按钮不触发窗口拖动
-            if (_closeRect.Contains(lx, ly) || _updateRect.Contains(lx, ly) || _errorRect.Contains(lx, ly)) return;
+            if (_closeRect.Contains(lx, ly) || _alertsRect.Contains(lx, ly) ||
+                _errorRect.Contains(lx, ly)) return;
             // 无边框窗口：标题栏区域交给系统拖动
             ReleaseCapture();
             SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
@@ -664,11 +797,25 @@ public sealed class DashboardForm : Form
         }
     }
 
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (!_updatePressed || Capture) return;
+        _updatePressed = false;
+        Invalidate();
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        try { UpdateHover(e.Location); }
-        catch (Exception ex) { CrashLog.Write("Dashboard", ex); }
+        try
+        {
+            UpdateHover(e.Location);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Dashboard", ex);
+        }
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -680,8 +827,14 @@ public sealed class DashboardForm : Form
     {
         base.OnMouseClick(e);
         if (e.Button != MouseButtons.Left) return;
-        try { HandleClick(e.Location); }
-        catch (Exception ex) { CrashLog.Write("Dashboard", ex); }
+        try
+        {
+            HandleClick(e.Location);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Dashboard", ex);
+        }
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -703,8 +856,14 @@ public sealed class DashboardForm : Form
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
-        try { UpdateRoundRegion(); }
-        catch (Exception ex) { CrashLog.Write("Dashboard", ex); }
+        try
+        {
+            UpdateRoundRegion();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Dashboard", ex);
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -712,6 +871,7 @@ public sealed class DashboardForm : Form
         if (disposing)
         {
             _ctx.UpdateChanged -= OnUpdateChanged;
+            _feedback.Dispose();
             _anim?.Dispose();
             _corners?.Dispose();
             _spinTimer.Stop();
@@ -721,6 +881,7 @@ public sealed class DashboardForm : Form
             _flyoutAnimTimer.Stop();
             _flyoutAnimTimer.Dispose();
         }
+
         base.Dispose(disposing);
     }
 
@@ -734,11 +895,15 @@ public sealed class DashboardForm : Form
 
     // ================= 密钥浮窗 =================
 
-    private bool IsFlyoutActive => _entries.Count >= 2 && (_flyoutOpen || _flyoutProgress > 0f);
+    private bool IsFlyoutActive => (_flyoutOpen || _flyoutProgress > 0f);
 
-    private void OpenFlyout()
+    internal void OpenFlyout(bool alertsOnly = false)
     {
-        if (_entries.Count < 2 || IsDisposed) return;
+        if (IsDisposed || (!alertsOnly && _entries.Count < 2)) return;
+        _alertsOnly = alertsOnly;
+        BuildListItems();
+        LayoutAll();
+        _keyScroll = 0;
         _flyoutOpen = true;
         _flyoutHoverRow = -1;
         _hoverSide = false;
@@ -762,6 +927,7 @@ public sealed class DashboardForm : Form
 
     private void StartFlyoutAnim()
     {
+        _flyout.ClearFrame();
         _flyoutClock.Restart();
         _flyoutLastTickMs = 0;
         if (!_flyoutAnimTimer.Enabled) _flyoutAnimTimer.Start();
@@ -784,7 +950,10 @@ public sealed class DashboardForm : Form
             {
                 _flyoutProgress = _flyoutOpen ? 1f : 0f;
                 _flyoutAnimTimer.Stop();
+                _flyout.ClearFrame();
+                _flyout.Invalidate();
             }
+
             PositionFlyout();
         }
         catch (Exception ex)
@@ -794,13 +963,6 @@ public sealed class DashboardForm : Form
         }
     }
 
-    private static float EaseOutQuart(float p)
-    {
-        var inv = 1f - MathCompat.Clamp(p, 0f, 1f);
-        return 1f - inv * inv * inv * inv;
-    }
-
-    /// <summary>按动画进度定位浮窗子控件：从右侧滑入 + 淡入（ease-out quart）；收起反向</summary>
     private void PositionFlyout()
     {
         if (_flyout.IsDisposed) return;
@@ -809,23 +971,27 @@ public sealed class DashboardForm : Form
             _flyout.Visible = false;
             return;
         }
-        var ease = EaseOutQuart(_flyoutProgress);
+
+        var ease = _flyoutProgress * _flyoutProgress * (3f - 2f * _flyoutProgress);
         var offset = (1f - ease) * FlyoutSlide;
         var x = (int)Math.Round((_flyoutRect.X + offset) * _scale);
         var y = (int)Math.Round(_flyoutRect.Y * _scale);
         var w = (int)Math.Round(_flyoutRect.Width * _scale);
         var h = (int)Math.Round(_flyoutRect.Height * _scale);
+        var resized = _flyout.Width != w || _flyout.Height != h;
         _flyout.SetBounds(x, y, w, h);
-        using (var path = DrawUtil.LeftRoundRect(new RectangleF(0, 0, w, h), 10f * _scale))
+        if (resized)
         {
+            _flyout.ClearFrame();
+            using var path = DrawUtil.LeftRoundRect(new RectangleF(0, 0, w, h), 10f * _scale);
             var old = _flyout.Region;
             _flyout.Region = new Region(path);
             old?.Dispose();
         }
+
         var wasVisible = _flyout.Visible;
         _flyout.Visible = true;
         if (!wasVisible) _flyout.BringToFront();
-        _flyout.Invalidate();
     }
 
     /// <summary>浮窗内的命中行（局部物理坐标 → 逻辑行号）</summary>
@@ -833,15 +999,11 @@ public sealed class DashboardForm : Form
     {
         var lx = localPhysical.X / _scale;
         var ly = localPhysical.Y / _scale;
-        var listX = 1f + 8f;
-        var listY = 1f + 12f + 21f + 8f;
-        var listW = _flyoutRect.Width - 2f - 16f;
-        var listH = _flyoutRect.Height - 2f - 12f - 21f - 8f - 8f;
-        if (lx < listX || lx > listX + listW || ly < listY || ly > listY + listH) return -1;
-        var contentY = ly - listY + _keyScroll;
-        var idx = (int)Math.Floor(contentY / (KeyRowH + KeyRowGap));
-        if (idx < 0 || idx >= _listItems.Count) return -1;
-        if (contentY - idx * (KeyRowH + KeyRowGap) > KeyRowH) return -1;
+        if (!_localList.Contains(lx, ly)) return -1;
+        var contentY = ly - _localList.Top + _keyScroll;
+        var idx = _rowTops.BinarySearch((int)Math.Floor(contentY));
+        if (idx < 0) idx = ~idx - 1;
+        if (idx < 0 || contentY - _rowTops[idx] >= KeyRowH) return -1;
         return idx;
     }
 
@@ -854,6 +1016,7 @@ public sealed class DashboardForm : Form
             CloseFlyout();
             return;
         }
+
         _selectedKeyId = id;
         CloseFlyout();
         _ctx.SetIconKey(id);
@@ -870,6 +1033,8 @@ public sealed class DashboardForm : Form
         if (delta == 0) return;
         var max = MaxKeyScroll();
         if (max <= 0) return;
+        _flyoutHoverRow = -1;
+        _copyHover = false;
         var step = delta > 0 ? -KeyRowH : KeyRowH;
         _keyScroll = MathCompat.Clamp(_keyScroll + step, 0, max);
         _flyout?.Invalidate();
@@ -877,9 +1042,7 @@ public sealed class DashboardForm : Form
 
     private int MaxKeyScroll()
     {
-        var count = _listItems.Count;
-        var contentH = count == 0 ? 0 : count * (KeyRowH + KeyRowGap) - KeyRowGap;
-        return Math.Max(0, contentH - (int)Math.Round(_listRect.Height));
+        return Math.Max(0, ListHeight - (int)Math.Round(_listRect.Height));
     }
 
     private void ClampKeyScroll()
@@ -890,14 +1053,15 @@ public sealed class DashboardForm : Form
     private void EnsureSelectedRowVisible()
     {
         if (_state == null) return;
-        var idx = _listItems.FindIndex(x => x.Id == _selectedKeyId);
+        var idx = _listItems.FindIndex(item => item.Key?.Id == _selectedKeyId);
         if (idx < 0)
         {
             ClampKeyScroll();
             return;
         }
-        var top = idx * (KeyRowH + KeyRowGap);
-        var bottom = top + KeyRowH;
+
+        var top = _rowTops[idx] - (ShowGroupLabel(idx) ? GroupLabelHeight : 0);
+        var bottom = _rowTops[idx] + KeyRowH;
         var h = (int)Math.Round(_listRect.Height);
         if (top < _keyScroll) _keyScroll = top;
         else if (bottom > _keyScroll + h) _keyScroll = bottom - h;
@@ -917,47 +1081,62 @@ public sealed class DashboardForm : Form
             CloseFlyout();
             return;
         }
+
+        if (_alertCount > 0 && _alertsRect.Contains(lx, ly))
+        {
+            OpenFlyout(true);
+            return;
+        }
+
         if (_entries.Count >= 2 && _sideRect.Contains(lx, ly))
         {
             OpenFlyout();
             return;
         }
-        if (_ctx.UpdateAvailable != null && _updateRect.Contains(lx, ly))
+
+        if (_updateRect.Contains(lx, ly))
         {
             _ctx.OnUpdateClicked();
             return;
         }
+
         if (_errorRect.Contains(lx, ly))
         {
             ShowFailureDetails();
             return;
         }
+
         if (_closeRect.Contains(lx, ly))
         {
             HideAnimated();
             return;
         }
+
         if (_refreshRect.Contains(lx, ly))
         {
             _ = DoRefreshAsync();
             return;
         }
+
         if (_settingsRect.Contains(lx, ly))
         {
             // 打开设置页时不关闭大面板：设置页取消 / 保存 / 关闭后仍回到面板
             _ctx.ShowSettings();
             return;
         }
+
         if (_tabCurveRect.Contains(lx, ly))
         {
             SetTabInternal("curve");
             return;
         }
+
         if (_tabStatsRect.Contains(lx, ly))
         {
             SetTabInternal("stats");
             return;
         }
+
         if (_tab == "curve")
         {
             if (_dayOffset < MaxOff && _prevRect.Contains(lx, ly))
@@ -966,12 +1145,14 @@ public sealed class DashboardForm : Form
                 Render();
                 return;
             }
+
             if (_dayOffset > 0 && _nextRect.Contains(lx, ly))
             {
                 _dayOffset--;
                 Render();
                 return;
             }
+
             if (_dayOffset > 0 && _dayRect.Contains(lx, ly))
             {
                 // 点日期快速回到今天
@@ -1007,9 +1188,12 @@ public sealed class DashboardForm : Form
         if (_flyoutOpen)
         {
             // 浮窗展开时右缘进度条隐藏，清空主窗悬停态
-            if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverUpdate && !_hoverError
+            if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverAlert &&
+                !_hoverUpdate &&
+                !_hoverError
                 && _hoverTab < 0 && _hoverNav < 0 && _hoverRange < 0) return;
-            _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = _hoverUpdate = _hoverError = false;
+            _hoverClose = _hoverRefresh =
+                _hoverSettings = _hoverDay = _hoverSide = _hoverAlert = _hoverUpdate = _hoverError = false;
             _hoverTab = _hoverNav = _hoverRange = -1;
             Cursor = Cursors.Default;
             Invalidate();
@@ -1017,7 +1201,8 @@ public sealed class DashboardForm : Form
         }
 
         var hClose = _closeRect.Contains(lx, ly);
-        var hUpdate = _ctx.UpdateAvailable != null && _updateRect.Contains(lx, ly);
+        var hUpdate = _updateRect.Contains(lx, ly);
+        var hAlert = _alertCount > 0 && _alertsRect.Contains(lx, ly);
         var hError = _errorRect.Contains(lx, ly);
         var hRefresh = _refreshState == RefreshState.Idle && _refreshRect.Contains(lx, ly);
         var hSettings = _settingsRect.Contains(lx, ly);
@@ -1029,6 +1214,7 @@ public sealed class DashboardForm : Form
             if (_dayOffset < MaxOff && _prevRect.Contains(lx, ly)) hNav = 0;
             else if (_dayOffset > 0 && _nextRect.Contains(lx, ly)) hNav = 1;
         }
+
         var hRange = -1;
         if (_tab == "stats")
         {
@@ -1039,9 +1225,10 @@ public sealed class DashboardForm : Form
                 break;
             }
         }
+
         var hDay = _tab == "curve" && _dayOffset > 0 && _dayRect.Contains(lx, ly);
 
-        if (hClose == _hoverClose && hRefresh == _hoverRefresh && hSettings == _hoverSettings
+        if (hAlert == _hoverAlert && hClose == _hoverClose && hRefresh == _hoverRefresh && hSettings == _hoverSettings
             && hUpdate == _hoverUpdate && hError == _hoverError
             && hSide == _hoverSide
             && hTab == _hoverTab && hNav == _hoverNav && hRange == _hoverRange && hDay == _hoverDay)
@@ -1050,6 +1237,7 @@ public sealed class DashboardForm : Form
         _hoverClose = hClose;
         _hoverRefresh = hRefresh;
         _hoverSettings = hSettings;
+        _hoverAlert = hAlert;
         _hoverUpdate = hUpdate;
         _hoverError = hError;
         _hoverSide = hSide;
@@ -1058,17 +1246,21 @@ public sealed class DashboardForm : Form
         _hoverNav = hNav;
         _hoverRange = hRange;
 
-        var clickable = hClose || hRefresh || hSettings || hUpdate || hError || hSide || hTab >= 0 || hNav >= 0 || hRange >= 0 || hDay;
+        var clickable = hAlert || hClose || hRefresh || hSettings || hUpdate || hError || hSide || hTab >= 0 ||
+                        hNav >= 0 || hRange >= 0 || hDay;
         Cursor = clickable ? Cursors.Hand : Cursors.Default;
         Invalidate();
     }
 
     private void ClearHover()
     {
-        if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverUpdate && !_hoverError
+        if (!_hoverClose && !_hoverRefresh && !_hoverSettings && !_hoverDay && !_hoverSide && !_hoverAlert &&
+            !_hoverUpdate &&
+            !_hoverError
             && _hoverTab < 0 && _hoverNav < 0 && _hoverRange < 0)
             return;
-        _hoverClose = _hoverRefresh = _hoverSettings = _hoverDay = _hoverSide = _hoverUpdate = _hoverError = false;
+        _hoverClose = _hoverRefresh =
+            _hoverSettings = _hoverDay = _hoverSide = _hoverAlert = _hoverUpdate = _hoverError = false;
         _hoverTab = _hoverNav = _hoverRange = -1;
         Cursor = Cursors.Default;
         Invalidate();
@@ -1080,9 +1272,17 @@ public sealed class DashboardForm : Form
         if (IsDisposed) return;
         if (InvokeRequired)
         {
-            try { BeginInvoke(new Action(OnUpdateChanged)); } catch { }
+            try
+            {
+                BeginInvoke(new Action(OnUpdateChanged));
+            }
+            catch
+            {
+            }
+
             return;
         }
+
         LayoutAll();
         Invalidate();
         RecomputeHover();
@@ -1090,8 +1290,14 @@ public sealed class DashboardForm : Form
 
     private void ClearHoverSafe()
     {
-        try { ClearHover(); }
-        catch (Exception ex) { CrashLog.Write("Dashboard", ex); }
+        try
+        {
+            ClearHover();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Dashboard", ex);
+        }
     }
 
     private void RecomputeHover()
@@ -1116,6 +1322,7 @@ public sealed class DashboardForm : Form
             Invalidate();
             return;
         }
+
         var r = Rectangle.Round(new RectangleF(
             _refreshRect.X * _scale, _refreshRect.Y * _scale,
             _refreshRect.Width * _scale, _refreshRect.Height * _scale));
@@ -1163,6 +1370,7 @@ public sealed class DashboardForm : Form
             _chartInfo = "";
             return;
         }
+
         // 采样失败不清空已有曲线：history 未受影响，照常展示；失败详情由顶栏感叹号提示
         var series = SeriesFor(_dayOffset);
         if (series.Count == 0)
@@ -1204,6 +1412,7 @@ public sealed class DashboardForm : Form
             _chartInfo = "";
             return;
         }
+
         // 采样失败不清空已有统计：按 history 照常画（今日柱用保留的 today 旧值）
         if (rec == null)
         {
@@ -1211,6 +1420,7 @@ public sealed class DashboardForm : Form
             _chartInfo = "";
             return;
         }
+
         var items = BuildBars(_range, out var hasRecord);
         if (!hasRecord)
         {
@@ -1218,6 +1428,7 @@ public sealed class DashboardForm : Form
             _chartInfo = "";
             return;
         }
+
         _barChart.SetBars(items, _pal, _pal.Bg);
         var sum = items.Sum(i => i.Total);
         var avg = items.Count > 0 ? sum / items.Count : 0;
@@ -1242,33 +1453,29 @@ public sealed class DashboardForm : Form
 
     private void LayoutAll()
     {
-        var bodyTop = HeaderH + BodyTopGap;                    // 70
-        var bodyBottom = WinH - FooterH - BodyBottomGap;       // 640
+        var bodyTop = HeaderH + BodyTopGap; // 70
+        var bodyBottom = WinH - FooterH - BodyBottomGap; // 640
         var bodyX = PadX;
-        var bodyW = WinW - PadX * 2;                           // 852
+        var bodyW = WinW - PadX * 2; // 852
 
         // 主体全宽：余额卡 + 图表卡（密钥列表改为右缘总剩余进度条 + 浮窗）
         _summaryRect = new RectangleF(bodyX, bodyTop, bodyW, SummaryH);
-        var chartTop = bodyTop + SummaryH + CardGap;           // 264
+        var chartTop = bodyTop + SummaryH + CardGap; // 264
         _chartCardRect = new RectangleF(bodyX, chartTop, bodyW, bodyBottom - chartTop);
 
         // 顶栏按钮：关闭 ✕ + 左侧更新按钮（发现新版本时才显示）+ 采样失败感叹号（当前密钥失败时显示，在更新按钮左侧）
         // 多密钥时大面板右缘中部出现「总剩余」半边进度条
         _closeRect = new RectangleF(WinW - PadX - 32, (HeaderH - 32) / 2f, 32, 32);
         var headerLeft = _closeRect.X;
-        if (_ctx.UpdateAvailable != null)
-        {
-            _updateRect = new RectangleF(headerLeft - 6f - 32f, _closeRect.Y, 32f, 32f);
-            headerLeft = _updateRect.X;
-        }
-        else
-        {
-            _updateRect = RectangleF.Empty;
-        }
+        _updateRect = new RectangleF(headerLeft - 38f, _closeRect.Y, 32f, 32f);
+        headerLeft = _updateRect.X;
         var curRec = CurrentRecord();
         _errorRect = curRec != null && !curRec.Ok
             ? new RectangleF(headerLeft - 6f - 32f, _closeRect.Y, 32f, 32f)
             : RectangleF.Empty;
+        var alertWidth = _alertCount > 0 ? 124f : 32f;
+        _alertsRect = new RectangleF((_errorRect.IsEmpty ? headerLeft : _errorRect.X) - alertWidth - 6,
+            _closeRect.Y, alertWidth, 32);
         _sideRect = _entries.Count >= 2
             ? new RectangleF(WinW - 1f - SideW, (WinH - SideH) / 2f, SideW, SideH)
             : RectangleF.Empty;
@@ -1331,22 +1538,16 @@ public sealed class DashboardForm : Form
         _chartHost.SetBounds(
             (int)Math.Round(_chartHostRect.X * _scale), (int)Math.Round(_chartHostRect.Y * _scale),
             (int)Math.Round(_chartHostRect.Width * _scale), (int)Math.Round(_chartHostRect.Height * _scale));
-        _infoRect = new RectangleF(innerX + 2f, _chartCardRect.Bottom - 1f - 12f - infoBoxH + infoPadTop, innerW - 4f, 19f);
+        _infoRect = new RectangleF(innerX + 2f, _chartCardRect.Bottom - 1f - 12f - infoBoxH + infoPadTop, innerW - 4f,
+            19f);
 
         // 底栏设置按钮
         _settingsRect = new RectangleF(PadX, WinH - FooterH + (FooterH - 30) / 2f, 30, 30);
 
-        // 右侧密钥浮窗 + 列表区域（1px 边框 + padding 12/8/8，头部行高 21 + padding-bottom 8）
-        // 右侧贴齐面板内边缘（窗框 1px 之内），不再悬浮留缝
-        const float flyTop = HeaderH + 4f;
-        var flyBottom = WinH - FooterH - 8f;
-        _flyoutRect = new RectangleF(WinW - 1f - FlyoutW, flyTop, FlyoutW, flyBottom - flyTop);
-        const float flyPad = 8f;
-        _listRect = new RectangleF(
-            _flyoutRect.X + 1f + flyPad,
-            _flyoutRect.Y + 1f + 12f + 21f + 8f,
-            _flyoutRect.Width - 2f - flyPad * 2f,
-            _flyoutRect.Height - 2f - 12f - 21f - 8f - 8f);
+        _flyoutRect = new RectangleF(WinW - 1f - FlyoutW, 1, FlyoutW, WinH - 2);
+        _localList = new RectangleF(12, ListTop, FlyoutW - 24, _flyoutRect.Height - ListTop - 12 - ManageRect.Height);
+        _listRect = _localList;
+        _listRect.Offset(_flyoutRect.Location);
     }
 
     // ================= 自绘（逻辑坐标） =================
@@ -1379,21 +1580,7 @@ public sealed class DashboardForm : Form
 
     private void DrawHeader(Graphics g)
     {
-        var rec = CurrentRecord();
-        var hasData = rec != null && rec.HasData;
-        var pct = hasData ? (rec!.Exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : 0;
-
-        // 品牌小圆环（22×22 视口：中心 PadX+8, HeaderH/2, r=6.5, 环宽 2.6）
-        const float cx = PadX + 8f;
-        const float cy = HeaderH / 2f;
-        const float r = 6.5f;
-        using (var track = new Pen(_pal.LineStrong, 2.6f))
-            g.DrawEllipse(track, cx - r, cy - r, r * 2, r * 2);
-        if (pct > 0)
-        {
-            using var arc = new Pen(_pal.Green, 2.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawArc(arc, cx - r, cy - r, r * 2, r * 2, -90f, pct / 100f * 360f);
-        }
+        UiIcons.DrawBrand(g, PadX, (HeaderH - 20) / 2f, 20);
 
         // 标题：小圆环 20px + gap 10；右侧版本号小标签
         using var fTitle = DrawUtil.Font(18f, FontStyle.Bold);
@@ -1403,6 +1590,20 @@ public sealed class DashboardForm : Form
         const float titleX = PadX + 30f;
         g.DrawString("Genius Battery", fTitle, bText, new RectangleF(titleX, 0, 240f, HeaderH), sf);
         DrawVersionTag(g, titleX + Measure("Genius Battery", fTitle) + 7f, HeaderH / 2f);
+
+        if (_alertCount == 0)
+            UiIcons.DrawBell(g, _alertsRect.X + 16, _alertsRect.Y + 16, _pal.Muted);
+        else
+        {
+            var ink = _pal.Orange;
+            DrawUtil.FillRound(g, _alertsRect, 7f, _hoverAlert ? _pal.PanelActive : _pal.Panel2);
+            UiIcons.DrawBell(g, _alertsRect.X + 16, _alertsRect.Y + 16, ink);
+            using var label = DrawUtil.Font(12.5f);
+            using var foreground = new SolidBrush(ink);
+            using var align = SfCenter();
+            g.DrawString(_alertCount + " 项余额不足", label, foreground,
+                new RectangleF(_alertsRect.X + 24, _alertsRect.Y, 96, 32), align);
+        }
 
         DrawUpdateButton(g);
         DrawErrorButton(g);
@@ -1441,7 +1642,8 @@ public sealed class DashboardForm : Form
         var rect = new RectangleF(_errorRect.X - 8f - w, _errorRect.Y + (_errorRect.Height - h) / 2f, w, h);
         if (rect.X < 4f) rect.X = 4f;
         DrawUtil.FillRound(g, rect, 5f, _pal.TipBg);
-        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 5f, _pal.TipBorder, 1f);
+        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 5f,
+            _pal.TipBorder, 1f);
         using var brush = new SolidBrush(_pal.Text);
         using var sf = DrawUtil.Typo();
         for (var i = 0; i < lines.Count; i++)
@@ -1490,17 +1692,26 @@ public sealed class DashboardForm : Form
         UiIcons.DrawClose(g, r.X + r.Width / 2f, r.Y + r.Height / 2f, 18f, _hoverClose ? Color.White : _pal.Muted);
     }
 
-    /// <summary>顶栏更新提醒按钮（关闭按钮左侧）：有新版本才显示——空闲=下载图标+橙点，下载中=进度环，已下载=绿勾</summary>
     private void DrawUpdateButton(Graphics g)
     {
         var info = _ctx.UpdateAvailable;
-        if (info == null) return;
         var r = _updateRect;
+        if (_updatePressed) r.Inflate(-2, -2);
         var cx = r.X + r.Width / 2f;
         var cy = r.Y + r.Height / 2f;
         var downloading = _ctx.UpdateDownloading;
         var downloaded = _ctx.UpdateDownloaded;
         var hover = _hoverUpdate;
+        if (info == null)
+        {
+            if (hover || _updatePressed)
+                DrawUtil.FillRound(g, r, 7f, _updatePressed ? Color.FromArgb(38, _pal.Green) : _pal.PanelActive);
+            var checking = _ctx.UpdateChecking;
+            UiIcons.DrawCloudUp(g, cx, cy, checking ? _pal.Green : _pal.Muted);
+            if (checking) DrawUtil.FillRound(g, new RectangleF(r.X + 5, r.Bottom - 3, r.Width - 10, 2), 1, _pal.Green);
+            if (hover && !_updatePressed) DrawUpdateHint(g, checking ? "正在检查更新…" : "检查更新");
+            return;
+        }
 
         if (hover && !downloading)
             DrawUtil.FillRound(g, r, 7f, downloaded ? Color.FromArgb(48, _pal.Green) : Color.FromArgb(48, _pal.Blue));
@@ -1537,13 +1748,19 @@ public sealed class DashboardForm : Form
         var text = downloaded ? "已下载 " + info.Tag + " · 点击安装"
             : downloading ? "正在下载更新 " + (int)Math.Round(MathCompat.Clamp(_ctx.UpdateProgress, 0.0, 1.0) * 100) + "%"
             : "发现新版本 " + info.Tag + " · 点击下载";
+        DrawUpdateHint(g, text);
+    }
+
+    private void DrawUpdateHint(Graphics g, string text)
+    {
         using var f = DrawUtil.Font(12f);
         var tw = Measure(text, f);
         var w = tw + 16f;
         const float h = 26f;
         var rect = new RectangleF(_updateRect.X - 8f - w, _updateRect.Y + (_updateRect.Height - h) / 2f, w, h);
         DrawUtil.FillRound(g, rect, 5f, _pal.TipBg);
-        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 5f, _pal.TipBorder, 1f);
+        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 5f,
+            _pal.TipBorder, 1f);
         using var brush = new SolidBrush(_pal.Text);
         using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.DrawString(text, f, brush, rect, sf);
@@ -1577,11 +1794,12 @@ public sealed class DashboardForm : Form
             {
                 g.SetClip(path, CombineMode.Intersect);
                 using (var grad = new LinearGradientBrush(
-                    new PointF(0, r.Bottom), new PointF(0, r.Bottom - fillH),
-                    Color.FromArgb(102, tier), Color.FromArgb(36, tier)))
+                           new PointF(0, r.Bottom), new PointF(0, r.Bottom - fillH),
+                           Color.FromArgb(102, tier), Color.FromArgb(36, tier)))
                 {
                     g.FillRectangle(grad, r.X, r.Bottom - fillH, r.Width, fillH);
                 }
+
                 using var top = new Pen(tier, 1.5f);
                 g.DrawLine(top, r.X, r.Bottom - fillH, r.Right, r.Bottom - fillH);
             }
@@ -1594,7 +1812,7 @@ public sealed class DashboardForm : Form
         // 1px 边框（左/上/下；右侧贴边不画）
         using (var border = new Pen(hover ? _pal.LineStrong : _pal.Line, 1f))
         using (var edge = DrawUtil.LeftRoundRect(
-            new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 0.5f, r.Height - 1f), 10.5f))
+                   new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 0.5f, r.Height - 1f), 10.5f))
         {
             g.DrawPath(border, edge);
         }
@@ -1606,11 +1824,11 @@ public sealed class DashboardForm : Form
         var cy = r.Y + r.Height / 2f;
         PointF P(float x, float y) => new(left + x * k, cy + (y - 8f) * k);
         using (var pen = new Pen(hover ? _pal.Text : _pal.Muted, 2.6f * k)
-        {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round,
-            LineJoin = LineJoin.Round,
-        })
+               {
+                   StartCap = LineCap.Round,
+                   EndCap = LineCap.Round,
+                   LineJoin = LineJoin.Round,
+               })
         {
             g.DrawLines(pen, new[] { P(10.5f, 3.5f), P(5.5f, 8f), P(10.5f, 12.5f) });
         }
@@ -1641,18 +1859,21 @@ public sealed class DashboardForm : Form
         var y = Math.Max(HeaderH + 6f, handle.Y - 14f - boxH);
         var rect = new RectangleF(x, y, w, boxH);
         DrawUtil.FillRound(g, rect, 8f, _pal.Bg);
-        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 8f, _pal.LineStrong, 1f);
+        DrawUtil.DrawRound(g, new RectangleF(rect.X + 0.5f, rect.Y + 0.5f, rect.Width - 1f, rect.Height - 1f), 8f,
+            _pal.LineStrong, 1f);
         using var bText = new SolidBrush(_pal.Text);
         using var bAccent = new SolidBrush(usage.HasData ? _pal.Tier(usage.Pct) : _pal.Muted);
         using var sf = DrawUtil.Typo();
         sf.LineAlignment = StringAlignment.Center;
         var tx = rect.X + padX;
         var cy = rect.Y + rect.Height / 2f;
+
         void Seg(string text, Font font, Brush brush, float sx, float sw)
         {
             // GenericTypographic 的矩形起点即基线参考；用整高矩形 + 居中行高偏移绘制
             g.DrawString(text, font, brush, new RectangleF(sx, cy - 9f, sw + 8f, 18f), sf);
         }
+
         Seg(prefix, f, bText, tx, wPre);
         Seg(amount, fNum, bAccent, tx + wPre, wAmt);
         if (suffix.Length > 0) Seg(suffix, f, bText, tx + wPre + wAmt, wSuf);
@@ -1662,7 +1883,8 @@ public sealed class DashboardForm : Form
     {
         var card = _summaryRect;
         DrawUtil.FillRound(g, card, 10f, _pal.Bg);
-        DrawUtil.DrawRound(g, new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1f, card.Height - 1f), 10f, _pal.Line, 1f);
+        DrawUtil.DrawRound(g, new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1f, card.Height - 1f), 10f,
+            _pal.Line, 1f);
 
         var rec = CurrentRecord();
         var hasKey = !string.IsNullOrEmpty(_selectedKeyId);
@@ -1736,6 +1958,7 @@ public sealed class DashboardForm : Form
                 limitSub = "剩 " + ex.WorkdaysLeft + " 工作日";
             }
         }
+
         var labels = new[] { "剩余", "已用", "今日消耗", "今日上限" };
         var values = new[] { remainText, usedText, todayText, limitText };
         var colW = (mainW - 3f * 8f) / 4f;
@@ -1799,11 +2022,13 @@ public sealed class DashboardForm : Form
             UiIcons.DrawCheck(g, cx, cy, 16f, _pal.Green);
             return;
         }
+
         if (_refreshState == RefreshState.Busy)
         {
             UiIcons.DrawSpinner(g, cx, cy, 16f, _pal.Text, _spinAngle);
             return;
         }
+
         UiIcons.DrawRefresh(g, cx, cy, 16f, _pal.Text);
     }
 
@@ -1811,7 +2036,8 @@ public sealed class DashboardForm : Form
     {
         var card = _chartCardRect;
         DrawUtil.FillRound(g, card, 10f, _pal.Bg);
-        DrawUtil.DrawRound(g, new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1f, card.Height - 1f), 10f, _pal.Line, 1f);
+        DrawUtil.DrawRound(g, new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1f, card.Height - 1f), 10f,
+            _pal.Line, 1f);
 
         // 顶部行：左侧 tab，右侧日期导航 / 范围
         DrawTab(g, _tabCurveRect, "当日曲线", _tab == "curve", _hoverTab == 0);
@@ -1835,7 +2061,8 @@ public sealed class DashboardForm : Form
             const float gap = 4f;
             var x = _dayRect.X + (_dayRect.Width - (wDate + gap + wCn)) / 2f;
             g.DrawString(datePart, fNum, bText, new RectangleF(x, _dayRect.Y, wDate + 6f, _dayRect.Height), sf);
-            g.DrawString(cnPart, fCn, bText, new RectangleF(x + wDate + gap, _dayRect.Y, wCn + 6f, _dayRect.Height), sf);
+            g.DrawString(cnPart, fCn, bText, new RectangleF(x + wDate + gap, _dayRect.Y, wCn + 6f, _dayRect.Height),
+                sf);
         }
         else
         {
@@ -1860,6 +2087,7 @@ public sealed class DashboardForm : Form
             using var fInfo = DrawUtil.Font(13f);
             using var bInfo = new SolidBrush(_pal.Muted);
             using var sfInfo = DrawUtil.Typo();
+            sfInfo.Alignment = StringAlignment.Far;
             sfInfo.Trimming = StringTrimming.EllipsisCharacter;
             g.DrawString(_chartInfo, fInfo, bInfo, _infoRect, sfInfo);
         }
@@ -1893,7 +2121,7 @@ public sealed class DashboardForm : Form
         var h = _flyoutRect.Height;
         // 左侧两角圆角、右侧直边贴齐面板右缘；边框用与卡片一致的 1px 细线 _pal.Line（不画右边框）
         using (var fill = DrawUtil.LeftRoundRect(new RectangleF(0, 0, w, h), 10f))
-        using (var bg = new SolidBrush(_pal.Bg))
+        using (var bg = new SolidBrush(_pal.Panel))
             g.FillPath(bg, fill);
         using (var border = new GraphicsPath())
         {
@@ -1908,23 +2136,25 @@ public sealed class DashboardForm : Form
             g.DrawPath(pen, border);
         }
 
-        // 头部：全部密钥 / 剩余 / 总额（卡片 1px 边框 + padding 12/8/8，头部左右 padding 10）
-        using (var fHead = DrawUtil.Font(13.5f))
-        using (var bMuted = new SolidBrush(_pal.Muted))
-        using (var typo = DrawUtil.Typo())
-        using (var sfRight = DrawUtil.Typo(StringAlignment.Far))
+        using var heading = DrawUtil.Font(16f, FontStyle.Bold);
+        using var headingInk = new SolidBrush(_pal.Text);
+        var titleText = _alertsOnly ? "余额告警" : "全部密钥";
+        g.DrawString(titleText + "  " + _listItems.Count, heading, headingInk, 14, 14);
+        UiIcons.DrawClose(g, w - 26, 24, 16, _pal.Muted);
+        if (!_alertsOnly)
         {
-            var headX = 1f + 8f;
-            var headW = w - 2f - 16f;
-            var headY = 1f + 12f;
-            g.DrawString("全部密钥", fHead, bMuted, headX + 10f, headY, typo);
-            g.DrawString("剩余 / 总额", fHead, bMuted, new RectangleF(headX, headY, headW - 10f, 21f), sfRight);
+            var footer = ManageRect;
+            using var separator = new Pen(_pal.Line);
+            using var actionInk = new SolidBrush(_pal.Green);
+            using var actionFont = DrawUtil.Font(13f, FontStyle.Bold);
+            g.DrawLine(separator, 0, footer.Y, footer.Right, footer.Y);
+            UiIcons.DrawGear(g, 26, footer.Y + 25, 16, _pal.Green);
+            g.DrawString("管理分组与密钥", actionFont, actionInk, 43, footer.Y + 15);
         }
 
-        var list = new RectangleF(1f + 8f, 1f + 12f + 21f + 8f, w - 2f - 16f, h - 2f - 12f - 21f - 8f - 8f);
+        var list = _localList;
         ClampKeyScroll();
 
-        using var bText = new SolidBrush(_pal.Text);
         using var bMutedRow = new SolidBrush(_pal.Muted);
         using var fName = DrawUtil.Font(14f);
         using var fNameBold = DrawUtil.Font(14f, FontStyle.Bold);
@@ -1940,84 +2170,56 @@ public sealed class DashboardForm : Form
         {
             using var fEmpty = DrawUtil.Font(13f);
             using var sfEmpty = SfCenter();
-            g.DrawString("尚未配置密钥", fEmpty, bMutedRow, list, sfEmpty);
+            g.DrawString(_alertsOnly ? "暂无余额告警" : "尚未配置密钥", fEmpty, bMutedRow, list, sfEmpty);
             return;
         }
-
-        var totalColumnWidth = 0f;
-        foreach (var item in _listItems)
-        {
-            if (item.Rec?.Total is not double total || !item.Rec.HasData) continue;
-            totalColumnWidth = Math.Max(totalColumnWidth, Measure("/ " + FmtTotal(total), fSmall));
-        }
-        var totalRight = list.Right - 10f;
-        var valueRight = totalRight - totalColumnWidth - (totalColumnWidth > 0 ? 4f : 0f);
 
         var state = g.Save();
         try
         {
-            g.SetClip(list, CombineMode.Intersect);
-            for (var i = 0; i < _listItems.Count; i++)
+            g.SetClip(list);
+            for (var index = 0; index < _listItems.Count; index++)
             {
-                var row = FlyoutRowRect(i, list);
-                if (row.Bottom <= list.Top || row.Top >= list.Bottom) continue;
-
-                var (id, gname, kname, rec) = _listItems[i];
-                var selected = id == _selectedKeyId;
-                if (selected) DrawUtil.FillRound(g, row, 6f, _pal.PanelActive);
-                else if (i == _flyoutHoverRow) DrawUtil.FillRound(g, row, 6f, _pal.Panel2);
-
-                // 采样失败但保留了上次成功读数时照常显示旧余额与档位色；从未成功过才显示「失败」
-                var pct = rec != null && rec.HasData ? (rec.Exhausted ? 0 : MathCompat.Clamp((int)Math.Round(rec.Pct ?? 0), 0, 100)) : -1;
-                var dotColor = pct >= 0 ? TierColor(pct) : _pal.LineStrong;
-                using (var bDot = new SolidBrush(dotColor))
-                    g.FillEllipse(bDot, row.X + 10f, row.Y + 12f, 9f, 9f);
-
-                string val;
-                var isNum = false;
-                if (rec == null)
+                var row = FlyoutRowRect(index);
+                var (group, key, usage) = _listItems[index];
+                if (ShowGroupLabel(index))
+                    g.DrawString(group.Name, fSmall, bMutedRow,
+                        new RectangleF(row.X + 5, row.Y - GroupLabelHeight, row.Width - 10, 24), sfName);
+                if (!row.IntersectsWith(list)) continue;
+                var selected = !_alertsOnly && key != null && key.Id == _selectedKeyId;
+                var limit = key == null ? group.AlertLimit : key.AlertLimit;
+                var hovered = index == _flyoutHoverRow;
+                DrawUtil.FillRound(g, row, 9, hovered ? _pal.Panel2 : _pal.Bg);
+                if (selected) DrawUtil.FillRound(g, row, 9, Color.FromArgb(32, _pal.Green));
+                DrawUtil.DrawRound(g, row, 9, selected ? _pal.Green : hovered ? _pal.LineStrong : _pal.Line, 1f);
+                var title = key == null
+                    ? group.Name + " · 全组"
+                    : (_alertsOnly && multiGroup ? group.Name + " / " : "") + key.Name;
+                sfName.FormatFlags |= StringFormatFlags.NoWrap;
+                using var nameInk = new SolidBrush(selected ? _pal.Green : _pal.Text);
+                g.DrawString(title, selected ? fNameBold : fName, nameInk,
+                    new RectangleF(row.X + 10, row.Y + 7, row.Width - 158, 23), sfName);
+                var amount = usage.HasData
+                    ? "¥" + Algorithms.FmtMoney(usage.Remain) + " / " + Algorithms.FmtMoney(usage.Total)
+                    : "暂无数据";
+                using var ink = new SolidBrush(Algorithms.IsLow(usage, limit) ? _pal.Orange : _pal.Text);
+                g.DrawString(amount, fVal, ink, new RectangleF(row.Right - 150, row.Y + 7, 138, 23), sfVal);
+                var detail = _alertsOnly ? "提醒金额 ¥" + limit + " · 点击调整" : Storage.MaskSecret(key?.Secret);
+                var copy = hovered && _copyHover;
+                var bounds = CopyBounds(row);
+                if (copy)
                 {
-                    val = "—";
-                }
-                else if (!rec.HasData)
-                {
-                    val = rec.Ok ? "—" : "失败";
-                }
-                else
-                {
-                    var rv = rec.Exhausted ? 0 : rec.Remain ?? Math.Max(0, (rec.Total ?? 0) - (rec.Used ?? 0));
-                    val = FmtYuan(rv);
-                    isNum = true;
-                }
-
-                var valFont = isNum ? fVal : fSmall;
-                var valW = Measure(val, valFont);
-                // 从右往左排列总额和余额，剩余空间留给密钥名。
-                var valueRect = new RectangleF(row.X + 10f, row.Y, Math.Max(0f, valueRight - row.X - 10f), 33f);
-                if (isNum && rec?.Total is double total)
-                {
-                    var suffix = "/ " + FmtTotal(total);
-                    g.DrawString(suffix, fSmall, bMutedRow,
-                        new RectangleF(totalRight - totalColumnWidth, row.Y, totalColumnWidth, 33f), sfVal);
+                    DrawUtil.FillRound(g, bounds, 6, Color.FromArgb(36, _pal.Green));
+                    UiIcons.DrawCopy(g, bounds.Right - 14, bounds.Y + 13, _pal.Green);
                 }
 
-                g.DrawString(val, valFont, isNum ? bText : bMutedRow, valueRect, sfVal);
-
-                var name = multiGroup ? gname + " / " + kname : kname;
-                var nameX = row.X + 28f;
-                var nameW = Math.Max(0f, valueRect.Right - valW - 8f - nameX);
-                g.DrawString(name, selected ? fNameBold : fName, bText,
-                    new RectangleF(nameX, row.Y, nameW, 33f), sfName);
-
-                var barX = row.X + 10f;
-                var barY = row.Y + row.Height - 4f - 3f;
-                var barW = row.Width - 20f;
-                DrawUtil.FillRound(g, new RectangleF(barX, barY, barW, 3f), 1.5f, _pal.Line);
-                if (pct > 0)
-                {
-                    var fillW = Math.Max(2f, barW * pct / 100f);
-                    DrawUtil.FillRound(g, new RectangleF(barX, barY, fillW, 3f), 1.5f, dotColor);
-                }
+                using var detailInk = new SolidBrush(copy ? _pal.Green : _pal.Muted);
+                g.DrawString(detail, fSmall, detailInk, new RectangleF(row.X + 12, row.Y + 31, 228, 27), sfName);
+                if (usage.HasData)
+                    g.DrawString(usage.Pct + "%", fSmall, bMutedRow,
+                        new RectangleF(row.Right - 65, row.Y + 31, 53, 27), sfVal);
+                UiIcons.DrawQuota(g, new RectangleF(row.X + 10, row.Bottom - 10, row.Width - 22, 3), usage, limit,
+                    _pal);
             }
         }
         finally
@@ -2029,15 +2231,15 @@ public sealed class DashboardForm : Form
         var maxScroll = MaxKeyScroll();
         if (maxScroll > 0)
         {
-            var contentH = _listItems.Count * (KeyRowH + KeyRowGap) - KeyRowGap;
+            var contentH = ListHeight;
             var thumbH = Math.Max(24f, list.Height * list.Height / contentH);
             var thumbY = list.Y + (list.Height - thumbH) * ((float)_keyScroll / maxScroll);
             DrawUtil.FillRound(g, new RectangleF(list.Right - 4f, thumbY, 3f, thumbH), 1.5f, _pal.LineStrong);
         }
     }
 
-    private RectangleF FlyoutRowRect(int index, RectangleF list) =>
-        new(list.X, list.Y + index * (KeyRowH + KeyRowGap) - _keyScroll, list.Width, KeyRowH);
+    private RectangleF FlyoutRowRect(int index) =>
+        new(_localList.X + 1, _localList.Y + _rowTops[index] - _keyScroll + 1, _localList.Width - 2, KeyRowH - 2);
 
     private void DrawFooter(Graphics g)
     {

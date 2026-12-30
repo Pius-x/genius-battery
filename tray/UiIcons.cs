@@ -8,6 +8,77 @@ namespace BloodBarTray;
 /// </summary>
 public static class UiIcons
 {
+    internal static void DrawBrand(Graphics graphics, float left, float top, float size)
+    {
+        using var image = IconPainter.GetAppIconBitmap(32);
+        graphics.DrawImage(image, new RectangleF(left, top, size, size));
+    }
+
+    internal static void DrawQuota(Graphics graphics, RectangleF bounds, UsageTotal usage, decimal? limit,
+        Palette palette)
+    {
+        DrawUtil.FillRound(graphics, bounds, 1.5f, palette.LineStrong);
+        if (!usage.HasData) return;
+        var width = (float)MathCompat.Clamp(usage.Remain / usage.Total, 0, 1) * bounds.Width;
+        if (width > 0)
+        {
+            var fill = Algorithms.IsLow(usage, limit) ? palette.Orange : palette.Tier(usage.Pct);
+            DrawUtil.FillRound(graphics, new RectangleF(bounds.Right - width, bounds.Y, width, bounds.Height),
+                Math.Min(1.5f, width / 2), fill);
+        }
+
+        if (limit == null) return;
+        var mark = bounds.Right - bounds.Width * (float)MathCompat.Clamp((double)limit.Value / usage.Total, 0, 1);
+        using var pen = new Pen(palette.Orange, 1.2f);
+        graphics.DrawLine(pen, mark, bounds.Y - 4, mark, bounds.Bottom + 4);
+    }
+
+    internal static void DrawCopy(Graphics graphics, float centerX, float centerY, Color color)
+    {
+        DrawUtil.DrawRound(graphics, new RectangleF(centerX - 3, centerY - 3, 9, 9), 2, color, 1.3f);
+        using var pen = new Pen(color, 1.3f);
+        graphics.DrawLines(pen,
+            new[]
+            {
+                new PointF(centerX - 6, centerY + 2), new PointF(centerX - 6, centerY - 6),
+                new PointF(centerX + 2, centerY - 6)
+            });
+    }
+
+    internal static void DrawBell(Graphics graphics, float centerX, float centerY, Color color)
+    {
+        using var pen = new Pen(color, 1.6f)
+            { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+        using var bell = new GraphicsPath();
+        bell.AddArc(centerX - 5, centerY - 7, 10, 10, 180, 180);
+        bell.AddLine(centerX + 5, centerY + 1, centerX + 7, centerY + 4);
+        bell.AddLine(centerX - 7, centerY + 4, centerX - 5, centerY + 1);
+        bell.CloseFigure();
+        graphics.DrawPath(pen, bell);
+        graphics.DrawLine(pen, centerX - 1, centerY + 7, centerX + 1, centerY + 7);
+    }
+
+    internal static void DrawCloudUp(Graphics graphics, float centerX, float centerY, Color color)
+    {
+        using var pen = new Pen(color, 1.6f)
+            { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+        using var path = new GraphicsPath();
+        path.AddBezier(centerX - 4, centerY + 5, centerX - 11, centerY + 5, centerX - 11, centerY - 2, centerX - 6,
+            centerY - 3);
+        path.AddBezier(centerX - 6, centerY - 3, centerX - 5, centerY - 10, centerX + 5, centerY - 10, centerX + 6,
+            centerY - 2);
+        path.AddBezier(centerX + 6, centerY - 2, centerX + 11, centerY - 1, centerX + 10, centerY + 5, centerX + 4,
+            centerY + 5);
+        graphics.DrawPath(pen, path);
+        graphics.DrawLine(pen, centerX, centerY + 8, centerX, centerY - 1);
+        graphics.DrawLines(pen,
+            new[]
+            {
+                new PointF(centerX - 3, centerY + 2), new PointF(centerX, centerY - 1),
+                new PointF(centerX + 3, centerY + 2)
+            });
+    }
+
     /// <summary>刷新图标：270° 圆弧（缺口 90°）+ 右上折角箭头，不再像整圆</summary>
     public static void DrawRefresh(Graphics g, float cx, float cy, float size, Color color)
     {
@@ -39,7 +110,8 @@ public static class UiIcons
     public static void DrawCheck(Graphics g, float cx, float cy, float size, Color color)
     {
         var k = size / 24f;
-        using var pen = new Pen(color, 2.1f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var pen = new Pen(color, 2.1f * k)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         g.DrawLines(pen, new[]
         {
             new PointF(cx - 5.5f * k, cy + 0.4f * k),
@@ -73,7 +145,8 @@ public static class UiIcons
     public static void DrawDownload(Graphics g, float cx, float cy, float size, Color color)
     {
         var k = size / 24f;
-        using var pen = new Pen(color, 2f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var pen = new Pen(color, 2f * k)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         g.DrawLine(pen, cx, cy - 9f * k, cx, cy + 1.5f * k);
         g.DrawLines(pen, new[]
         {

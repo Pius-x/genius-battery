@@ -13,7 +13,9 @@ public sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _themeLight;
     private readonly ToolStripMenuItem _themeDark;
     private readonly System.Windows.Forms.Timer _timer;
+
     private readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 100 };
+
     // 自动检查更新：启动 5 秒后首次检查，之后每 60 分钟一次
     private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 5000 };
     private readonly Control _ui;
@@ -34,6 +36,9 @@ public sealed class TrayContext : ApplicationContext
     private bool _updateChecking;
     private bool _updateDownloading;
     private double _updateProgress;
+    internal bool UpdateChecking => _updateChecking;
+    private bool _manualCheck;
+    private HashSet<string> _activeAlerts = new();
     private string? _updateInstallerPath;
 
     // 任务栏组件悬停状态
@@ -192,6 +197,7 @@ public sealed class TrayContext : ApplicationContext
             else _widget.SetEnabled(true);
             return;
         }
+
         _widget?.SetEnabled(false);
     }
 
@@ -245,6 +251,7 @@ public sealed class TrayContext : ApplicationContext
                     _hoverTimer.Stop();
                     return;
                 }
+
                 if (NowMs() - _hoverEnterAt < 150) return;
                 ShowHoverPopup(widgetBounds);
                 _popupHoverOpen = true;
@@ -259,6 +266,7 @@ public sealed class TrayContext : ApplicationContext
                 _hoverOutsideTicks = 0;
                 return;
             }
+
             _hoverOutsideTicks++;
             if (_hoverOutsideTicks < 3) return;
             _hoverTimer.Stop();
@@ -296,6 +304,7 @@ public sealed class TrayContext : ApplicationContext
             y = taskbarAtTop ? widgetBounds.Bottom + 8 : widgetBounds.Top - h - 8;
             y = MathCompat.Clamp(y, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - h - 8));
         }
+
         popup.ShowHover(new Point(x, y));
     }
 
@@ -307,7 +316,15 @@ public sealed class TrayContext : ApplicationContext
         if (CurrentState.Settings.Theme == theme) return;
         CurrentState.Settings.Theme = theme;
         Palette.ThemeSetting = theme;
-        try { Storage.Save(CurrentState); } catch (Exception ex) { CrashLog.Write("SaveTheme", ex); }
+        try
+        {
+            Storage.Save(CurrentState);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("SaveTheme", ex);
+        }
+
         ApplyThemeToUi(updateSettings: true);
     }
 
@@ -317,7 +334,15 @@ public sealed class TrayContext : ApplicationContext
         theme = Palette.NormalizeTheme(theme);
         CurrentState.Settings.Theme = theme;
         Palette.ThemeSetting = theme;
-        try { Storage.Save(CurrentState); } catch (Exception ex) { CrashLog.Write("SaveTheme", ex); }
+        try
+        {
+            Storage.Save(CurrentState);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("SaveTheme", ex);
+        }
+
         ApplyThemeToUi(updateSettings: false);
     }
 
@@ -361,11 +386,19 @@ public sealed class TrayContext : ApplicationContext
         // 后台线程（采样续体等）调用时切回 UI 线程
         if (_ui.InvokeRequired)
         {
-            try { _ui.BeginInvoke(new Action(() => Apply(state, bind))); } catch { }
+            try
+            {
+                _ui.BeginInvoke(new Action(() => Apply(state, bind)));
+            }
+            catch
+            {
+            }
+
             return;
         }
 
         CurrentState = state;
+        CheckAlerts(state);
         var st = Algorithms.ComputeActionState(state);
         var newIcon = IconPainter.Create(st, state.Settings.TrayIconStyle);
         _notify.Icon = newIcon;
@@ -382,6 +415,25 @@ public sealed class TrayContext : ApplicationContext
         // 面板不可见时不重绘；下次弹出会重新 Bind
         if (bind && _popup != null && _popup.Visible) _popup.Bind(state);
         if (bind && _dashboard != null && _dashboard.Visible) _dashboard.Bind(state);
+    }
+
+    private void CheckAlerts(AppState state)
+    {
+        var active = new HashSet<string>();
+        var messages = new List<string>();
+        foreach (var alert in Algorithms.Alerts(state))
+        {
+            var id = alert.Key == null ? "group:" + alert.Group.Id : "key:" + alert.Key.Id;
+            active.Add(id);
+            if (_activeAlerts.Contains(id)) continue;
+            var name = alert.Key?.Name ?? alert.Group.Name;
+            messages.Add(name + " 剩余 ¥" + Algorithms.FmtMoney(alert.Usage.Remain));
+        }
+
+        _activeAlerts = active;
+        if (messages.Count == 0 || !_notify.Visible || Environment.GetCommandLineArgs().Contains("--preview")) return;
+        var text = messages[0] + (messages.Count == 1 ? "" : " 等 " + messages.Count + " 项");
+        _notify.ShowBalloonTip(5000, "余额不足", text, ToolTipIcon.Warning);
     }
 
     private void ScheduleTimer()
@@ -429,6 +481,7 @@ public sealed class TrayContext : ApplicationContext
             _resampleRequested = true;
             return _sampling;
         }
+
         _sampling = RunSampleLoopAsync();
         return _sampling;
     }
@@ -449,6 +502,7 @@ public sealed class TrayContext : ApplicationContext
                 {
                     CrashLog.Write("Sampling", ex);
                 }
+
                 if (fresh != null) Apply(fresh);
                 if (!_resampleRequested) break;
             }
@@ -463,7 +517,15 @@ public sealed class TrayContext : ApplicationContext
     {
         if (string.IsNullOrEmpty(keyId)) return;
         CurrentState.Settings.IconKeyId = keyId;
-        try { Storage.Save(CurrentState); } catch (Exception ex) { CrashLog.Write("SaveIconKey", ex); }
+        try
+        {
+            Storage.Save(CurrentState);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("SaveIconKey", ex);
+        }
+
         Apply(CurrentState);
     }
 
@@ -477,34 +539,38 @@ public sealed class TrayContext : ApplicationContext
         StartUpdateCheck();
     }
 
-    private void StartUpdateCheck()
+    private void StartUpdateCheck(bool manual = false)
     {
-        if (_updateChecking || _updateDownloading) return;
+        if (_updateDownloading) return;
+        _manualCheck |= manual;
+        if (_updateChecking) return;
         _updateChecking = true;
+        UpdateChanged?.Invoke();
         _ = CheckUpdateAsync();
     }
 
     private async Task CheckUpdateAsync()
     {
+        UpdateInfo? candidate = null;
+        var message = "检查更新失败";
         try
         {
-            var info = await UpdateChecker.CheckAsync().ConfigureAwait(false);
-            _updateChecking = false;
-            if (info == null) return;
-            PostUi(() =>
-            {
-                // 下载中 / 已下载不覆盖当前版本信息
-                if (_updateDownloading || _updateInstallerPath != null) return;
-                if (_update != null && IsNotNewer(info, _update)) return;
-                _update = info;
-                UpdateChanged?.Invoke();
-            });
+            (candidate, message) = await UpdateChecker.CheckResultAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            _updateChecking = false;
             CrashLog.Write("UpdateCheck", ex);
         }
+
+        PostUi(() =>
+        {
+            _updateChecking = false;
+            if (candidate != null && !_updateDownloading && _updateInstallerPath == null &&
+                (_update == null || !IsNotNewer(candidate, _update))) _update = candidate;
+            UpdateChanged?.Invoke();
+            if (_manualCheck) _dashboard?.ShowFeedback(message);
+            _manualCheck = false;
+        });
     }
 
     private static bool IsNotNewer(UpdateInfo candidate, UpdateInfo existing)
@@ -518,12 +584,19 @@ public sealed class TrayContext : ApplicationContext
     /// <summary>点击面板顶栏的更新按钮：未下载则开始下载；已下载则询问是否立即安装</summary>
     public void OnUpdateClicked()
     {
-        if (_update == null || _updateDownloading) return;
+        if (_update == null)
+        {
+            StartUpdateCheck(true);
+            return;
+        }
+
+        if (_updateDownloading) return;
         if (UpdateDownloaded)
         {
             ConfirmInstall(_updateInstallerPath!);
             return;
         }
+
         StartUpdateDownload(_update);
     }
 
@@ -540,7 +613,8 @@ public sealed class TrayContext : ApplicationContext
     {
         try
         {
-            var path = await UpdateChecker.DownloadAsync(info, p => PostUi(() => SetUpdateProgress(p))).ConfigureAwait(false);
+            var path = await UpdateChecker.DownloadAsync(info, p => PostUi(() => SetUpdateProgress(p)))
+                .ConfigureAwait(false);
             PostUi(() =>
             {
                 _updateDownloading = false;
@@ -558,7 +632,8 @@ public sealed class TrayContext : ApplicationContext
                 _updateDownloading = false;
                 _updateProgress = 0;
                 UpdateChanged?.Invoke();
-                ShowMessage("下载更新失败：" + ex.Message + "\n请稍后重试，或到 Release 页面手动下载。", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ShowMessage("下载更新失败：" + ex.Message + "\n请稍后重试，或到 Release 页面手动下载。", MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
             });
         }
     }
@@ -573,7 +648,8 @@ public sealed class TrayContext : ApplicationContext
     {
         var info = _update;
         if (info == null) return;
-        var result = ShowMessage("新版本 " + info.Tag + " 已下载完成。\n\n是否立即退出并安装？", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        var result = ShowMessage("新版本 " + info.Tag + " 已下载完成。\n\n是否立即退出并安装？", MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question);
         if (result != DialogResult.Yes) return;
         try
         {
@@ -585,12 +661,15 @@ public sealed class TrayContext : ApplicationContext
             ShowMessage("启动安装程序失败：" + ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
+
         ExitApp();
     }
 
     private DialogResult ShowMessage(string text, MessageBoxButtons buttons, MessageBoxIcon icon)
     {
-        var owner = _dashboard != null && !_dashboard.IsDisposed && _dashboard.Visible ? (IWin32Window)_dashboard : null;
+        var owner = _dashboard != null && !_dashboard.IsDisposed && _dashboard.Visible
+            ? (IWin32Window)_dashboard
+            : null;
         return owner != null
             ? MessageBox.Show(owner, text, "Genius Battery", buttons, icon)
             : MessageBox.Show(text, "Genius Battery", buttons, icon);
@@ -636,6 +715,7 @@ public sealed class TrayContext : ApplicationContext
             };
             _popup = popup;
         }
+
         return _popup;
     }
 
@@ -667,15 +747,24 @@ public sealed class TrayContext : ApplicationContext
     {
         if (_ui.InvokeRequired)
         {
-            try { _ui.BeginInvoke(new Action(() => ShowDashboard())); } catch { }
+            try
+            {
+                _ui.BeginInvoke(new Action(() => ShowDashboard()));
+            }
+            catch
+            {
+            }
+
             return null!;
         }
+
         if (_popupHoverOpen || (_popup != null && _popup.Visible))
         {
             _popupHoverOpen = false;
             _hoverTimer.Stop();
             _popup?.HideAnimated();
         }
+
         if (_dashboard == null)
         {
             var dash = new DashboardForm(this);
@@ -685,6 +774,7 @@ public sealed class TrayContext : ApplicationContext
             };
             _dashboard = dash;
         }
+
         _dashboard.Bind(CurrentState);
         if (!_dashboard.Visible)
         {
@@ -696,30 +786,46 @@ public sealed class TrayContext : ApplicationContext
             if (_dashboard.WindowState == FormWindowState.Minimized) _dashboard.WindowState = FormWindowState.Normal;
             _dashboard.Activate();
         }
+
         return _dashboard;
     }
 
-    public void ShowSettings(bool focusSecret = false)
+    public void ShowSettings(bool focusSecret = false, string? groupId = null, string? keyId = null)
     {
         if (_ui.InvokeRequired)
         {
-            try { _ui.BeginInvoke(new Action(() => ShowSettings(focusSecret))); } catch { }
+            try
+            {
+                _ui.BeginInvoke(new Action(() => ShowSettings(focusSecret, groupId, keyId)));
+            }
+            catch
+            {
+            }
+
             return;
         }
+
         if (_settings != null && !_settings.IsDisposed && _settings.Visible)
         {
             _settings.Activate();
             return;
         }
-        var form = new SettingsForm(CurrentState, OnSettingsSaved, OnSettingsThemeChanged, OnSettingsTrayIconChanged, focusSecret);
+
+        var owner = ShowDashboard();
+        using var form = new SettingsForm(CurrentState, OnSettingsSaved, OnSettingsThemeChanged,
+            OnSettingsTrayIconChanged, focusSecret);
+        form.StartPosition = FormStartPosition.CenterParent;
+        if (groupId != null) form.Shown += (_, __) => form.EditAlert(groupId, keyId);
         _settings = form;
-        form.FormClosed += (_, __) =>
+        try
         {
-            if (ReferenceEquals(_settings, form)) _settings = null;
-            // 设置页取消 / 保存 / 关闭后回到大面板（应用退出时不触发）
-            if (!_exiting) ShowDashboard();
-        };
-        form.ShowAnimated();
+            form.ShowDialog(owner);
+        }
+        finally
+        {
+            _settings = null;
+            if (!_exiting) owner.Activate();
+        }
     }
 
     /// <summary>设置页点选托盘图标样式：立即持久化并刷新 NotifyIcon 图标</summary>
@@ -727,7 +833,15 @@ public sealed class TrayContext : ApplicationContext
     {
         style = TrayIconStyles.Normalize(style);
         CurrentState.Settings.TrayIconStyle = style;
-        try { Storage.Save(CurrentState); } catch (Exception ex) { CrashLog.Write("SaveTrayIcon", ex); }
+        try
+        {
+            Storage.Save(CurrentState);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("SaveTrayIcon", ex);
+        }
+
         Apply(CurrentState);
     }
 
@@ -799,11 +913,13 @@ public sealed class TrayContext : ApplicationContext
                 TaskbarCreated?.Invoke();
                 return;
             }
+
             if (m.Msg == _showSettingsMsg)
             {
                 ShowSettingsRequested?.Invoke();
                 return;
             }
+
             base.WndProc(ref m);
         }
     }

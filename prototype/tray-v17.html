@@ -37,10 +37,11 @@ small,.muted,.icon,.copy{color:var(--muted)}small{font-size:12px}
 [data-theme=light] .primary{color:white}.primary:hover{background:var(--action);filter:brightness(1.08)}
 .link,.copy:hover,.ok{color:var(--accent)}.link:hover,.copy:hover{background:var(--tint)}
 .link{padding:5px 8px;gap:5px;font-size:13px;font-weight:600}
-#app{width:min(1100px,100%);height:min(820px,100dvh);margin:max(0px,calc(50dvh - 410px)) auto;position:relative;overflow:hidden;background:var(--surface);border:1px solid var(--edge);border-radius:16px;box-shadow:var(--shadow)}
+#app{margin:auto;flex:none;position:relative;overflow:hidden;background:var(--surface);border:1px solid var(--edge);border-radius:16px;box-shadow:var(--shadow)}
 #board{height:100%;display:flex;flex-direction:column;gap:20px;padding:0 26px}
 .brand{height:64px;flex:none;border-bottom:1px solid var(--line);font-size:18px;gap:12px}
-.logo{width:24px;height:24px;color:var(--accent)}
+svg.brandIcon{color:#50e3ac;stroke-width:2.1}
+.logo{width:24px;height:24px}
 .balance,.chart{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:24px;gap:32px}
 .dial{flex:none;width:150px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--level) var(--percent),var(--line) 0)}
 .dial div{width:84%;aspect-ratio:1;border-radius:50%;background:var(--bg);display:grid;place-content:center;text-align:center}
@@ -50,21 +51,31 @@ small,.muted,.icon,.copy{color:var(--muted)}small{font-size:12px}
 .graph{width:100%;height:0;flex:1}
 #board footer{padding-bottom:18px}
 #board footer button,.brand button{border:1px solid var(--edge);background:var(--raised);font-size:14px}
-#board button:hover{background:var(--hover)}
-#rail{position:absolute;right:0;top:40%;height:128px;background:linear-gradient(to top,var(--accent) var(--percent),var(--raised) 0);border-radius:10px 0 0 10px;border:1px solid var(--edge);padding:3px;color:var(--text)}
+#board button:not(#rail):hover{background:var(--hover)}
+#rail:is(:hover,:focus-visible){padding-inline:6px}
+#rail:is(:hover,:focus-visible)::before{content:attr(aria-label);position:absolute;right:6px;bottom:105%;padding:7px 10px;color:var(--text);background:var(--raised);border:1px solid var(--edge);border-radius:6px;box-shadow:var(--shadow)}
+#rail{position:absolute;right:0;top:calc(50% - 64px);height:128px;transition:padding .16s;background:linear-gradient(to top,var(--level) var(--percent),var(--raised) 0);border-radius:10px 0 0 10px;border:1px solid var(--edge);padding:3px;color:var(--text)}
 #shade{position:absolute;inset:0;opacity:0;background:var(--veil);transition:opacity .2s;pointer-events:none}
-#drawer{position:absolute;inset:0 0 0 auto;width:min(348px,94%);background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column;transform:translateX(100%);transition:transform .18s ease-in;visibility:hidden;transition-property:transform,visibility}
+#drawer{position:absolute;inset:0 0 0 auto;width:min(348px,94%);background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column;transform:translate3d(101%,0,0);transition:transform .15s ease-in,visibility 0s linear .15s;visibility:hidden;will-change:transform;contain:layout paint}
 .open #shade{opacity:1;pointer-events:auto}
-.open #drawer{transform:none;visibility:visible;transition:transform .26s cubic-bezier(.18,.75,.25,1);box-shadow:-10px 0 40px #0002}
+.open #drawer{transform:translate3d(0,0,0);visibility:visible;transition:transform .19s cubic-bezier(.22,.75,.22,1)}
 #drawer header,#drawer footer{padding:14px 18px;border-bottom:1px solid var(--line)}
 #drawer footer{border-top:1px solid var(--line);border-bottom:0}
 #keys,.body{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
 #keys{padding:0 12px 12px;flex:1}
+#keys .pick:first-child{margin-top:12px}
 #keys h3{font-size:13px;margin:20px 10px 8px;color:var(--muted);font-weight:500}
 .pick{border-radius:9px;position:relative;padding:10px 12px 13px;transition:background .15s}
 .pick:hover,.row:hover{background:var(--raised)}
 .pick.active{background:var(--tint)}
 .pick .copy{position:relative;margin:2px 0 6px -6px}
+.dashboard .pick{background:var(--bg);border:1px solid var(--line);margin-bottom:8px;padding:11px 13px 14px}
+.dashboard .pick:hover{background:var(--raised);border-color:var(--edge)}
+.dashboard .pick.active{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 52%,var(--line))}
+.dashboard .pick.active strong{color:var(--accent)}
+
+#board .brand .alertBell:disabled{cursor:default;opacity:1;color:var(--muted);background:transparent}
+.dashboard .pick .copy:not(:is(:hover,:focus-visible,.ok)) svg{visibility:hidden}
 .hit{position:absolute;inset:0;width:100%}.hit:hover{background:transparent}
 .bar{position:relative;height:3px;border-radius:4px;background:var(--edge);pointer-events:none}
 .tick{position:absolute;top:-4px;height:11px;width:1px;right:clamp(0px,var(--mark),100% - 1px);background:var(--warn);box-shadow:0 0 0 1px var(--bg);border-radius:1px}
@@ -122,6 +133,10 @@ dialog>footer button{min-width:80px}
 #alerts:empty{display:none}
 #alerts button{justify-content:flex-start;text-align:left;white-space:normal;width:100%;font-size:13px;padding:9px 16px}
 #alerts small{display:block}
+#drawer.alertOnly #alerts{max-height:none;flex:1;background:transparent}
+#drawer.alertOnly button[data-act=review]{padding:15px 18px;border-bottom:1px solid var(--line);border-radius:0}
+#drawer.alertOnly button[data-act=review] b{overflow-wrap:anywhere}
+#board .brand .alertBell.warn{color:var(--warn)}
 .fold{justify-content:flex-start;text-align:left;padding:3px;gap:10px}
 .fold>svg:first-child{color:var(--muted);transition:transform .15s}
 .fold[aria-expanded=false]>svg:first-child{transform:rotate(-90deg)}
@@ -171,8 +186,8 @@ form label:nth-child(2){flex:1.7}.field{position:relative}.field input{padding-r
   .grip,.tools{grid-row:1/3}.tools{grid-column:3;gap:2px}
   .row .copy{grid-row:2;grid-column:2;margin-left:-6px;font-size:12px}
   .group-head{padding:9px 6px;gap:2px}.fold{gap:6px}
-  .heading{margin:14px 0 8px}.balance{gap:12px;padding:14px}.dial{width:102px}.amount{font-size:25px}
-  .dial b{font-size:23px}#board{padding:0 12px}.brand{font-size:16px}.brand .tag,.wide{display:none}
+  .heading{margin:14px 0 8px}
+  .extension .wide{display:none}
   .confirm{flex-wrap:wrap}.confirm .fill{flex-basis:100%}
 }
 @media(max-width:520px){
@@ -189,22 +204,111 @@ body{min-height:100dvh;display:flex;flex-direction:column;align-items:center;pad
 #demo{width:min(1100px,100%);font-size:13px;flex-wrap:wrap;padding:12px 0;gap:5px}
 #demo select,#demo button{padding:6px 9px}
 #demo button{color:var(--muted)}
-#app{margin:auto;height:min(820px,calc(100dvh - 76px));min-height:500px}
+#board .update{transition:transform .12s ease,background .15s,border-color .15s}
+#board .update:active:not(:disabled){transform:scale(.93);background:var(--tint)}
+@keyframes cloudTap{0%{transform:scale(.8)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
+#app.dashboard{width:900px;height:700px}
+#app.popup{width:368px;height:348px}
+body:has(.popup) #demo [data-act=settings],body:has(.popup) #demo [data-act=show]{display:none}
+body:has(.dashboard),body:has(.popup){align-items:safe center}
+.dashboard .balance{height:180px;padding:20px;gap:22px}
+.dashboard .dial{width:116px}
+.dashboard .amount{font-size:26px}
+.dashboard .metrics strong,.popup .metrics strong{display:inline-block}
+.dashboard .metrics small:first-child,.popup .metrics small:first-child{display:block}
+.metrics strong+small{margin-left:5px;white-space:nowrap}
+.popup .metrics strong+small{font-size:11px}
+#app.popup #board{padding:0 11px;gap:7px}
+#app.popup #board .balance{flex:none;height:102px;padding:8px 10px;gap:11px}
+#app.popup #board .dial{width:60px;font-size:10px}
+#app.popup #board .dial b{font-size:16px}
+#app.popup #board .balance .amount{font-size:18px;line-height:1.3;margin:0 0 4px}
+#app.popup #board .balance .amount .total{font-size:11px}
+#app.popup #board .balance p{font-size:11.5px}
+#app.popup #board .metrics{grid-template-columns:.9fr 1fr 1.25fr;gap:3px;line-height:1.4}
+#app.popup #board .metrics strong{font-size:12px}
+#app.popup #board .metrics small{font-size:10.5px}
+#app.popup .metrics strong+small{margin-left:3px;font-size:10px}
+#app.popup #board .brand{height:36px;gap:6px;font-size:13px}
+#app.popup #board .brand .count{font-size:10px;line-height:16px}
+.popup #board .brand .icon{width:28px;height:28px;padding:0;background:transparent;border:0}
+.popup #board .brand .icon:hover{background:var(--hover)}
+.popup #board .logo{display:grid;place-items:center;width:20px}
+.popup #board .logo svg{width:18px;height:18px}
+.popup #board .chart{padding:10px 14px}
+.popup #board .chartnav>div:last-child{gap:2px}
+.dashboard .chartSummary{text-align:right}
+.popup #board .alertBell{color:var(--muted)}
+.popup #board .alertBell.warn{color:var(--warn)}
+.popup #board .brand,.dashboard #board .brand{font-weight:600}
+.popup #board footer,.dashboard #board footer{padding:0;height:48px;flex:none;border-top:1px solid var(--line)}
+#app.popup #board footer{height:32px}
+#app.popup #board footer small{font-size:11px}
+#app.popup #board footer button{width:26px;height:26px}
+#app.popup #board .chartnav button[data-act=chart]{font-size:13px;padding:1px 0}
+#app.popup #board .chartnav button{padding:3px 4px;font-size:11.5px}
+#app.popup #board .chartnav>div:first-child{gap:10px}
+#app.popup #board .chartnav{font-size:11.5px;gap:1px}
+#app.popup #board .chart{min-height:0;padding:8px 11px;gap:5px}
+#app.popup #board .chartnav>div:last-child{min-width:0}
+.popup #board .plot{margin-top:9px}
+.popup #board .metrics>div{white-space:nowrap}
+.popup #board .balance .icon{top:8px;right:8px;width:26px;height:26px}
+body:has(.dashboard,.popup) #settings{width:min(844px,calc(100% - 32px));font-size:15px}
+body:has(.dashboard,.popup) #settings{
+ & h1{font-size:22px}
+ & h2{font-size:18px}
+ & .pref,& .checks button,& .quota b,& .link,& .threshold button,& .threshold label{font-size:14px}
+ & .seg button{height:26px;padding-inline:10px;font-size:13px}
+ & .seg svg{width:15px;height:15px}
+ & #interval{height:32px;font-size:13px;padding-inline:8px}
+ & .switch{width:34px}
+ & .switch:before{width:15px;height:15px}
+ & .switch[aria-checked=true]:before{transform:translateX(15px)}
+ & .checks i{width:17px;height:17px}
+ & .fold b,& input{font-size:15px}
+ & small,& .alarm,& .copy,& .quota,& .count,& .summary,& form label{font-size:13px}
+ & .icon{width:34px;height:34px}
+ & .icon svg{height:18px;width:18px}
+ & .tag{font-size:12px}
+ & footer button{min-width:88px;height:39px}
+ @media(min-width:793px){
+  & .row{grid-template-columns:32px minmax(0,1fr) 182px 145px 82px 128px;min-height:58px}
+  & .quota{width:145px;padding-bottom:4px}
+  & .alarm-cell{width:82px}
+  & .group-head .tools{width:128px}
+ }
+}
+#app:is(.popup,.dashboard) .chartnav button[data-act=chart]{font-size:15px;color:var(--muted);padding:2px 4px;border-radius:0}
+#app:is(.popup,.dashboard) .chartnav button[data-act=chart][aria-pressed=true]{color:var(--text);box-shadow:inset 0 -2px;background:transparent}
+#app:is(.popup,.dashboard) .chartnav button[data-act=today]{color:var(--accent)}
+.chartTime.dates{margin:0 10px 0 34px}
+.dates span{flex:1;min-width:0;display:flex;justify-content:center;white-space:nowrap}
+.plot rect{cursor:pointer;transition:opacity .12s}
+.plot rect:hover{opacity:1}
+.endpoint{position:absolute;transform:translate(-50%,-50%);width:7px;height:7px;background:var(--accent);border-radius:50%;pointer-events:none}
 #board{overflow:auto;gap:14px}
 #board .brand{height:56px;gap:8px}
 #board .brand button{font-size:13px;padding:5px 8px}
 #board .icon{background:transparent;border:0}
 #board .brand button:hover{background:var(--hover)}
-#board .update{position:relative;color:var(--text);border:1px solid var(--edge)}
+#board .update{position:relative}
 #board .available{color:var(--accent);background:var(--tint)}
 .available:after{content:"";position:absolute;top:0;right:0;width:7px;height:7px;border-radius:100%;background:var(--warn)}
-.loading svg{animation:spin 1s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
+#board .update.loading{opacity:1;cursor:progress;color:var(--accent);background:var(--tint);overflow:hidden}
+.update.loading::after{content:"";position:absolute;bottom:0;left:0;width:100%;height:2px;background:var(--accent);transform-origin:left;animation:cloudProgress var(--duration) linear}
+@keyframes cloudProgress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+#board .update.available svg,#board .update.done svg{color:var(--accent);animation:cloudTap .26s ease-out}
 #info{width:min(390px,92%);padding:22px;gap:16px}
 #info p{color:var(--muted)}
 .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .metrics strong{display:block;font-size:18px;font-weight:600}
 #board .balance{position:relative}
+#board .balance .icon{position:absolute;right:10px;top:10px;background:var(--raised)}
+.balance p.muted{padding-right:28px}
+#board .balance .icon:hover{background:var(--hover)}
+#board .brand .red{color:var(--red)}
+.compact .chartSummary{display:none}
 #board .chart{min-height:260px;gap:8px;position:relative}
 #board .chart button{font-size:13px;padding:5px 8px}
 #board .chart button[aria-pressed=true]{background:var(--raised);font-weight:600;color:var(--text)}
@@ -216,7 +320,7 @@ body{min-height:100dvh;display:flex;flex-direction:column;align-items:center;pad
 .plot .cap{position:absolute;color:var(--warn);font-size:11px;left:4px;transform:translateY(-100%)}
 .chartTime{margin-left:32px;display:flex;justify-content:space-between;color:var(--muted);font-size:11px}
 #tip{position:absolute;transform:translate(-50%,-100%);pointer-events:none;background:var(--surface);border:1px solid var(--edge);padding:5px 8px;font-size:12px;border-radius:6px;white-space:nowrap}
-#app.compact{width:min(442px,100%);height:min(532px,calc(100dvh - 84px))}
+#app.extension{height:min(532px,calc(100dvh - 84px));min-height:500px}
 .compact #board{padding:0 12px;gap:10px}
 .compact .balance{padding:12px;gap:14px}
 .compact .dial{width:86px}.compact .dial b{font-size:21px}
@@ -225,7 +329,7 @@ body{min-height:100dvh;display:flex;flex-direction:column;align-items:center;pad
 .compact .amount{font-size:23px;margin:0}
 .compact #board .chart{padding:10px;min-height:192px}
 .compact #board .brand{height:46px;font-size:15px}
-.compact #board footer{padding-bottom:10px}
+.extension #board footer{padding-bottom:10px}
 .compact .wide,.compact #rail{display:none}
 .compact #board .chart button{padding:4px 6px;font-size:12px}
 .compact .chartnav{font-size:12px}
@@ -252,11 +356,12 @@ body:has(.extension) .prefs .pref:nth-child(n+3){display:none}
 #board .keyToggle{max-width:180px}
 #board .keyToggle span{overflow:hidden;text-overflow:ellipsis}
 @media(max-width:650px){
+ body:has(.extension,.taskbar){
  body{padding:0 6px 6px}
  #demo{padding:7px 0;font-size:12px;justify-content:center}
  #demo select,#demo button{padding:5px 6px}
  #demo .end{margin-left:0}
- #app{height:calc(100dvh - 98px);min-height:520px}
+ #app.extension{height:calc(100dvh - 98px);min-height:520px}
  #board{gap:9px;padding:0 10px}
  #board .chart{padding:10px}
  #board .brand{font-size:14px;gap:3px}
@@ -272,7 +377,9 @@ body:has(.extension) .prefs .pref:nth-child(n+3){display:none}
  .taskMenu{min-width:155px;font-size:12px}
  #app:has(.vertical) .taskDesk{margin-right:118px}
  #app.taskbar #board{padding:12px}
+ }
 }
+
 </style>
 </head>
 <body>
@@ -281,13 +388,14 @@ body:has(.extension) .prefs .pref:nth-child(n+3){display:none}
   <optgroup label="Windows 托盘"><option value="dashboard">大面板</option><option value="popup">小面板</option><option value="taskbar">任务栏与托盘</option></optgroup>
   <optgroup label="Chrome 扩展"><option value="extension">扩展弹窗</option></optgroup>
  </select>
- <button data-act="show">全部密钥</button><button data-act="settings">设置</button>
+ <button data-act="show">密钥侧栏</button><button data-act="settings">设置</button>
  <select class="end" id="state" aria-label="模拟状态">
-  <option value="normal">正常采样</option><option value="reset">额度重置</option><option value="exhausted">额度用尽</option><option value="failure">采样失败</option><option value="empty">首次使用</option><option value="manual">有新版 · 手动检查</option><option value="update">有新版 · 自动检查</option>
+  <option value="normal">正常采样</option><option value="alerts">余额告警</option><option value="reset">额度重置</option><option value="exhausted">额度用尽</option><option value="failure">采样失败</option><option value="empty">首次使用</option><option value="manual">有新版 · 手动检查</option><option value="update">有新版 · 自动检查</option>
  </select>
  <button data-act="consume" title="模拟当前密钥消耗 10 元">消耗 ¥10</button>
  <button data-act="restore">还原演示</button>
 </nav>
+
 <main id="app">
   <section id="board"></section>
   <div id="shade" data-act="closeDrawer"></div>
@@ -307,8 +415,11 @@ body:has(.extension) .prefs .pref:nth-child(n+3){display:none}
 <script>
 const find = selector => document.querySelector(selector)
 const app = find('#app'), board = find('#board'), drawer = find('#drawer'), dialog = find('#settings'), notice = find('#notice')
+const pulseG='M19.6 5.9A9.75 9.75 0 1 0 21.75 12H17L14.6 16.5 11.5 7.6 9.3 12H6.4'
 const paths = {
- checkUpdate:'M4 16a5 5 0 0 1 2-9 7 7 0 0 1 13 3 4 4 0 0 1 1 7M12 21V10m-4 4 4-4 4 4',
+ error:'M22 12A10 10 0 1 1 2 12a10 10 0 0 1 20 0M12 7v6m0 4v.1',
+ cloudUp:'M7 18H6a4.5 4.5 0 0 1-.5-9 6.7 6.7 0 0 1 13.1 1 4 4 0 0 1-.6 8h-1M12 21V11m-4 4 4-4 4 4',
+
  refresh:'M20 9a8 8 0 1 0 0 6M20 3v6h-6',
  download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
  bell:'M18 9a6 6 0 1 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 21h4',
@@ -321,10 +432,10 @@ const paths = {
  settings:'M10 2h4l.6 2.7 2 .9 2.5-1.2 2 3.6-2 1.9v4.2l2 1.9-2 3.6-2.5-1.2-2 .9L14 22h-4l-.6-2.7-2-.9-2.5 1.2-2-3.6 2-1.9V9.9l-2-1.9 2-3.6 2.5 1.2 2-.9ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z',
  key:'M14 13a6 6 0 1 0-3-3l-9 9v3h5v-3h3v-3zM17 7h.1',eye:'M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  grip:'M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1',
- ring:'M19 5a10 10 0 1 1-7-3M7 12h3l2-4 2 8 2-4h4'
+ ring:'M18.9296 5.0704A9.8 9.8 0 1 1 12 2.2M5.6 12.2H9L11.1 7.6 14 16.4 16 12.2H18.4'
 }
 function icon(name,size=16){
- return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${name==='grip'?3.6:1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`
+ return `<svg class="${name==='ring'?'brandIcon':''}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="${name==='grip'?3.6:1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`
 }
 const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const tool = (act,name,title,style='') => `<button type="button" class="icon ${style}" data-act="${act}" title="${title}" aria-label="${title}">${icon(name,17)}</button>`
@@ -335,7 +446,7 @@ let saved = {theme:'dark',interval:10,auto:true,tray:'app',widgets:[true,true,tr
  {id:2,name:'备用账号',url:'https://backup.example.com',keys:[sample(14,'备用密钥','r4T5e21',400,500),sample(15,'临时测试','m2E829a',0,100)]}
 ]}
 saved.groups[0].limit=100
-saved.groups[0].keys[2].limit=30
+saved.groups[0].keys[2].limit=15
 let draft, current=11, nextId=20, editing=null, closed=new Set([2]), timer, dirty=false
 const systemDark=matchMedia('(prefers-color-scheme:dark)')
 function theme(){
@@ -459,23 +570,28 @@ function saveLimit(limit){
  item.limit=limit
  dirty=true;editing=null;groups()
 }
+const originalRing=paths.ring
 const view=find('#view'),scenario=find('#state'),info=find('#info')
 const isExtension=()=>view.value==='extension'
 const seed=structuredClone(saved)
 const clients={tray:{saved,current},extension:{saved:structuredClone(seed),current}}
+clients.extension.saved.groups[0].keys[2].limit=30
 let client='tray',chartMode='curve',day=0,days=7,vertical=false,menu=false,update='idle',checkTimer,stamp='11:30',plotData=[]
 const allKeys=()=>saved.groups.flatMap(group=>group.keys)
 const activeKey=()=>allKeys().find(item=>item.id===current)
 function startDemo(){
+
  view.onchange=()=>{
   const next=isExtension()?'extension':'tray'
+  paths.ring=['popup','dashboard'].includes(view.value)?pulseG:originalRing
   if(next!==client){
    clients[client]={saved,current}
    client=next
    saved=clients[next].saved;current=clients[next].current
    scenario.value='normal';theme()
   }
-  for(const option of scenario.options)option.disabled=isExtension()&&['manual','update'].includes(option.value)
+  for(const option of scenario.options)option.disabled=(isExtension()||view.value==='popup')&&['manual','update'].includes(option.value)
+  find('#state option[value=alerts]').hidden=isExtension()||view.value==='taskbar'
   menu=false;slide(false);dashboard()
  }
  scenario.onchange=()=>{
@@ -484,13 +600,18 @@ function startDemo(){
   if(state==='empty')saved={...saved,groups:[]}
   else if(!allKeys().length){saved=structuredClone(seed);current=11}
   if(state==='exhausted'&&activeKey())activeKey().left=0
-  if(state==='normal'){saved=structuredClone(seed);current=11;theme()}
+  if(state==='normal'||state==='alerts'){
+   saved=structuredClone(seed);current=11
+   if(state==='alerts'||isExtension())saved.groups[0].keys[2].limit=30
+   theme()
+  }
   if(['manual','update'].includes(state)&&view.value==='taskbar'){view.value='dashboard';view.onchange()}
   slide(false);dashboard()
   if(state==='update')checkUpdate(true)
   if(state==='empty')settings()
  }
- if(['extension','taskbar','popup'].includes(location.hash.slice(1)))view.value=location.hash.slice(1)
+ if(!location.hash)view.value='popup'
+ else if(['extension','taskbar','popup'].includes(location.hash.slice(1)))view.value=location.hash.slice(1)
  view.onchange()
  if(location.hash==='#settings')settings()
  if(location.hash==='#keys')slide(true)
@@ -499,10 +620,13 @@ function showInfo(title,text,buttons=''){
  info.innerHTML=`<h2>${title}</h2><p>${text}</p><div class="flex"><button class="outline end" data-act="dismiss">关闭</button>${buttons}</div>`
  if(!info.open)info.showModal()
 }
+const checkDuration=800,downloadDuration=950
 function updateButton(){
  const ready=update==='available',busy=['checking','downloading'].includes(update)
- const label={idle:'检查更新',checking:'检查更新中',available:'有新版本，点击下载',downloading:'正在下载'}[update]
- return `<button data-act="update" class="icon update ${ready?'available':busy?'loading':''}" title="${label}" aria-label="${label}" ${busy?'disabled':''}>${icon(ready?'download':'checkUpdate',18)}</button>`
+ const label={idle:'检查更新',checking:'检查更新中',available:'有新版本，点击下载',downloading:'正在下载',done:'安装包已下载，点击安装'}[update]
+ const symbol=ready||update==='downloading'?'download':update==='done'?'check':'cloudUp'
+ const duration=update==='downloading'?downloadDuration:checkDuration
+ return `<button data-act="update" class="icon update ${busy?'loading':update}" style="--duration:${duration}ms" title="${label}" aria-label="${label}" aria-busy="${busy}" ${busy?'disabled':''}>${icon(symbol,18)}</button>`
 }
 function paintUpdate(){
  const button=find('#board .update')
@@ -510,23 +634,27 @@ function paintUpdate(){
 }
 function checkUpdate(auto=false){
  if(update!=='idle')return
- if(!auto){update='checking';paintUpdate()}
+ if(!auto){update='checking';paintUpdate();toast('正在检查更新…',checkDuration)}
  clearTimeout(checkTimer)
  checkTimer=setTimeout(()=>{
   update=['manual','update'].includes(scenario.value)?'available':'idle'
   paintUpdate()
+  if(view.value!=='dashboard')return
   if(update==='available')toast('发现新版本，点击下载图标查看')
   else if(!auto)toast('已是最新版本')
- },auto?1800:700)
+ },auto?1800:checkDuration)
 }
 function handleUpdate(){
  if(update==='idle')return checkUpdate()
+ if(update==='done')return installPrompt()
  if(update!=='available')return
- update='downloading';paintUpdate();toast('正在模拟下载安装包…',800)
+ update='downloading';paintUpdate();toast('正在模拟下载安装包…',downloadDuration)
  checkTimer=setTimeout(()=>{
-  update='available';paintUpdate()
-  showInfo('新版本已就绪','演示安装包已下载，是否立即退出并安装？', '<button class="primary" data-act="install">立即安装</button>')
- },900)
+  update='done';paintUpdate();if(view.value==='dashboard')installPrompt()
+ },downloadDuration)
+}
+function installPrompt(){
+ showInfo('新版本已就绪','演示安装包已下载，是否立即退出并安装？','<button class="primary" data-act="install">立即安装</button>')
 }
 function changeView(name){view.value=name;view.onchange()}
 function taskbar(key){
@@ -544,38 +672,60 @@ function taskbar(key){
  <button class="icon ok" title="左键打开，右键显示菜单" data-act="home" id="trayIcon">${saved.tray==='app'?icon('ring',21):percent(key)+'%'}</button>
  <button data-act="menu" class="icon" title="托盘菜单">•••</button><span>${stamp}</span></div>`
 }
-function today(key){return key?.total?'+'+money({total:1,left:Math.min(36.4,key.total-key.left)}):'—'}
-function chart(key){
- const daily=chartMode==='curve'
+function spent(key){return key.spent??Math.min(36.4,key.total-key.left)}
+function today(key){return key?.total?'+¥'+spent(key).toFixed(2):'—'}
+function budget(key){
+ const date=new Date(),month=date.getMonth()
+ let count=0
+ for(;date.getMonth()===month;date.setDate(date.getDate()+1))if(date.getDay()%6)count++
+ const limit=key?.left>0&&count?(key.left+spent(key))/count:null
+ const value=limit==null?'—':'¥'+limit.toFixed(2)
+ const remaining=limit==null?'':'剩 '+count+' 工作日'
+ return {limit,value,remaining}
+}
+function chart(key,{limit,value,remaining},day){
+ const mini=view.value==='popup'
+ const daily=mini||chartMode==='curve'
  const date=offset=>{
   const local=new Date()
   local.setDate(local.getDate()-offset)
   return [local.getMonth()+1,local.getDate()].map(num=>String(num).padStart(2,'0')).join('-')
  }
- const spend=offset=>offset===0?Math.min(36.4,key.total-key.left):Math.round((14+((offset*31+key.id)%47))*10)/10
- const limit=(key.left+spend(0))/7
+ const spend=offset=>offset===0?spent(key):Math.round((14+((offset*31+key.id)%47))*10)/10
+ const weekday=day<2?['今天','昨天'][day]:new Date(Date.now()-day*86400000).toLocaleDateString('zh-CN',{weekday:'short'})
  const length=daily?(day?25:13):days
  const peak=daily?spend(day):0
  const samples=Array.from({length},(_,index)=>daily?peak*Math.pow(index/(length-1),1.4)*(1+.04*Math.sin(index*1.8)):spend(days-1-index))
  samples[length-1]=daily?peak:spend(0)
- const maximum=Math.max(20,Math.ceil(Math.max(...samples,daily&&!day?limit:0)/20)*20)
+ const maximum=Math.max(20,Math.ceil(Math.max(...samples)/20)*20)
  const yPos=value=>100-value/maximum*100
  const points=samples.map((value,index)=>[daily?index*100/24:(index+.5)*100/days,yPos(value)])
- plotData=samples.map((value,index)=>({text:(daily?String(index).padStart(2,'0')+':00':date(days-index-1))+' · ¥'+value.toFixed(2),pos:points[index][0]}))
- const labels=[0,1,2,3,4].map(index=>daily?index*6+'时':date(Math.round((days-1)*(1-index/4))))
+ plotData=samples.map((value,index)=>({text:(daily?String(index).padStart(2,'0')+':00':date(days-index-1))+(daily&&scenario.value==='reset'&&!day&&index===8?' · 额度重置':'')+' · ¥'+value.toFixed(2),pos:points[index][0]}))
+ const labels=daily?[0,6,12,18,24].map(hour=>hour+'时'):samples.map((_,index)=>{
+  const interval=days===7?1:days===14?2:5
+  return (days-1-index)%interval===0?date(days-1-index):''
+ })
  const tabs=['curve','stats'].map((name,index)=>`<button data-act="chart" data-value="${name}" aria-pressed="${daily===(index===0)}">${index?'每日统计':'当日曲线'}</button>`).join('')
- const nav=daily?`<button data-act="prev" aria-label="前一天" ${day===29?'disabled':''}>‹</button>${date(day)} ${day?'':'今天'}<button data-act="next" aria-label="后一天" ${day?'':'disabled'}>›</button>`:[7,14,30].map(num=>`<button data-act="range" data-value="${num}" aria-pressed="${num===days}">${num} 天</button>`).join('')
+ const nav=daily?`${day?'<button data-act="today">今天</button>':''}<button data-act="prev" aria-label="前一天" ${day===29?'disabled':''}>‹</button>${date(day)} ${weekday}<button data-act="next" aria-label="后一天" ${day?'':'disabled'}>›</button>`:[7,14,30].map(num=>`<button data-act="range" data-value="${num}" aria-pressed="${num===days}">${num} 天</button>`).join('')
  const reset=daily&&scenario.value==='reset'&&!day
- const lines=daily?`<polygon points="0,100 ${points.join(' ')} ${points.at(-1)[0]},100" fill="var(--tint)"/><polyline points="${points.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>`:points.map(([pos,top])=>`<rect x="${pos-32/days}" y="${top}" width="${64/days}" height="${100-top}" fill="var(--accent)" opacity=".82"/>`).join('')
- const guide=daily&&!day?`<path d="M0 ${yPos(limit)}H100" stroke="var(--warn)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`:''
- return `<section class="chart"><div class="flex chartnav"><div class="flex">${tabs}</div><div class="flex">${nav}</div></div>
+ const lines=daily?`<polygon points="0,100 ${points.join(' ')} ${points.at(-1)[0]},100" fill="var(--tint)"/><polyline points="${points.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>`:points.map(([pos,top],index)=>{
+  const width=Math.min(64/days,view.value==='dashboard'?4:7)
+  return `<rect x="${pos-width/2}" y="${top}" width="${width}" height="${100-top}" fill="var(--accent)" opacity="${index===days-1?1:.48}"/>`
+ }).join('')
+ const sum=samples.reduce((total,value)=>total+value,0)
+ const summary=daily
+  ?`${day?date(day):'今日'}累计消耗 ¥${peak.toFixed(2)}${!day&&limit!=null?' · 今日上限 '+value+'（'+remaining+'）':''}`
+  :`近 ${days} 天合计 ¥${sum.toFixed(2)} · 日均 ¥${(sum/days).toFixed(2)}`
+ const guide=daily&&!day&&limit!=null&&limit<=maximum?`<path d="M0 ${yPos(limit)}H100" stroke="var(--warn)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`:''
+ return `<section class="chart">${mini?'':`<div class="flex chartnav"><div class="flex">${tabs}</div><div class="flex">${nav}</div></div>`}
  <div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none">
  <path d="M0 0H100M0 25H100M0 50H100M0 75H100M0 100H100" stroke="var(--line)" vector-effect="non-scaling-stroke"/>${lines}${guide}
  ${reset?'<path d="M33 0V100" stroke="var(--red)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>':''}</svg>
  ${[0,1,2,3,4].map(index=>`<small class="axis" style="top:${25*index}%">¥${maximum*(4-index)/4}</small>`).join('')}
  ${guide?`<span class="cap" style="top:${yPos(limit)}%">今日上限 ¥${limit.toFixed(2)}</span>`:''}
- ${reset?'<span class="cap red" style="top:65%;left:34%">08:00 重置</span>':''}<span hidden id="tip"></span></div>
- <div class="chartTime">${labels.map(label=>`<span>${label}</span>`).join('')}</div></section>`
+ ${reset?'<span class="cap red" style="top:65%;left:34%">08:00 重置</span>':''}${daily?`<i class="endpoint" style="left:${points.at(-1)[0]}%;top:${points.at(-1)[1]}%"></i>`:''}<span hidden id="tip"></span></div>
+ <div class="chartTime${daily?'':' dates'}">${labels.map(label=>`<span>${label}</span>`).join('')}</div>
+ <small class="chartSummary">${summary}</small></section>`
 }
 function dashboard(){
  const issues=warnings(saved)
@@ -586,19 +736,26 @@ function dashboard(){
  const total=list.reduce((sum,item)=>sum+item.total,0),left=list.reduce((sum,item)=>sum+item.left,0)
  const compact=view.value==='popup'||isExtension()
  app.classList.toggle('compact',compact);app.classList.toggle('extension',isExtension())
- app.classList.toggle('taskbar',view.value==='taskbar')
- const chooser=isExtension()?`<select class="end" id="chooseKey" aria-label="切换密钥">${saved.groups.map(item=>`<optgroup label="${esc(item.name)}">${item.keys.map(entry=>`<option value="${entry.id}" ${entry.id===current?'selected':''}>${esc(entry.name)}</option>`).join('')}</optgroup>`).join('')}</select>`:`<button class="keyToggle end" data-act="show">${issues.length?icon('bell'):icon('key')}<span class="wide">${issues.length?issues.length+' 项余额不足':'全部密钥'}</span></button>`
- const header=`<header class="flex brand"><span class="logo">${icon('ring',22)}</span>Genius Battery ${chooser}
- ${scenario.value==='failure'?tool('error','bell','采样失败，查看详情','red'):''}
- ${isExtension()?'':updateButton()}${tool('refresh','refresh','立即刷新')}${isExtension()?'':tool('hide','close','返回任务栏')}</header>`
- const metrics=key?.total?[['剩余',money(key)],['已用',amount(key.total-key.left)],['今日消耗',today(key)],['今日上限','¥'+((key.left+Math.min(36.4,key.total-key.left))/7).toFixed(2)]]:[]
- const balance=`<section class="balance flex"><div class="dial" style="--level:${color(key)};--percent:${percent(key)}%"><div><b>${key?.total?percent(key)+'%':'—'}</b>剩余</div></div>
+ for(const name of ['dashboard','popup','taskbar'])app.classList.toggle(name,view.value===name)
+ const bellTitle=issues.length?'查看 '+issues.length+' 项余额告警':'暂无余额告警'
+ const chooser=isExtension()?`<select class="end" id="chooseKey" aria-label="切换密钥">${saved.groups.map(item=>`<optgroup label="${esc(item.name)}">${item.keys.map(entry=>`<option value="${entry.id}" ${entry.id===current?'selected':''}>${esc(entry.name)}</option>`).join('')}</optgroup>`).join('')}</select>`
+  :!issues.length?`<button class="icon alertBell end" disabled aria-label="暂无余额告警">${icon('bell',17)}</button>`
+  :view.value==='popup'?tool('openAlerts','bell',bellTitle,'alertBell end warn')
+  :`<button class="keyToggle end alertBell warn" data-act="openAlerts">${icon('bell')}<span>${issues.length} 项余额不足</span></button>`
+ const header=`<header class="flex brand"><span class="logo">${icon('ring',22)}</span>Genius Battery ${isExtension()?'':'<small class="count">dev</small>'} ${chooser}
+ ${scenario.value==='failure'?tool('error','error','采样失败 · 请求超时，点击查看详情','red'):''}
+ ${view.value==='dashboard'?updateButton():''}${isExtension()?tool('refresh','refresh','立即刷新'):''}${isExtension()?'':tool('hide','close','返回任务栏')}</header>`
+ const expected=budget(key)
+ const metrics=key?.total?[['剩余',money(key)],['已用',amount(key.total-key.left)],['今日消耗',today(key)],['今日上限',expected.value]]:[]
+ if(view.value==='popup')metrics.shift()
+ const balance=`<section class="balance flex">${isExtension()?'':tool('refresh','refresh','立即刷新')}<div class="dial" style="--level:${color(key)};--percent:${percent(key)}%"><div><b>${key?.total?percent(key)+'%':'—'}</b>剩余</div></div>
  <div class="fill"><p class="cut muted">${key?esc(group.name)+' / '+esc(key.name):'尚未添加密钥'}</p>
- <p class="amount cut">${key?balanceText(key):'—'}</p>
- <div class="metrics">${metrics.map(([name,value])=>`<div><small>${name}</small><strong>${value}</strong></div>`).join('')}</div></div></section>`
- const footer=`<footer class="flex"><button data-act="settings">${icon('settings',18)}设置</button><small class="end">${scenario.value==='failure'?'采样失败 · 上次成功':'更新于'} ${stamp} · 每 ${saved.interval} 分钟</small></footer>`
- const rail=list.length>1?`<button id="rail" data-act="show" aria-label="展开侧边栏" title="总剩余 ¥${left.toFixed(2)}" style="--percent:${total?100*left/total:0}%">${icon('left')}</button>`:''
- board.innerHTML=view.value==='taskbar'?taskbar(key):header+balance+(key?.total?chart(key):'<div class="emptyState"><h2>暂无采样数据</h2><button class="outline" data-act="settings">管理分组与密钥</button></div>')+footer+rail
+ <p class="amount cut">${key?balanceText(key):'—'}${key?.total?'<small> 元</small>':''}</p>
+ <div class="metrics">${metrics.map(([name,value])=>`<div><small>${name}</small><strong>${value}</strong>${name==='今日上限'&&expected.limit!=null?'<small>'+(view.value==='popup'?expected.remaining.replace('工作日','天'):expected.remaining)+'</small>':''}</div>`).join('')}</div></div></section>`
+ const footer=`<footer class="flex">${view.value==='popup'?'':tool('settings','settings','设置')}<small class="end">${!key?.total?'尚未采样':(scenario.value==='failure'?'采样失败 · 上次成功 ':'更新于 ')+stamp} · 每 ${saved.interval} 分钟</small></footer>`
+ const aggregate={total,left}
+ const rail=list.length>1?`<button id="rail" data-act="show" aria-label="全部密钥 · 总剩余 ${total?money(aggregate)+' / '+amount(total)+'（'+percent(aggregate)+'%）':'—'}" style="--percent:${percent(aggregate)}%;--level:${color(aggregate)}">${icon('left')}</button>`:''
+ board.innerHTML=view.value==='taskbar'?taskbar(key):header+balance+(key?.total?chart(key,expected,view.value==='popup'?0:day):'<div class="emptyState"><h2>暂无采样数据</h2><button class="outline" data-act="settings">管理分组与密钥</button></div>')+footer+rail
  if(find('#chooseKey'))find('#chooseKey').onchange=event=>{current=Number(event.target.value);dashboard()}
  if(find('#quicktheme'))find('#quicktheme').onchange=event=>{saved.theme=event.target.value;theme()}
  if(find('#trayIcon'))find('#trayIcon').oncontextmenu=event=>{event.preventDefault();menu=!menu;dashboard()}
@@ -611,26 +768,49 @@ function dashboard(){
  const plot=find('.plot')
  if(plot){
   const tip=find('#tip')
+  if(view.value!=='popup'&&chartMode==='stats'){
+   plot.style.cursor='pointer'
+   plot.setAttribute('aria-label','点击查看当日曲线')
+   plot.onclick=event=>{
+    const box=plot.getBoundingClientRect()
+    day=Math.max(0,Math.min(days-1,days-1-Math.floor((event.clientX-box.left)*days/box.width)))
+    chartMode='curve';dashboard()
+   }
+  }
   plot.onpointermove=event=>{
    const box=plot.getBoundingClientRect(),pos=(event.clientX-box.left)*100/box.width
    const nearest=plotData.reduce((best,item)=>Math.abs(item.pos-pos)<Math.abs(best.pos-pos)?item:best)
-   tip.textContent=nearest.text;tip.hidden=false;tip.style.left=Math.max(22,Math.min(78,nearest.pos))+'%';tip.style.top='45%'
+   tip.textContent=nearest.text+(view.value!=='popup'&&chartMode==='stats'?' · 查看曲线':'');tip.hidden=false;tip.style.left=Math.max(22,Math.min(78,nearest.pos))+'%';tip.style.top='45%'
   }
   plot.onpointerleave=()=>tip.hidden=true
  }
- drawer.innerHTML=`<header class="flex"><h2>全部密钥</h2><span class="count">${list.length}</span>${tool('closeDrawer','close','收起侧边栏','end')}</header>
- <div id="alerts">${issues.map(({group,item})=>`<button data-act="review" data-id="${item.id}"><span class="warn">${icon('bell')}</span><span class="fill"><b class="warn">${esc(item.name)}${group===item?' · 全组':''} 余额不足</b><small>剩余 ${money(usage(item))} · 提醒金额 ${amount(item.limit)}</small></span></button>`).join('')}</div>
- <div id="keys">${saved.groups.map(item=>`<h3 class="cut">${esc(item.name)}</h3>${item.keys.map(entry=>`
+ renderDrawer()
+}
+function renderDrawer(){
+ const onlyAlerts=drawer.classList.contains('alertOnly')
+ const issues=warnings(saved)
+ const title=onlyAlerts?'余额告警':'全部密钥'
+ drawer.setAttribute('aria-label',title)
+ drawer.innerHTML=`<header class="flex"><h2>${title}</h2><span class="count">${onlyAlerts?issues.length:allKeys().length}</span>${tool('closeDrawer','close','收起侧边栏','end')}</header>
+ <div id="alerts">${!onlyAlerts&&view.value==='dashboard'?'':issues.map(({group,item})=>`<button data-act="review" data-id="${item.id}"><span class="warn">${icon('bell')}</span><span class="fill">${onlyAlerts&&saved.groups.length>1&&group!==item?`<small class="cut">${esc(group.name)}</small>`:''}<b class="warn">${esc(item.name)}${group===item?' · 全组':''} 余额不足</b><small>剩余 ${money(usage(item))} · 提醒金额 ${amount(item.limit)}</small></span></button>`).join('')}</div>
+ ${onlyAlerts?'':`
+ <div id="keys">${saved.groups.map(item=>`${saved.groups.length>1?`<h3 class="cut">${esc(item.name)}</h3>`:''}${item.keys.map(entry=>`
  <div class="pick ${current===entry.id?'active':''}" style="--level:${color(entry)};--percent:${percent(entry)}%">
  <div class="flex"><strong class="cut">${esc(entry.name)}</strong>${entry.id===current?icon('check'):''}<b class="end">${balanceText(entry)}</b></div>
  <button class="hit" data-act="choose" data-id="${entry.id}" aria-label="切换到 ${esc(entry.name)}"></button>
  <div class="flex">${copyButton(entry)}<small class="end">${entry.total?percent(entry)+'%':'—'}</small></div>${meter(entry)}</div>`).join('')||'<small>暂无密钥</small>'}`).join('')||'<p class="empty">暂无分组</p>'}</div>
- <footer><button data-act="settings" class="link">${icon('settings')}管理分组与密钥</button></footer>`
+ <footer><button data-act="settings" class="link">${icon('settings')}管理分组与密钥</button></footer>`}`
 }
-function slide(open){
+function slide(open,onlyAlerts=false){
+ if(open){
+  if(drawer.classList.contains('alertOnly')!==onlyAlerts){
+   drawer.classList.toggle('alertOnly',onlyAlerts)
+   renderDrawer()
+  }
+ }
  app.classList.toggle('open',open)
  drawer.inert=!open;board.inert=open
- find(open?'#drawer button':'#board button')?.focus({preventScroll:true})
+ find(open?'#drawer button':'#board button:enabled')?.focus({preventScroll:true})
 }
 async function copy(button){
  const source=dialog.open?draft:saved
@@ -670,6 +850,7 @@ document.onclick=event=>{
  if(!button)return
  const {act,value,id}=button.dataset
  if(!act)return
+
  if(act==='update')return handleUpdate()
  if(act==='dismiss'){info.close();return}
  if(act==='install'){info.close();update='idle';scenario.value='normal';paintUpdate();toast('模拟安装完成');return}
@@ -686,6 +867,7 @@ document.onclick=event=>{
   const item=activeKey()
   if(!item?.total)return toast('请选择有可用额度的密钥')
   const old=new Set(warnings(saved).map(entry=>entry.item.id))
+  item.spent=spent(item)+Math.min(10,item.left)
   item.left=Math.max(0,Math.round((item.left-10)*100)/100)
   dashboard()
   const fresh=warnings(saved).filter(entry=>!old.has(entry.item.id))
@@ -695,10 +877,12 @@ document.onclick=event=>{
  if(act==='restore'){
   info.close();clearTimeout(checkTimer);update='idle'
   clients.tray={saved:structuredClone(seed),current:11};clients.extension={saved:structuredClone(seed),current:11}
+  clients.extension.saved.groups[0].keys[2].limit=30
   client='tray';saved=clients.tray.saved;current=11;stamp='11:30';closed=new Set([2])
   chartMode='curve';days=7;day=0;vertical=false;scenario.value='normal';theme();changeView('dashboard');return
  }
- if(['chart','range','next','prev','orient','menu','startup'].includes(act)){
+ if(['chart','range','next','prev','today','orient','menu','startup'].includes(act)){
+  if(act==='today')day=0
   if(act==='chart')chartMode=value
   if(act==='range')days=Number(value)
   if(act==='next')day=Math.max(0,day-1)
@@ -709,6 +893,12 @@ document.onclick=event=>{
   dashboard();return
  }
  if(act==='copy')return copy(button)
+ if(act==='openAlerts'){
+  if(!warnings(saved).length)return
+  if(view.value==='popup')changeView('dashboard')
+  slide(true,true)
+  return
+ }
  if(act==='show')return slide(true)
  if(act==='closeDrawer')return slide(false)
  if(act==='settings'){slide(false);settings();return}

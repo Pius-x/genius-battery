@@ -77,6 +77,7 @@ public static class PackyAdapter
                         {
                             message = msgEl.GetString();
                         }
+
                         if (string.IsNullOrEmpty(message) &&
                             r2.TryGetProperty("message", out var m2) &&
                             m2.ValueKind == JsonValueKind.String)
@@ -84,6 +85,7 @@ public static class PackyAdapter
                             message = m2.GetString();
                         }
                     }
+
                     var fallback = "HTTP " + status;
                     if (string.IsNullOrEmpty(message)) message = fallback;
                     var errStr = message == fallback ? message : "HTTP " + status + " " + message;
@@ -98,7 +100,8 @@ public static class PackyAdapter
                 if (data.ValueKind == JsonValueKind.Object)
                 {
                     if (data.TryGetProperty("total_granted", out var tg) && tg.TryGetDouble(out var tgv)) granted = tgv;
-                    if (data.TryGetProperty("total_available", out var ta) && ta.TryGetDouble(out var tav)) available = tav;
+                    if (data.TryGetProperty("total_available", out var ta) && ta.TryGetDouble(out var tav))
+                        available = tav;
                 }
 
                 return new FetchResult(
@@ -156,6 +159,7 @@ public static class Algorithms
             if (v < lo) lo = v;
             if (v > hi) hi = v;
         }
+
         var span = hi - lo;
         if (span < 0.01) return new CurveAxis(lo - 1, hi + 1, true);
         var pad = span * padRatio;
@@ -168,25 +172,47 @@ public static class Algorithms
     /// 全部密钥总剩余额度汇总（口径同扩展设置页）：有有效 total 的密钥才计入——采样失败但保留上次成功数据的计入、
     /// 已用尽 exhausted 剩余计 0 且总额照算、从未采样不计入。
     /// </summary>
-    public static UsageTotal SumUsage(AppState? state)
+    public static UsageTotal SumUsage(AppState? state) =>
+        state == null ? default : SumUsage(state, state.Groups.SelectMany(group => group.Keys));
+
+    public static UsageTotal SumUsage(AppState state, IEnumerable<KeyConfig> keys)
     {
         double remain = 0, total = 0;
-        if (state?.Groups != null)
+        foreach (var key in keys)
         {
-            foreach (var g in state.Groups)
+            if (!state.Latest.TryGetValue(key.Id, out var record)) continue;
+            var usage = UsageOf(record);
+            remain += usage.Remain;
+            total += usage.Total;
+        }
+
+        return new UsageTotal(remain, total, total > 0);
+    }
+
+    public static UsageTotal UsageOf(LatestRecord? record)
+    {
+        if (record?.Total is not double total || total <= 0) return default;
+        var balance = record.Exhausted ? 0 : Math.Max(0, record.Remain ?? (total - (record.Used ?? 0)));
+        return new UsageTotal(balance, total, true);
+    }
+
+    public static bool IsLow(UsageTotal usage, decimal? limit) =>
+        usage.HasData && limit >= 0 &&
+        Math.Round(usage.Remain, 2, MidpointRounding.AwayFromZero) <= (double)limit.Value;
+
+    public static IEnumerable<(GroupConfig Group, KeyConfig? Key, UsageTotal Usage)> Alerts(AppState state)
+    {
+        foreach (var group in state.Groups)
+        {
+            var groupUsage = SumUsage(state, group.Keys);
+            if (IsLow(groupUsage, group.AlertLimit)) yield return (group, null, groupUsage);
+            foreach (var key in group.Keys)
             {
-                if (g.Keys == null) continue;
-                foreach (var k in g.Keys)
-                {
-                    if (state.Latest == null || !state.Latest.TryGetValue(k.Id, out var rec)) continue;
-                    if (rec?.Total is not double t || t <= 0) continue;
-                    total += t;
-                    if (rec.Exhausted) continue;
-                    remain += Math.Max(0, rec.Remain ?? Math.Max(0, t - (rec.Used ?? 0)));
-                }
+                state.Latest.TryGetValue(key.Id, out var record);
+                var usage = UsageOf(record);
+                if (IsLow(usage, key.AlertLimit)) yield return (group, key, usage);
             }
         }
-        return new UsageTotal(remain, total, total > 0);
     }
 
     public static string LocalDayKey(DateTime d) =>
@@ -210,7 +236,12 @@ public static class Algorithms
     {
         var hh = (int)Math.Floor(h);
         var mm = (int)Math.Round((h - hh) * 60, MidpointRounding.AwayFromZero);
-        if (mm == 60) { hh += 1; mm = 0; }
+        if (mm == 60)
+        {
+            hh += 1;
+            mm = 0;
+        }
+
         return hh.ToString("00", Inv) + ":" + mm.ToString("00", Inv);
     }
 
@@ -245,6 +276,7 @@ public static class Algorithms
                 // 同一天内重置：保留重置前今天已用的部分
                 return (Round6(Math.Max(0, prevToday) + used), true);
             }
+
             // 跨天后回落：新的一天从本次读数起算
             return (Round6(used), false);
         }
@@ -299,6 +331,7 @@ public static class Algorithms
                 state.Latest[keyId] = r;
                 return r;
             }
+
             var empty = new LatestRecord
             {
                 Ok = false,
@@ -320,7 +353,9 @@ public static class Algorithms
         var total = Round6(res.Total);
         var (today, reset) = ComputeToday(prev, used, day);
         var remain = Round6(Math.Max(0, total - used));
-        var pct = total > 0 ? Math.Max(0, Math.Min(100, (int)Math.Round(remain / total * 100, MidpointRounding.AwayFromZero))) : 0;
+        var pct = total > 0
+            ? Math.Max(0, Math.Min(100, (int)Math.Round(remain / total * 100, MidpointRounding.AwayFromZero)))
+            : 0;
 
         var rec = new LatestRecord
         {
@@ -353,11 +388,13 @@ public static class Algorithms
             byDay = new Dictionary<string, List<HistoryPoint>>();
             state.History[keyId] = byDay;
         }
+
         if (!byDay.TryGetValue(day, out var arr))
         {
             arr = new List<HistoryPoint>();
             byDay[day] = arr;
         }
+
         var idx = arr.FindIndex(p => p.T == point.T);
         if (idx >= 0) arr[idx] = point;
         else arr.Add(point);
@@ -376,6 +413,7 @@ public static class Algorithms
             var dow = new DateTime(y, m, d).DayOfWeek;
             if (dow != DayOfWeek.Saturday && dow != DayOfWeek.Sunday) left++;
         }
+
         return left;
     }
 
@@ -414,15 +452,23 @@ public static class Algorithms
             {
                 foreach (var k in g.Keys)
                 {
-                    if (k.Id == iconKeyId) { iconKey = k; iconGroup = g; break; }
+                    if (k.Id == iconKeyId)
+                    {
+                        iconKey = k;
+                        iconGroup = g;
+                        break;
+                    }
                 }
+
                 if (iconKey != null) break;
             }
         }
 
         state.Latest.TryGetValue(iconKey?.Id ?? "", out var rec);
         var hasData = rec != null && rec.HasData;
-        int? pct = hasData ? Math.Max(0, Math.Min(100, (int)Math.Round(rec!.Pct!.Value, MidpointRounding.AwayFromZero))) : null;
+        int? pct = hasData
+            ? Math.Max(0, Math.Min(100, (int)Math.Round(rec!.Pct!.Value, MidpointRounding.AwayFromZero)))
+            : null;
         var remain = hasData
             ? (rec!.Remain is double rm ? Math.Max(0, rm) : Math.Max(0, rec.Total!.Value - rec.Used!.Value))
             : 0;
@@ -459,6 +505,7 @@ public static class Algorithms
                          "（" + pct!.Value.ToString(Inv) + "%）";
             }
         }
+
         if (iconFailed) title += " · ⚠ 采样失败";
 
         return new ActionState(kind, iconText, arcPct, pct, remain, title);
@@ -495,21 +542,22 @@ public static class SamplingEngine
                 }));
             }
         }
+
         await Task.WhenAll(jobs).ConfigureAwait(false);
 
         // 采样期间配置可能已变化：重读最新状态，只合并仍存在的密钥
-        var fresh = Storage.Load();
-        var live = new HashSet<string>();
-        foreach (var g in fresh.Groups)
-            foreach (var k in g.Keys) live.Add(k.Id);
-        foreach (var r in results)
+        var fresh = Storage.Update(latest =>
         {
-            if (live.Contains(r.KeyId)) Algorithms.RecordSample(fresh, r.KeyId, r.Res, r.At);
-        }
-        fresh.LastSampleAt = startedAt;
-        Storage.PruneHistory(fresh, startedAt);
-        Storage.PruneOrphans(fresh);
-        Storage.Save(fresh);
+            var live = latest.Groups.SelectMany(group => group.Keys).Select(key => key.Id).ToHashSet();
+            foreach (var result in results)
+            {
+                if (live.Contains(result.KeyId)) Algorithms.RecordSample(latest, result.KeyId, result.Res, result.At);
+            }
+
+            latest.LastSampleAt = startedAt;
+            Storage.PruneHistory(latest, startedAt);
+            Storage.PruneOrphans(latest);
+        });
         return fresh;
     }
 }

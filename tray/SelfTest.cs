@@ -33,6 +33,7 @@ internal static class SelfTest
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _fn;
         public FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> fn) => _fn = fn;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             Task.FromResult(_fn(request));
     }
@@ -60,6 +61,7 @@ internal static class SelfTest
         TestTheme();
         TestDefaults();
         TestSumUsage();
+        TestThresholds();
         TestCurveAxis();
         TestWidgetSize();
         TestAdapter();
@@ -153,19 +155,24 @@ internal static class SelfTest
 
         // 同一天内继续消费：上限不变
         var later = new LatestRecord { Ok = true, Total = 501, Used = 199.8, Remain = 301.2, Today = 26.7 };
-        Eq(Math.Round(Algorithms.ExpectedDaily(later, D1218)!.Value.Daily, 2, MidpointRounding.AwayFromZero), 32.79, "expectedDaily 同天固定");
+        Eq(Math.Round(Algorithms.ExpectedDaily(later, D1218)!.Value.Daily, 2, MidpointRounding.AwayFromZero), 32.79,
+            "expectedDaily 同天固定");
 
         // 跨天重算
         var next = new LatestRecord { Ok = true, Total = 501, Used = 200, Remain = 301, Today = 0 };
-        Eq(Math.Round(Algorithms.ExpectedDaily(next, D1219)!.Value.Daily, 2, MidpointRounding.AwayFromZero), 33.44, "expectedDaily 跨天重算");
+        Eq(Math.Round(Algorithms.ExpectedDaily(next, D1219)!.Value.Daily, 2, MidpointRounding.AwayFromZero), 33.44,
+            "expectedDaily 跨天重算");
 
         Assert(Algorithms.ExpectedDaily(new LatestRecord { Ok = false }, D1218) == null, "expectedDaily: 失败态 null");
         // 失败但保留了上次成功读数：仍按旧读数计算今日上限，不因失败把参考线弄没
-        var failedOld = new LatestRecord { Ok = false, Total = 501, Used = 185.4, Remain = 315.6, Pct = 63, Today = 12.3, Err = "HTTP 500" };
+        var failedOld = new LatestRecord
+            { Ok = false, Total = 501, Used = 185.4, Remain = 315.6, Pct = 63, Today = 12.3, Err = "HTTP 500" };
         var failedExp = Algorithms.ExpectedDaily(failedOld, D1218);
         Assert(failedExp != null, "expectedDaily: 失败保留旧数据仍计算");
         Eq(Math.Round(failedExp!.Value.Daily, 2, MidpointRounding.AwayFromZero), 32.79, "expectedDaily: 失败保留旧数据值");
-        Assert(Algorithms.ExpectedDaily(new LatestRecord { Ok = true, Exhausted = true, Total = 501, Remain = 0, Pct = 0 }, D1218) == null, "expectedDaily: exhausted null");
+        Assert(
+            Algorithms.ExpectedDaily(new LatestRecord { Ok = true, Exhausted = true, Total = 501, Remain = 0, Pct = 0 },
+                D1218) == null, "expectedDaily: exhausted null");
         Assert(Algorithms.ExpectedDaily(rec, new DateTime(2026, 5, 31)) == null, "expectedDaily: 月末周末无工作日 null");
 
         // 参考线可见性
@@ -182,7 +189,12 @@ internal static class SelfTest
             Settings = new Settings { IconKeyId = "k1" },
             Groups = new List<GroupConfig>
             {
-                new() { Name = "Packy 主账号", Keys = new List<KeyConfig> { new() { Id = "k1", Name = "令牌 A" }, new() { Id = "k2", Name = "令牌 B" } } },
+                new()
+                {
+                    Name = "Packy 主账号",
+                    Keys = new List<KeyConfig>
+                        { new() { Id = "k1", Name = "令牌 A" }, new() { Id = "k2", Name = "令牌 B" } }
+                },
             },
         };
         state.Latest["k1"] = new LatestRecord { Ok = true, Used = 185.4, Total = 501, Remain = 315.6, Pct = 63 };
@@ -200,7 +212,8 @@ internal static class SelfTest
         Eq(st.Kind, IconKind.Ok, "action: 非图标密钥失败不影响");
 
         // 图标密钥失败 → '!' 红环，沿用上次成功 pct
-        state.Latest["k1"] = new LatestRecord { Ok = false, Used = 185.4, Total = 501, Remain = 315.6, Pct = 63, Err = "HTTP 401" };
+        state.Latest["k1"] = new LatestRecord
+            { Ok = false, Used = 185.4, Total = 501, Remain = 315.6, Pct = 63, Err = "HTTP 401" };
         st = Algorithms.ComputeActionState(state);
         Eq(st.Kind, IconKind.Failed, "action: failed");
         Eq(st.IconText, "!", "action: failed text !");
@@ -208,7 +221,8 @@ internal static class SelfTest
         Assert(st.Title.Contains("⚠ 采样失败"), "action: failed title");
 
         // 额度用尽 → 0 红环，不是失败
-        state.Latest["k1"] = new LatestRecord { Ok = true, Exhausted = true, Used = 229.6, Total = 501, Remain = 0, Pct = 0, Today = 229.6 };
+        state.Latest["k1"] = new LatestRecord
+            { Ok = true, Exhausted = true, Used = 229.6, Total = 501, Remain = 0, Pct = 0, Today = 229.6 };
         st = Algorithms.ComputeActionState(state);
         Eq(st.Kind, IconKind.Exhausted, "action: exhausted");
         Eq(st.IconText, "0", "action: exhausted text 0");
@@ -235,8 +249,8 @@ internal static class SelfTest
 
     private static void TestStorageHelpers()
     {
-        Eq(Storage.MaskSecret("sk-65kN1234567890V8ve"), "sk-65k••••••••••V8ve", "maskSecret");
-        Eq(Storage.MaskSecret("short"), "•••••", "maskSecret short");
+        Eq(Storage.MaskSecret("sk-65kN1234567890V8ve"), "sk-65k********V8ve", "maskSecret");
+        Eq(Storage.MaskSecret("short"), "********", "maskSecret short");
         Eq(Storage.MaskSecret(""), "", "maskSecret empty");
 
         var state = new AppState
@@ -256,7 +270,8 @@ internal static class SelfTest
         };
         var now = new DateTimeOffset(new DateTime(2026, 12, 18, 12, 0, 0)).ToUnixTimeMilliseconds();
         Storage.PruneHistory(state, now, 30);
-        Assert(state.History["k1"].Keys.OrderBy(x => x).SequenceEqual(new[] { "2026-11-19", "2026-12-18" }), "pruneHistory 保留 30 天");
+        Assert(state.History["k1"].Keys.OrderBy(x => x).SequenceEqual(new[] { "2026-11-19", "2026-12-18" }),
+            "pruneHistory 保留 30 天");
         Assert(!state.History.ContainsKey("k2"), "pruneHistory 清空空 key");
 
         Storage.PruneOrphans(state);
@@ -312,7 +327,8 @@ internal static class SelfTest
         Storage.Normalize(new AppState { Settings = legacyOn });
         Eq(legacyOn.WidgetVisible, true, "migrate: showWidget:true -> 组件可见");
         Eq(legacyOn.ShowWidget, null, "migrate: showWidget:true 清理旧字段");
-        Eq(new Settings { WidgetPct = false, WidgetToday = false, WidgetCurve = false }.WidgetVisible, false, "widgetVisible: 三项全关");
+        Eq(new Settings { WidgetPct = false, WidgetToday = false, WidgetCurve = false }.WidgetVisible, false,
+            "widgetVisible: 三项全关");
 
         var st = new Settings { TrayIconStyle = "weird" };
         Storage.Normalize(new AppState { Settings = st });
@@ -323,8 +339,29 @@ internal static class SelfTest
         // 环形图标按扩展口径可绘制（32px 位图，不抛异常）
         using var ring = IconPainter.DrawRingBitmap(new ActionState(IconKind.Ok, "63", 63, 63, 315.6, "ok"), 32);
         Eq(ring.Width, 32, "ring icon: 32px");
-        using var ringFail = IconPainter.DrawRingBitmap(new ActionState(IconKind.Failed, "!", 63, 63, 315.6, "failed"), 32);
+        using var ringFail =
+            IconPainter.DrawRingBitmap(new ActionState(IconKind.Failed, "!", 63, 63, 315.6, "failed"), 32);
         Eq(ringFail.Height, 32, "ring icon: failed 32px");
+    }
+
+    private static void TestThresholds()
+    {
+        var state = Storage.DefaultState();
+        var group = state.Groups[0];
+        var key = group.Keys[0];
+        key.AlertLimit = 10m;
+        group.AlertLimit = 10m;
+        Eq(Algorithms.Alerts(state).Count(), 0, "无数据不告警");
+        var record = new LatestRecord { Total = 100, Remain = 10 };
+        state.Latest[key.Id] = record;
+        Eq(Algorithms.Alerts(Storage.Clone(state)).Count(), 2, "阈值持久化且包含等值");
+        record.Remain = 10.01;
+        Eq(Algorithms.Alerts(state).Count(), 0, "恢复后清除告警");
+        record.Exhausted = true;
+        key.AlertLimit = 0;
+        group.AlertLimit = null;
+        Eq(Algorithms.Alerts(state).Single().Key?.Id, key.Id, "零额度告警");
+        Eq(Storage.MaskSecret("1234567890"), "********", "短密钥不泄露");
     }
 
     private static void TestSumUsage()
@@ -344,8 +381,10 @@ internal static class SelfTest
             },
         };
         state.Latest["a"] = new LatestRecord { Ok = true, Total = 501, Used = 185.4, Remain = 315.6, Pct = 63 };
-        state.Latest["b"] = new LatestRecord { Ok = true, Exhausted = true, Total = 501, Used = 501, Remain = 0, Pct = 0 };
-        state.Latest["c"] = new LatestRecord { Ok = false, Total = 200, Used = 50, Remain = 150, Pct = 75, Err = "HTTP 500" };
+        state.Latest["b"] = new LatestRecord
+            { Ok = true, Exhausted = true, Total = 501, Used = 501, Remain = 0, Pct = 0 };
+        state.Latest["c"] = new LatestRecord
+            { Ok = false, Total = 200, Used = 50, Remain = 150, Pct = 75, Err = "HTTP 500" };
         state.Latest["d"] = new LatestRecord { Ok = false, Err = "HTTP 401" };
         var u = Algorithms.SumUsage(state);
         Eq(u.HasData, true, "sumUsage: hasData");
@@ -496,15 +535,18 @@ internal static class SelfTest
                 return Json(HttpStatusCode.OK,
                     "{\"code\":true,\"data\":{\"total_granted\":250500000,\"total_available\":248000000}}");
             }
+
             if (req.RequestUri!.AbsoluteUri.Contains("/401bad"))
             {
                 return Json(HttpStatusCode.Unauthorized, "{\"error\":{\"message\":\"[sk-xxxx] 无效的令牌\"}}");
             }
+
             if (req.RequestUri!.AbsoluteUri.Contains("/401"))
             {
                 return Json(HttpStatusCode.Unauthorized,
                     "{\"error\":{\"code\":\"\",\"message\":\"[sk-65kN****V8ve] 该令牌额度已用尽 !token.UnlimitedQuota && token.RemainQuota = -161754\"}}");
             }
+
             return new HttpResponseMessage(HttpStatusCode.InternalServerError);
         }));
 
@@ -541,14 +583,20 @@ internal static class SelfTest
         Assert(info != null, "update: 新版本解析成功");
         Eq(info?.Version, "0.5.0", "update: 版本号");
         Eq(info?.Tag, "v0.5.0", "update: tag");
-        Eq(info?.DownloadUrl, "https://github.com/Pius-x/genius-battery/releases/download/v0.5.0/genius-battery-tray-v0.5.0-setup.exe", "update: 下载地址");
+        Eq(info?.DownloadUrl,
+            "https://github.com/Pius-x/genius-battery/releases/download/v0.5.0/genius-battery-tray-v0.5.0-setup.exe",
+            "update: 下载地址");
         Eq(info?.PageUrl, "https://github.com/Pius-x/genius-battery/releases/tag/v0.5.0", "update: Release 页面");
-        Eq(UpdateChecker.ParseLatestLocation("/Pius-x/genius-battery/releases/tag/v0.5.0", new Version(0, 4, 1))?.Tag, "v0.5.0", "update: 相对路径 Location 也能解析");
+        Eq(UpdateChecker.ParseLatestLocation("/Pius-x/genius-battery/releases/tag/v0.5.0", new Version(0, 4, 1))?.Tag,
+            "v0.5.0", "update: 相对路径 Location 也能解析");
         Eq(UpdateChecker.ParseLatestLocation(loc + "?x=1", new Version(0, 4, 1))?.Tag, "v0.5.0", "update: 去掉查询串");
         Eq(UpdateChecker.ParseLatestLocation(loc, new Version(0, 5, 0)), null, "update: 同版本不提示");
         Eq(UpdateChecker.ParseLatestLocation(loc, new Version(0, 6, 0)), null, "update: 更高版本不提示");
-        Eq(UpdateChecker.ParseLatestLocation("https://github.com/Pius-x/genius-battery/releases", null!), null, "update: 非 tag Location");
-        Eq(UpdateChecker.ParseLatestLocation("https://github.com/Pius-x/genius-battery/releases/tag/nightly", new Version(0, 4, 1)), null, "update: 非版本 tag 忽略");
+        Eq(UpdateChecker.ParseLatestLocation("https://github.com/Pius-x/genius-battery/releases", null!), null,
+            "update: 非 tag Location");
+        Eq(
+            UpdateChecker.ParseLatestLocation("https://github.com/Pius-x/genius-battery/releases/tag/nightly",
+                new Version(0, 4, 1)), null, "update: 非版本 tag 忽略");
         Eq(UpdateChecker.ParseLatestLocation(null, new Version(0, 4, 1)), null, "update: 空 Location 返回 null");
 
         var fakeHttp = new HttpClient(new FakeHandler(_ =>
@@ -559,12 +607,17 @@ internal static class SelfTest
         }));
         var viaHttp = UpdateChecker.CheckAsync(fakeHttp, new Version(0, 4, 1)).GetAwaiter().GetResult();
         Eq(viaHttp?.Version, "0.5.0", "update: CheckAsync 通过 302 Location 拿到新版本");
+        var currentResult = UpdateChecker.CheckResultAsync(fakeHttp, new Version(0, 5, 0)).GetAwaiter().GetResult();
+        Eq(currentResult.Message, "已是最新版本", "手动检查当前版本");
         var badHttp = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)));
-        Eq(UpdateChecker.CheckAsync(badHttp, new Version(0, 4, 1)).GetAwaiter().GetResult(), null, "update: CheckAsync 非重定向静默返回 null");
+        Eq(UpdateChecker.CheckAsync(badHttp, new Version(0, 4, 1)).GetAwaiter().GetResult(), null,
+            "update: CheckAsync 非重定向静默返回 null");
         var okHttp = new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
-        Eq(UpdateChecker.CheckAsync(okHttp, new Version(0, 4, 1)).GetAwaiter().GetResult(), null, "update: 没有重定向（无更新）返回 null");
+        Eq(UpdateChecker.CheckAsync(okHttp, new Version(0, 4, 1)).GetAwaiter().GetResult(), null,
+            "update: 没有重定向（无更新）返回 null");
 
-        Eq(UpdateChecker.CheckAsync(null, new Version(0, 0, 0)).GetAwaiter().GetResult(), null, "update: 开发构建（0.0.0）不检查");
+        Eq(UpdateChecker.CheckAsync(null, new Version(0, 0, 0)).GetAwaiter().GetResult(), null,
+            "update: 开发构建（0.0.0）不检查");
     }
 
     private static void TestFailureHelpers()

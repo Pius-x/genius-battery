@@ -7,6 +7,7 @@ namespace BloodBarTray;
 internal static class Preview
 {
     private static string Key(int off) => DateTime.Today.AddDays(-off).ToString("yyyy-MM-dd");
+
     private static long Ts(int off, int h, int m = 0) =>
         new DateTimeOffset(DateTime.Today.AddDays(-off).AddHours(h).AddMinutes(m)).ToUnixTimeMilliseconds();
 
@@ -21,12 +22,14 @@ internal static class Preview
             byDay = new Dictionary<string, List<HistoryPoint>>();
             state.History[keyId] = byDay;
         }
+
         var day = Algorithms.LocalDayKey(ts);
         if (!byDay.TryGetValue(day, out var list))
         {
             list = new List<HistoryPoint>();
             byDay[day] = list;
         }
+
         list.Add(new HistoryPoint { T = ts, Today = today, Reset = reset });
     }
 
@@ -55,11 +58,31 @@ internal static class Preview
             },
             LastSampleAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };
-        state.Latest["k1"] = new LatestRecord { Ok = true, Used = 185.4, Total = 501, Remain = 315.6, Pct = 63, Today = 36.4, Day = Key(0), At = Ts(0, 11, 30), Err = null };
-        state.Latest["k2"] = new LatestRecord { Ok = true, Used = 330.9, Total = 501, Remain = 170.1, Pct = 34, Today = 3.2, Day = Key(0), At = Ts(0, 11, 30), Err = null };
-        state.Latest["k3"] = new LatestRecord { Ok = true, Exhausted = true, Used = 501, Total = 501, Remain = 0, Pct = 0, Today = 12, Day = Key(0), At = Ts(0, 11, 30), Err = null };
-        state.Latest["k4"] = new LatestRecord { Ok = true, Used = 100, Total = 500, Remain = 400, Pct = 80, Today = 8.8, Day = Key(0), At = Ts(0, 11, 30), Err = null };
-        state.Latest["k5"] = new LatestRecord { Ok = true, Used = 180, Total = 200, Remain = 20, Pct = 10, Today = 2.1, Day = Key(0), At = Ts(0, 11, 30), Err = null };
+        state.Latest["k1"] = new LatestRecord
+        {
+            Ok = true, Used = 185.4, Total = 501, Remain = 315.6, Pct = 63, Today = 36.4, Day = Key(0),
+            At = Ts(0, 11, 30), Err = null
+        };
+        state.Latest["k2"] = new LatestRecord
+        {
+            Ok = true, Used = 330.9, Total = 501, Remain = 170.1, Pct = 34, Today = 3.2, Day = Key(0),
+            At = Ts(0, 11, 30), Err = null
+        };
+        state.Latest["k3"] = new LatestRecord
+        {
+            Ok = true, Exhausted = true, Used = 501, Total = 501, Remain = 0, Pct = 0, Today = 12, Day = Key(0),
+            At = Ts(0, 11, 30), Err = null
+        };
+        state.Latest["k4"] = new LatestRecord
+        {
+            Ok = true, Used = 100, Total = 500, Remain = 400, Pct = 80, Today = 8.8, Day = Key(0), At = Ts(0, 11, 30),
+            Err = null
+        };
+        state.Latest["k5"] = new LatestRecord
+        {
+            Ok = true, Used = 180, Total = 200, Remain = 20, Pct = 10, Today = 2.1, Day = Key(0), At = Ts(0, 11, 30),
+            Err = null
+        };
 
         // k1 当日曲线：最近 4 小时窗口内有连续点（任务栏组件 4 小时滑窗预览需要），另保留更早与历史日
         AddPoint(state, "k1", Ago(400), 12.4);
@@ -95,14 +118,36 @@ internal static class Preview
         if (tab.Contains("long")) return LongState();
         if (tab.Contains("many")) return ManyState();
         var demo = DemoState();
+        if (tab.Contains("groups"))
+        {
+            var first = demo.Groups[0];
+            demo.Groups.Add(new GroupConfig { Id = "secondary", Name = "备用账号", Keys = first.Keys.Skip(3).ToList() });
+            first.Keys = first.Keys.Take(3).ToList();
+        }
+
+        if (tab.Contains("alerts"))
+        {
+            demo.Groups[0].AlertLimit = 600m;
+            demo.Groups[0].Keys[0].AlertLimit = 350m;
+        }
+
         if (tab.Contains("exhausted"))
         {
-            demo.Latest["k1"] = new LatestRecord { Ok = true, Exhausted = true, Used = 185.4, Total = 501, Remain = 0, Pct = 0, Today = 36.4, Day = Key(0), At = Ts(0, 11, 30) };
+            demo.Latest["k1"] = new LatestRecord
+            {
+                Ok = true, Exhausted = true, Used = 185.4, Total = 501, Remain = 0, Pct = 0, Today = 36.4, Day = Key(0),
+                At = Ts(0, 11, 30)
+            };
         }
         else if (tab.Contains("failed"))
         {
-            demo.Latest["k1"] = new LatestRecord { Ok = false, Used = 185.4, Total = 501, Remain = 315.6, Pct = 63, Today = 36.4, Day = Key(0), At = Ts(0, 11, 30), Err = "HTTP 401 无效的令牌" };
+            demo.Latest["k1"] = new LatestRecord
+            {
+                Ok = false, Used = 185.4, Total = 501, Remain = 315.6, Pct = 63, Today = 36.4, Day = Key(0),
+                At = Ts(0, 11, 30), Err = "HTTP 401 无效的令牌"
+            };
         }
+
         return demo;
     }
 
@@ -121,7 +166,8 @@ internal static class Preview
     private static AppState SingleState()
     {
         var state = DemoState();
-        state.Groups[0].Keys = new List<KeyConfig> { new() { Id = "k1", Name = "令牌 A", Secret = "sk-demo-0000000000000000" } };
+        state.Groups[0].Keys = new List<KeyConfig>
+            { new() { Id = "k1", Name = "令牌 A", Secret = "sk-demo-0000000000000000" } };
         state.Latest = new Dictionary<string, LatestRecord> { ["k1"] = state.Latest["k1"] };
         state.History = new Dictionary<string, Dictionary<string, List<HistoryPoint>>> { ["k1"] = state.History["k1"] };
         return state;
@@ -133,7 +179,11 @@ internal static class Preview
         var state = DemoState();
         state.Groups[0].Name = "Packy 生产环境主账号（华东区）";
         state.Groups[0].Keys[0].Name = "超长令牌名称用于检查文本截断与省略号显示是否正确";
-        state.Latest["k1"] = new LatestRecord { Ok = true, Used = 87654.4, Total = 100000, Remain = 12345.6, Pct = 12, Today = 1234.5, Day = Key(0), At = Ts(0, 11, 30), Err = null };
+        state.Latest["k1"] = new LatestRecord
+        {
+            Ok = true, Used = 87654.4, Total = 100000, Remain = 12345.6, Pct = 12, Today = 1234.5, Day = Key(0),
+            At = Ts(0, 11, 30), Err = null
+        };
         state.History["k1"] = new Dictionary<string, List<HistoryPoint>>();
         AddPoint(state, "k1", Ago(210), 480.4);
         AddPoint(state, "k1", Ago(140), 760.7);
@@ -153,8 +203,13 @@ internal static class Preview
         {
             var id = "k" + i;
             keys.Add(new KeyConfig { Id = id, Name = "批量令牌 " + i, Secret = "sk-demo-0000000000000000" });
-            state.Latest[id] = new LatestRecord { Ok = true, Used = 100 + i * 10, Total = 500, Remain = 400 - i * 10, Pct = 80 - i * 2, Today = i * 0.7, Day = Key(0), At = Ts(0, 11, 30) };
+            state.Latest[id] = new LatestRecord
+            {
+                Ok = true, Used = 100 + i * 10, Total = 500, Remain = 400 - i * 10, Pct = 80 - i * 2, Today = i * 0.7,
+                Day = Key(0), At = Ts(0, 11, 30)
+            };
         }
+
         return state;
     }
 
@@ -167,7 +222,10 @@ internal static class Preview
         {
             if (Directory.Exists(previewDir)) Directory.Delete(previewDir, true);
         }
-        catch { }
+        catch
+        {
+        }
+
         Directory.CreateDirectory(previewDir);
         Storage.SetDataDirOverride(previewDir);
 
@@ -188,13 +246,13 @@ internal static class Preview
         var ctx = new TrayContext();
         if (tab.Contains("update")) ctx.SetUpdateForPreview("v0.4.2");
         var popup = ctx.ShowPopupAt(new Point(80, 80));
-        popup.SetTab(tab.Contains("stats") ? "stats" : "curve");
-        if (tab.Contains("prev")) popup.SetDayOffset(3);
+
         for (var i = 0; i < 30; i++)
         {
             Application.DoEvents();
             Thread.Sleep(30);
         }
+
         if (tab.Contains("errhover")) popup.SetErrorHoverForPreview(true);
 
         using (var bmp = new Bitmap(popup.Width, popup.Height))
@@ -202,6 +260,7 @@ internal static class Preview
             popup.DrawToBitmap(bmp, new Rectangle(0, 0, popup.Width, popup.Height));
             bmp.Save(outPng, ImageFormat.Png);
         }
+
         Console.WriteLine("saved " + outPng + " size=" + popup.Width + "x" + popup.Height);
 
         Environment.Exit(0);
@@ -226,22 +285,27 @@ internal static class Preview
                 Application.DoEvents();
                 Thread.Sleep(20);
             }
+
             dash.SetFlyoutOpen(true);
         }
+
+        if (tab.Contains("alerts")) dash.OpenFlyout(true);
         if (tab.Contains("sidehover")) dash.SetSideHoverForPreview(true);
         for (var i = 0; i < 30; i++)
         {
             Application.DoEvents();
             Thread.Sleep(30);
         }
+
         if (tab.Contains("errhover")) dash.SetErrorHoverForPreview(true);
         using (var bmp = new Bitmap(dash.Width, dash.Height))
         {
             dash.DrawToBitmap(bmp, new Rectangle(0, 0, dash.Width, dash.Height));
             // DrawToBitmap 不保证重叠子控件的 z-order：浮窗预览单独合成到主窗位图上
-            if (tab.Contains("flyout")) dash.DrawFlyoutForPreview(bmp);
+            if (tab.Contains("flyout") || tab.Contains("alerts")) dash.DrawFlyoutForPreview(bmp);
             bmp.Save(outPng, ImageFormat.Png);
         }
+
         Console.WriteLine("saved " + outPng + " size=" + dash.Width + "x" + dash.Height);
 
         Environment.Exit(0);
@@ -251,16 +315,21 @@ internal static class Preview
     /// <summary>任务栏组件曲线虚拟数据场景（点 = 距现在 N 分钟前的当日累计消耗）：覆盖常规上升 / 尾段拉升 / 放缓 / 台阶 / 平稳 / 跨零点回落 / 2 点 / 单点 / 无数据 / 大金额</summary>
     private static readonly (string Key, string Name, string Desc, (int Min, double V)[] Pts)[] WidgetScenes =
     {
-        ("rise", "① 持续上升（常规）", "22.6 → 36.4 缓慢爬升 · Y 轴 21.22–37.78", new[] { (58, 22.6), (46, 25.1), (34, 27.2), (24, 30.8), (14, 33.4), (4, 36.4) }),
-        ("late", "② 尾段拉升", "20.0 横盘 → 尾段冲到 36.4", new[] { (58, 20.0), (44, 20.1), (32, 20.2), (22, 20.3), (14, 21.0), (9, 27.5), (4, 36.4) }),
-        ("slowdown", "③ 先升后平（放缓）", "10.0 → 34.0 快速上涨后横向 36.4", new[] { (58, 10.0), (42, 22.0), (28, 34.0), (14, 36.2), (4, 36.4) }),
-        ("step", "④ 中途台阶（跳升）", "两段跳升 + 中间平台", new[] { (58, 18.0), (48, 18.1), (42, 26.0), (30, 26.1), (22, 31.5), (10, 31.6), (4, 36.4) }),
+        ("rise", "① 持续上升（常规）", "22.6 → 36.4 缓慢爬升 · Y 轴 21.22–37.78",
+            new[] { (58, 22.6), (46, 25.1), (34, 27.2), (24, 30.8), (14, 33.4), (4, 36.4) }),
+        ("late", "② 尾段拉升", "20.0 横盘 → 尾段冲到 36.4",
+            new[] { (58, 20.0), (44, 20.1), (32, 20.2), (22, 20.3), (14, 21.0), (9, 27.5), (4, 36.4) }),
+        ("slowdown", "③ 先升后平（放缓）", "10.0 → 34.0 快速上涨后横向 36.4",
+            new[] { (58, 10.0), (42, 22.0), (28, 34.0), (14, 36.2), (4, 36.4) }),
+        ("step", "④ 中途台阶（跳升）", "两段跳升 + 中间平台",
+            new[] { (58, 18.0), (48, 18.1), (42, 26.0), (30, 26.1), (22, 31.5), (10, 31.6), (4, 36.4) }),
         ("flat", "⑤ 基本平稳", "26.2 → 26.5 · 小幅波动会被自适应放大", new[] { (58, 26.2), (40, 26.3), (22, 26.4), (4, 26.5) }),
         ("drop", "⑥ 跨零点（只画当天）", "昨天 36.4 不画 → 今天 0.2→0.8 从 0 重新开始", new[] { (58, 0.2), (30, 0.5), (4, 0.8) }),
         ("two", "⑦ 仅 2 个点", "25.0 → 36.4 两点连线", new[] { (48, 25.0), (4, 36.4) }),
         ("one", "⑧ 单点", "只有 1 个采样点：画在 50% 高度", new[] { (24, 36.4) }),
         ("none", "⑨ 无数据", "窗口内无采样点：只画底部基线", Array.Empty<(int, double)>()),
-        ("big", "⑩ 大金额", "480.4 → 1234.5（4 位消耗金额，Y 轴 ±10% 同样成立）", new[] { (58, 480.4), (44, 760.7), (30, 1020.2), (16, 1180.6), (4, 1234.5) }),
+        ("big", "⑩ 大金额", "480.4 → 1234.5（4 位消耗金额，Y 轴 ±10% 同样成立）",
+            new[] { (58, 480.4), (44, 760.7), (30, 1020.2), (16, 1180.6), (4, 1234.5) }),
     };
 
     /// <summary>按场景 key 构造任务栏组件预览状态；未知 key 返回 null（交给 BuildState）</summary>
@@ -277,6 +346,7 @@ internal static class Preview
             if (WidgetScenes[i].Pts.Length > 0) state.Latest["k1"].Today = WidgetScenes[i].Pts[^1].V;
             return state;
         }
+
         return null;
     }
 
@@ -352,6 +422,7 @@ internal static class Preview
                 }
             }
         }
+
         bmp.Save(outPng, ImageFormat.Png);
         Console.WriteLine("saved " + outPng + " size=" + width + "x" + height);
         widget.Close();
@@ -384,11 +455,13 @@ internal static class Preview
             Application.DoEvents();
             Thread.Sleep(20);
         }
+
         using (var bmp = new Bitmap(widget.Width, widget.Height))
         {
             widget.DrawToBitmap(bmp, new Rectangle(0, 0, widget.Width, widget.Height));
             bmp.Save(outPng, ImageFormat.Png);
         }
+
         Console.WriteLine("saved " + outPng + " size=" + widget.Width + "x" + widget.Height);
         widget.Close();
         Environment.Exit(0);
@@ -399,20 +472,24 @@ internal static class Preview
     {
         Palette.ForceLight = light;
         InitApp();
-        using var form = new SettingsForm(BuildState(tab), _ => { });
+        var demo = BuildState(tab);
+        using var form = new SettingsForm(demo, _ => { });
         form.Show();
+        if (tab.Contains("alerts")) form.EditAlert(demo.Groups[0].Id, demo.Groups[0].Keys[0].Id);
         for (var i = 0; i < 20; i++)
         {
             Application.DoEvents();
             Thread.Sleep(20);
         }
+
         using (var bmp = new Bitmap(form.Width, form.Height))
         {
             form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
             bmp.Save(outPng, ImageFormat.Png);
         }
+
         Console.WriteLine("saved " + outPng + " size=" + form.Width + "x" + form.Height);
-        form.Close();
+        form.Hide();
         Environment.Exit(0);
         return 0;
     }
@@ -446,6 +523,7 @@ internal static class Preview
                 g.DrawImage(ring, 8 + i * 104, 120, 96, 96);
             }
         }
+
         bmp.Save(outPng, ImageFormat.Png);
         Console.WriteLine("saved " + outPng);
         Environment.Exit(0);
