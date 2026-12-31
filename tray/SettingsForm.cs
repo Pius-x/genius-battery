@@ -18,7 +18,10 @@ public sealed class SettingsForm : Form
     private const int BodyPadX = 24;
     private const int RowH = 39;
     private const int WinH = 662;
-    private const int GroupHeight = 68;
+    private const int GroupHeight = 70;
+    private float _scale = 1f;
+    private int Pixels(int value) => (int)Math.Round(value * _scale);
+    private readonly Dictionary<Control, Rectangle> _logicalBounds = new();
     private const int KeyHeight = 58;
     private const int FooterTop = WinH - FooterH - 1;
     private const string WindowTitle = "Genius Battery · 设置";
@@ -64,7 +67,16 @@ public sealed class SettingsForm : Form
     private readonly CheckChip _widgetCurve = new() { Text = "曲线展示" };
     private readonly ToggleSwitch _autoStartToggle = new();
 
-    private readonly FlatButton _btnAddGroup = new() { Text = "新建分组", Small = true, ShowPlus = true };
+    private readonly UiLabel _btnAddGroup = new()
+    {
+        Text = "新建分组", ShowPlus = true, Kind = UiLabel.Tone.Green, Bold = true,
+        Hoverable = true, Cursor = Cursors.Hand, Align = StringAlignment.Center
+    };
+
+    private readonly UiLabel _alertSummary = new()
+    {
+        ShowBell = true, FontSize = 13, Hoverable = true, Cursor = Cursors.Hand
+    };
 
     // ---------- 底栏 ----------
     private readonly UiLabel _footHint = new();
@@ -99,6 +111,8 @@ public sealed class SettingsForm : Form
                                          | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
 
         BuildUi();
+        foreach (Control control in Controls) _logicalBounds[control] = control.Bounds;
+        ApplyScale();
         _foldTimer.Tick += (_, __) => AdvanceFold();
 
         // 初始数据绑定
@@ -135,7 +149,7 @@ public sealed class SettingsForm : Form
         RefreshFooterHint();
         _rows.BackColor = _pal.Panel;
         foreach (Control row in _rows.Controls)
-            row.BackColor = row.Height == GroupHeight ? _pal.Panel2 : row.Height == KeyHeight ? _pal.Bg : _pal.Panel;
+            row.BackColor = row.Tag is GroupConfig ? _pal.Panel2 : row.Tag is KeyConfig ? _pal.Bg : _pal.Panel;
         Invalidate(true);
     }
 
@@ -167,7 +181,7 @@ public sealed class SettingsForm : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button != MouseButtons.Left || e.Y >= TitleH) return;
+        if (e.Button != MouseButtons.Left || e.Y >= Pixels(TitleH)) return;
         // 无边框窗口：标题栏按下时交给系统拖动
         ReleaseCapture();
         SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
@@ -181,6 +195,29 @@ public sealed class SettingsForm : Form
         _value?.FocusInput();
     }
 
+    protected override void OnDpiChanged(DpiChangedEventArgs args)
+    {
+        base.OnDpiChanged(args);
+        ApplyScale();
+        RebuildRows();
+    }
+
+    private void ApplyScale()
+    {
+        var work = Screen.FromControl(this).WorkingArea;
+        _scale = Math.Min(DeviceDpi / 96f, Math.Min((work.Height - 16f) / WinH, (work.Width - 16f) / WinW));
+        ClientSize = new Size(Pixels(WinW), Pixels(WinH));
+        foreach (var pair in _logicalBounds)
+        {
+            var bounds = pair.Value;
+            pair.Key.SetBounds(Pixels(bounds.X), Pixels(bounds.Y), Pixels(bounds.Width), Pixels(bounds.Height));
+            if (pair.Key is ThemedControl control) control.UiScale = _scale;
+        }
+
+        _intervalSelect.LayoutMenu();
+        UpdateRoundRegion();
+    }
+
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
@@ -191,17 +228,18 @@ public sealed class SettingsForm : Form
     {
         var g = e.Graphics;
         DrawUtil.InitGraphics(g);
+        g.ScaleTransform(_scale, _scale);
         DrawUtil.DrawWindowFrame(g, WinW, WinH, 12f, _pal.WinBorder, _pal.Panel, _pal.WinGlow);
-        // 四角抗锯齿覆盖层：盖掉窗口 Region 硬裁剪的圆角阶梯（设置窗不随 DPI 缩放，scale=1）
+        // 四角抗锯齿覆盖层：盖掉窗口 Region 硬裁剪的圆角阶梯
         _corners ??= new WindowCorners(this);
 
-        _corners.Apply(_pal.WinBorder, _pal.Panel, _pal.WinGlow, 12f, 1f);
+        _corners.Apply(_pal.WinBorder, _pal.Panel, _pal.WinGlow, 12f, _scale);
         DrawTitleBar(g);
         using var sep = new Pen(_pal.Line, 1f);
         // 整数坐标的 1px 线会被抗锯齿摊到两行，偏移半像素保证与原型一致的清晰分隔线
-        g.DrawLine(sep, 0, TitleH + 0.5f, Width, TitleH + 0.5f);
+        g.DrawLine(sep, 0, TitleH + 0.5f, WinW, TitleH + 0.5f);
         g.DrawLine(sep, BodyPadX, 173, WinW - BodyPadX, 173);
-        g.DrawLine(sep, 0, FooterTop + 0.5f, Width, FooterTop + 0.5f);
+        g.DrawLine(sep, 0, FooterTop + 0.5f, WinW, FooterTop + 0.5f);
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -258,7 +296,7 @@ public sealed class SettingsForm : Form
     private InputBox? _name, _value, _limit;
     private bool _dirty;
     private bool _saved;
-    private static int ListWidth => WinW - BodyPadX * 2 - Math.Max(22, SystemInformation.VerticalScrollBarWidth);
+    private int ListWidth => Pixels(WinW - BodyPadX * 2 - 2);
 
     private void BuildGeneralCard()
     {
@@ -283,8 +321,32 @@ public sealed class SettingsForm : Form
         Place(_widgetPct, 478, 125, 124);
         Place(_widgetToday, 610, 125, 101);
         Place(_widgetCurve, 719, 125, 101);
-        Place(_summary, 24, 185, 570, 38);
-        Place(_btnAddGroup, 702, 185, 118, 36);
+        _summary.Text = "分组与密钥";
+        _summary.Kind = UiLabel.Tone.Text;
+        Place(_summary, 25, 180, 98, 38);
+        Place(_alertSummary, 130, 183, 110, 32);
+        _alertSummary.Click += (_, __) =>
+        {
+            foreach (var group in _draft.Groups)
+            {
+                if (Algorithms.IsLow(Algorithms.SumUsage(_draft, group.Keys), group.AlertLimit))
+                {
+                    EditAlert(group.Id, null);
+                    return;
+                }
+
+                foreach (var key in group.Keys)
+                {
+                    if (!_draft.Latest.TryGetValue(key.Id, out var record) ||
+                        !Algorithms.IsLow(Algorithms.UsageOf(record), key.AlertLimit)) continue;
+                    EditAlert(group.Id, key.Id);
+                    return;
+                }
+            }
+
+            ShowFooterToast("点击分组或密钥右侧的铃铛设置提醒");
+        };
+        Place(_btnAddGroup, 728, 183, 91, 32);
         _btnAddGroup.Click += (_, __) =>
         {
             if (!FinishEdit()) return;
@@ -292,7 +354,7 @@ public sealed class SettingsForm : Form
             _draft.Groups.Add(group);
             BeginEdit(group, null, true);
         };
-        Place(_rows, BodyPadX, 233, WinW - BodyPadX * 2, FooterTop - 244);
+        Place(_rows, BodyPadX + 1, 235, WinW - BodyPadX - 2, FooterTop - 247);
         _intervalSelect.SelectedIndexChanged += index =>
         {
             if (index < 0 || index >= Storage.Intervals.Length) return;
@@ -346,7 +408,7 @@ public sealed class SettingsForm : Form
         if (_strip == null)
         {
             _foldGroup = group;
-            var height = Math.Min(_rows.Height, group.Keys.Count * (KeyHeight + 1));
+            var height = Math.Min(_rows.Height, group.Keys.Count * Pixels(KeyHeight));
             _strip = new FoldStrip(ListWidth, height) { Progress = expanding ? 0 : 1 };
             using (var graphics = Graphics.FromImage(_strip.Image)) graphics.Clear(_pal.Panel);
             var top = 0;
@@ -387,7 +449,8 @@ public sealed class SettingsForm : Form
         _rows.SuspendLayout();
         foreach (Control row in _rows.Controls)
         {
-            if (row.Tag == _foldGroup) row.Invalidate(new Rectangle(5, 18, 32, 32), true);
+            if (row.Tag == _foldGroup)
+                row.Invalidate(new Rectangle(Pixels(12), Pixels(10), Pixels(34), Pixels(49)), true);
             else if (row != _strip && row.Top >= _strip.Bottom) row.Top += delta;
         }
 
@@ -440,7 +503,8 @@ public sealed class SettingsForm : Form
         _rows.BackColor = _pal.Panel;
         _name = _value = _limit = null;
         var count = Algorithms.Alerts(_draft).Count();
-        _summary.Text = "分组与密钥" + (count > 0 ? "     " + count + " 项余额不足" : "");
+        _alertSummary.Text = count > 0 ? count + " 项余额不足" : "余额提醒";
+        _alertSummary.Kind = count > 0 ? UiLabel.Tone.Orange : UiLabel.Tone.Muted;
         var top = 0;
 
         void PlaceRow(GroupConfig group, KeyConfig? key)
@@ -455,7 +519,7 @@ public sealed class SettingsForm : Form
             {
                 existing.Remove(id);
                 row.Top = top;
-                top += row.Height + 1;
+                top += row.Height;
             }
 
             if (group != _editGroup || key != _editKey) return;
@@ -476,7 +540,7 @@ public sealed class SettingsForm : Form
                 foreach (var key in group.Keys)
                     PlaceRow(group, key);
 
-            top += 10;
+            top += Pixels(10);
         }
 
         _rows.AutoScrollMinSize = new Size(0, top);
@@ -490,9 +554,10 @@ public sealed class SettingsForm : Form
     {
         var header = key == null;
         var row = new Panel { Tag = (object?)key ?? group, BackColor = header ? _pal.Panel2 : _pal.Bg };
-        row.SetBounds(0, top, ListWidth, header ? GroupHeight : KeyHeight);
+        var rowHeight = header ? GroupHeight : KeyHeight;
+        row.SetBounds(0, top, ListWidth, Pixels(rowHeight));
         if (attach) _rows.Controls.Add(row);
-        top += row.Height + 1;
+        top += row.Height;
         var usage = header
             ? Algorithms.SumUsage(_draft, group.Keys)
             : Algorithms.UsageOf(_draft.Latest.TryGetValue(key!.Id, out var record) ? record : null);
@@ -502,10 +567,26 @@ public sealed class SettingsForm : Form
         {
             var graphics = args.Graphics;
             DrawUtil.InitGraphics(graphics);
+            graphics.ScaleTransform(_scale, _scale);
+            var editing = _editGroup == group && _editKey == key;
+            var bottom = !editing && (header
+                ? group.Keys.Count == 0 || (_collapsed.Contains(group.Id) && _foldGroup != group)
+                : group.Keys.LastOrDefault() == key);
+            var card = new RectangleF(.5f, header ? .5f : -12, ListWidth / _scale - 1,
+                row.Height / _scale + (header ? -.5f : 12) + (bottom ? -.5f : 12));
+            graphics.Clear(_pal.Panel);
+            DrawUtil.FillRound(graphics, card, 10, row.BackColor);
+            DrawUtil.DrawRound(graphics, card, 10, _pal.LineStrong);
+            if (!header)
+            {
+                using var divider = new Pen(_pal.Line);
+                graphics.DrawLine(divider, 1, .5f, card.Right, .5f);
+            }
+
             var preview = threshold;
             if (_editGroup == group && _editKey == key && _limit != null)
                 preview = decimal.TryParse(_limit.Value, out var amount) && amount >= 0 ? amount : null;
-            UiIcons.DrawQuota(graphics, new RectangleF(369, row.Height / 2 + 12, 159, 3), usage, preview, _pal);
+            UiIcons.DrawQuota(graphics, new RectangleF(406, rowHeight / 2 + 10, 145, 3), usage, preview, _pal);
         };
 
         UiLabel LabelAt(string title, int left, int width, int yPos, int height, bool bold = false, float size = 14)
@@ -513,15 +594,23 @@ public sealed class SettingsForm : Form
             var label = MakeLabel(title, size);
             label.Kind = UiLabel.Tone.Text;
             label.Bold = bold;
-            label.SetBounds(left, yPos, width, height);
+            label.SetBounds(Pixels(left), Pixels(yPos), Pixels(width), Pixels(height));
             row.Controls.Add(label);
             return label;
         }
 
         void ActionLabel(string title, int left, int width, Action action, UiLabel.Tone tone,
-            bool plus = false, bool bell = false)
+            bool plus = false, bool bell = false, bool editIcon = false, bool deleteIcon = false)
         {
-            var label = LabelAt(title, left, width, (row.Height - 32) / 2, 32);
+            var label = LabelAt(title, left, width, (rowHeight - 32) / 2, 32, plus, plus ? 14 : 13);
+            label.EditIcon = editIcon;
+            label.DeleteIcon = deleteIcon;
+            if (editIcon || deleteIcon || bell)
+            {
+                label.AccessibleName = bell ? "余额提醒" : title;
+                _tip.SetToolTip(label, label.AccessibleName);
+            }
+
             label.Cursor = Cursors.Hand;
             label.Kind = tone;
             label.ShowPlus = plus;
@@ -531,40 +620,58 @@ public sealed class SettingsForm : Form
             label.Click += (_, __) => action();
         }
 
-        var balance = usage.HasData
-            ? "¥" + Algorithms.FmtMoney(usage.Remain) + " / " + Algorithms.FmtMoney(usage.Total)
-            : "暂无数据";
-        var caption = LabelAt(balance, 369, 121, row.Height / 2 - 21, 25, true, 13);
-        LabelAt(usage.HasData ? usage.Pct + "%" : "", 493, 41, row.Height / 2 - 21, 25, false, 13).Kind =
-            UiLabel.Tone.Muted;
-        if (low) caption.Kind = UiLabel.Tone.Orange;
-        _tip.SetToolTip(caption, balance + " · " + usage.Pct + "%");
+        var caption = LabelAt("", 406, 145, rowHeight / 2 - 19, 23);
+        caption.PaintText = graphics =>
+        {
+            if (!usage.HasData)
+            {
+                RowText(graphics, "暂无额度数据", 0, 0, 145, 23, 13, _pal.Muted);
+                return;
+            }
+
+            var amount = "¥" + usage.Remain.ToString("0.00");
+            var total = " / " + usage.Total.ToString("0.##");
+            var compact = amount.Length + total.Length > 15;
+            var width = RowText(graphics, amount, 0, 0, 103, 23, compact ? 12 : 14, low ? _pal.Orange : _pal.Text,
+                true);
+            if (width < 101) RowText(graphics, total, width, 0, 106 - width, 23, compact ? 11 : 13, _pal.Muted);
+            RowText(graphics, usage.Pct + "%", 106, 0, 39, 23, 13, _pal.Muted, false, StringAlignment.Far);
+        };
+        _tip.SetToolTip(caption,
+            usage.HasData ? $"¥{usage.Remain:0.00} / {usage.Total:0.##} · {usage.Pct}%" : "暂无额度数据");
         Action edit = () => BeginEdit(group, key);
-        ActionLabel(threshold.HasValue ? "¥" + threshold.Value.ToString("0.##") : "提醒", 536, 94, () =>
+        ActionLabel(threshold.HasValue ? "¥" + threshold.Value.ToString("0.##") : "", 561, 82, () =>
         {
             BeginEdit(group, key);
             _limit?.FocusInput();
         }, low ? UiLabel.Tone.Orange : threshold.HasValue ? UiLabel.Tone.Green : UiLabel.Tone.Muted, bell: true);
-        ActionLabel("编辑", 633, 46, edit, UiLabel.Tone.Muted);
+        ActionLabel("编辑", 653, 34, edit, UiLabel.Tone.Muted, editIcon: true);
         if (header)
         {
-            var arrow = LabelAt("", 5, 32, 18, 32);
-            arrow.Hoverable = true;
-            arrow.Arrow = () => group == _foldGroup && _strip != null
-                ? _strip.Progress
-                : _collapsed.Contains(group.Id)
-                    ? 0
-                    : 1;
-            var label = LabelAt(group.Name + "  (" + group.Keys.Count + ")", 41, 315, 6, 28, true, 15);
-            var address = LabelAt(group.BaseUrl, 41, 315, 34, 25, false, 13);
-            address.Kind = UiLabel.Tone.Muted;
-            foreach (var control in new[] { arrow, label, address })
+            var fold = LabelAt("", 13, 383, 11, 48);
+            fold.Hoverable = true;
+            fold.Cursor = Cursors.Hand;
+            fold.AccessibleName = group.Name;
+            fold.Click += (_, __) => ToggleGroup(group);
+            fold.PaintText = graphics =>
             {
-                control.Cursor = Cursors.Hand;
-                control.Click += (_, __) => ToggleGroup(group);
-            }
-
-            ActionLabel("添加密钥", 682, 88, () =>
+                var progress = group == _foldGroup && _strip != null ? _strip.Progress :
+                    _collapsed.Contains(group.Id) ? 0 : 1;
+                DrawChevron(graphics, 11, 24, 90 * (progress - 1), _pal.Muted);
+                using var pen = new Pen(_pal.Green, 1.4f) { LineJoin = LineJoin.Round };
+                graphics.DrawPolygon(pen, new[]
+                {
+                    new Point(31, 18), new Point(37, 18), new Point(40, 20),
+                    new Point(47, 20), new Point(47, 30), new Point(31, 30)
+                });
+                var nameWidth = RowText(graphics, group.Name, 58, 2, 276, 23, 15, _pal.Text, true);
+                var badge = new RectangleF(66 + nameWidth, 4, group.Keys.Count < 10 ? 21 : 29, 20);
+                DrawUtil.FillRound(graphics, badge, 5, _pal.Bg);
+                RowText(graphics, group.Keys.Count.ToString(), badge.X, 4, badge.Width, 20, 13, _pal.Muted, false,
+                    StringAlignment.Center);
+                RowText(graphics, group.BaseUrl, 58, 25, 318, 21, 13, _pal.Muted);
+            };
+            ActionLabel("添加密钥", 691, 90, () =>
             {
                 if (!FinishEdit()) return;
                 var added = new KeyConfig { Id = Storage.NewId(), Name = "新密钥" };
@@ -575,15 +682,26 @@ public sealed class SettingsForm : Form
         else
         {
             var entry = key!;
-            var handle = LabelAt("⠿", 9, 25, 0, row.Height, false, 18);
+            var handle = LabelAt("⠿", 10, 29, 4, rowHeight - 8, false, 18);
             handle.Cursor = Cursors.SizeNS;
             AttachDrag(handle, row, group, entry);
             var current = entry.Id == _draft.Settings.IconKeyId;
-            var name = LabelAt(entry.Name + (current ? " · 当前" : ""), 39, 140, 0, row.Height, current, 15);
+            var name = LabelAt(entry.Name, 48, 156, 4, rowHeight - 8, current, 15);
             name.Cursor = Cursors.Hand;
             name.Click += (_, __) => edit();
-            if (current) name.Kind = UiLabel.Tone.Green;
-            ActionLabel(Storage.MaskSecret(entry.Secret), 183, 182, () =>
+            if (current)
+            {
+                name.PaintText = graphics =>
+                {
+                    var nameWidth = RowText(graphics, entry.Name, 0, 0, 108, 50, 15, _pal.Text, true);
+                    var badge = new RectangleF(nameWidth + 6, 15, 38, 20);
+                    DrawUtil.FillRound(graphics, badge, 5, Color.FromArgb(32, _pal.Green));
+                    RowText(graphics, "当前", badge.X, badge.Y, badge.Width, 20, 12, _pal.Green, false,
+                        StringAlignment.Center);
+                };
+            }
+
+            ActionLabel(Storage.MaskSecret(entry.Secret), 214, 182, () =>
             {
                 if (entry.Secret.Length == 0) return;
                 try
@@ -596,7 +714,7 @@ public sealed class SettingsForm : Form
                     ShowFooterError("剪贴板被占用，请重试");
                 }
             }, UiLabel.Tone.Muted);
-            ActionLabel("删除", 709, 58, () => Remove(group, entry), UiLabel.Tone.Red);
+            ActionLabel("删除", 744, 34, () => Remove(group, entry), UiLabel.Tone.Red, deleteIcon: true);
         }
 
         return row;
@@ -627,12 +745,12 @@ public sealed class SettingsForm : Form
             var scroll = -_rows.AutoScrollPosition.Y;
             if (point.Y < 16 || point.Y > _rows.Height - 16)
                 _rows.AutoScrollPosition = new Point(0, Math.Max(0, scroll + (point.Y < 16 ? -16 : 16)));
-            var delta = (int)Math.Round((point.Y - row.Top - row.Height / 2.0) / (row.Height + 1));
+            var delta = (int)Math.Round((point.Y - row.Top - row.Height / 2.0) / row.Height);
             target = MathCompat.Clamp(group.Keys.IndexOf(key) + delta, 0, group.Keys.Count - 1);
             ClearMarker();
             if (delta != 0)
             {
-                var targetTop = row.Top + (target - group.Keys.IndexOf(key)) * (row.Height + 1);
+                var targetTop = row.Top + (target - group.Keys.IndexOf(key)) * row.Height;
                 marker = new Panel
                 {
                     BackColor = _pal.Green,
@@ -700,16 +818,26 @@ public sealed class SettingsForm : Form
 
     private void AddEditor(GroupConfig group, KeyConfig? key, ref int top)
     {
-        var panel = new Panel { BackColor = _pal.Panel, Bounds = new Rectangle(0, top, ListWidth, 89) };
+        var panel = new Panel { BackColor = _pal.Panel, Bounds = new Rectangle(0, top, ListWidth, Pixels(89)) };
+        panel.Paint += (_, args) =>
+        {
+            var graphics = args.Graphics;
+            DrawUtil.InitGraphics(graphics);
+            graphics.ScaleTransform(_scale, _scale);
+            var last = group.Keys.LastOrDefault() == key;
+            var border = new RectangleF(.5f, -12, ListWidth / _scale - 1, panel.Height / _scale + (last ? 11.5f : 24));
+            DrawUtil.DrawRound(graphics, border, 10, _pal.LineStrong);
+        };
         _rows.Controls.Add(panel);
-        top += 90;
+        top += Pixels(89);
 
         InputBox Field(string title, int left, int width, string value)
         {
             var label = MakeLabel(title, 13);
-            label.SetBounds(left, 4, width, 20);
+            label.SetBounds(Pixels(left), Pixels(4), Pixels(width), Pixels(20));
             var input = new InputBox { Value = value };
-            input.SetBounds(left, 28, width, 36);
+            input.UiScale = _scale;
+            input.SetBounds(Pixels(left), Pixels(28), Pixels(width), Pixels(36));
             panel.Controls.AddRange(new Control[] { label, input });
             return input;
         }
@@ -734,7 +862,7 @@ public sealed class SettingsForm : Form
         void ButtonAt(string title, int left, Action action)
         {
             var button = new FlatButton { Text = title, Small = true };
-            button.SetBounds(left, 28, 56, 36);
+            button.SetBounds(Pixels(left), Pixels(28), Pixels(56), Pixels(36));
             button.Click += (_, __) => action();
             panel.Controls.Add(button);
         }
@@ -757,7 +885,7 @@ public sealed class SettingsForm : Form
         var preview = MakeLabel("预览提醒", 12);
         preview.Kind = UiLabel.Tone.Green;
         preview.Cursor = Cursors.Hand;
-        preview.SetBounds(406, 65, 95, 22);
+        preview.SetBounds(Pixels(406), Pixels(65), Pixels(95), Pixels(22));
         preview.Click += (_, __) =>
         {
             if (decimal.TryParse(_limit.Value, out var amount) && amount >= 0)
@@ -863,6 +991,7 @@ public sealed class SettingsForm : Form
     {
         foreach (Control child in root.Controls)
         {
+            if (child is ThemedControl scaled) scaled.UiScale = _scale;
             if (child is IThemed themed) themed.ApplyPalette(_pal);
             ApplyPaletteTree(child);
         }
@@ -930,7 +1059,7 @@ public sealed class SettingsForm : Form
     {
         if (Width <= 0 || Height <= 0) return;
         var old = Region;
-        Region = WindowCorners.BuildCornerRegion(Width, Height, 12f, 1f);
+        Region = WindowCorners.BuildCornerRegion(Width, Height, 12f, _scale);
         old?.Dispose();
     }
 
@@ -1063,6 +1192,16 @@ public sealed class SettingsForm : Form
     private abstract class ThemedControl : Control, IThemed
     {
         protected Palette Pal = Palette.Dark;
+        internal float UiScale = 1f;
+        protected float LogicalWidth => Width / UiScale;
+        protected float LogicalHeight => Height / UiScale;
+        protected int Pixels(int value) => (int)Math.Round(value * UiScale);
+
+        protected void BeginPaint(Graphics graphics)
+        {
+            DrawUtil.InitGraphics(graphics);
+            graphics.ScaleTransform(UiScale, UiScale);
+        }
 
         protected ThemedControl()
         {
@@ -1110,6 +1249,18 @@ public sealed class SettingsForm : Form
         }
     }
 
+    private static float RowText(Graphics graphics, string text, float x, float y, float width, float height,
+        float size, Color color, bool bold = false, StringAlignment alignment = StringAlignment.Near)
+    {
+        using var font = DrawUtil.Font(size, bold ? FontStyle.Bold : FontStyle.Regular);
+        using var brush = new SolidBrush(color);
+        using var format = DrawUtil.Typo(alignment);
+        format.LineAlignment = StringAlignment.Center;
+        format.Trimming = StringTrimming.EllipsisCharacter;
+        graphics.DrawString(text, font, brush, new RectangleF(x, y, width, height), format);
+        return Math.Min(width, graphics.MeasureString(text, font, PointF.Empty, format).Width);
+    }
+
     private static void DrawChevron(Graphics graphics, float left, float top, float angle, Color color)
     {
         var state = graphics.Save();
@@ -1139,7 +1290,8 @@ public sealed class SettingsForm : Form
         public bool Ellipsis = true;
         public StringAlignment Align = StringAlignment.Near;
         public bool ShowPlus, ShowBell, Hoverable;
-        internal Func<float>? Arrow;
+        internal Action<Graphics>? PaintText;
+        internal bool EditIcon, DeleteIcon;
         private bool _hovered;
 
         protected override void OnMouseEnter(EventArgs args)
@@ -1160,12 +1312,39 @@ public sealed class SettingsForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            DrawUtil.InitGraphics(g);
+            BeginPaint(g);
             g.Clear(ParentBg(this, Pal.Panel));
-            if (_hovered) DrawUtil.FillRound(g, new RectangleF(1, 1, Width - 2, Height - 2), 6, Pal.PanelActive);
-            if (Arrow != null)
+            if (_hovered)
+                DrawUtil.FillRound(g, new RectangleF(1, 1, LogicalWidth - 2, LogicalHeight - 2), 6, Pal.PanelActive);
+            if (PaintText != null)
             {
-                DrawChevron(g, Width / 2f, Height / 2f, 90 * (Arrow() - 1), _hovered ? Pal.Green : Pal.Muted);
+                PaintText(g);
+                return;
+            }
+
+            if (EditIcon || DeleteIcon)
+            {
+                using var pen = new Pen(DeleteIcon ? Pal.Red : Pal.Muted, 1.5f)
+                    { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+                if (EditIcon)
+                {
+                    g.DrawPolygon(pen, new[]
+                    {
+                        new Point(10, 23), new Point(11, 19), new Point(21, 9),
+                        new Point(24, 12), new Point(14, 22)
+                    });
+                    g.DrawLine(pen, 19, 11, 22, 14);
+                }
+                else
+                {
+                    g.DrawLine(pen, 10, 11, 24, 11);
+                    g.DrawLine(pen, 15, 9, 19, 9);
+                    g.DrawLines(pen,
+                        new[] { new Point(12, 11), new Point(13, 23), new Point(21, 23), new Point(22, 11) });
+                    g.DrawLine(pen, 16, 14, 16, 20);
+                    g.DrawLine(pen, 18, 14, 18, 20);
+                }
+
                 return;
             }
 
@@ -1187,10 +1366,19 @@ public sealed class SettingsForm : Form
                 sf.FormatFlags = StringFormatFlags.NoWrap;
             }
 
-            if (ShowPlus) UiIcons.DrawPlus(g, 13, Height / 2f, fore);
-            if (ShowBell) UiIcons.DrawBell(g, 14, Height / 2f, fore);
-            var inset = ShowPlus || ShowBell ? 20 : 0;
-            g.DrawString(Text, font, brush, new RectangleF(inset, 0, Width - inset, Height), sf);
+            if (ShowPlus) UiIcons.DrawPlus(g, 13, LogicalHeight / 2f, fore);
+            if (ShowBell)
+            {
+                var center = LogicalWidth / 2;
+                if (Text.Length > 0)
+                    center = Align == StringAlignment.Center
+                        ? Math.Max(10, center - g.MeasureString(Text, font, PointF.Empty, sf).Width / 2 - 2)
+                        : 10;
+                UiIcons.DrawBell(g, center, LogicalHeight / 2f, fore);
+            }
+
+            var inset = ShowPlus ? 20 : ShowBell ? 23 : 0;
+            g.DrawString(Text, font, brush, new RectangleF(inset, 0, LogicalWidth - inset, LogicalHeight), sf);
         }
     }
 
@@ -1211,7 +1399,6 @@ public sealed class SettingsForm : Form
         /// <summary>小号按钮（原型 .set-btn.sm：高 28 / 圆角 5 / 12.5px 文字）</summary>
         public bool Small;
 
-        public bool ShowPlus;
 
         private bool _hover;
 
@@ -1243,7 +1430,7 @@ public sealed class SettingsForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            DrawUtil.InitGraphics(g);
+            BeginPaint(g);
             g.Clear(ParentBg(this, Pal.Panel));
 
             var back = Color.Transparent;
@@ -1286,7 +1473,7 @@ public sealed class SettingsForm : Form
             if (Small) fontSize = 14f;
             var radius = Small ? 5f : 6f;
 
-            var rect = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            var rect = new RectangleF(0.5f, 0.5f, LogicalWidth - 1, LogicalHeight - 1);
             if (back.A > 0) DrawUtil.FillRound(g, rect, radius, back);
             if (Kind == ButtonKind.Primary && _hover && Enabled)
                 DrawUtil.FillRound(g, rect, radius, Color.FromArgb(24, Color.White));
@@ -1294,17 +1481,15 @@ public sealed class SettingsForm : Form
 
             if (Kind == ButtonKind.Close)
             {
-                UiIcons.DrawClose(g, Width / 2f, Height / 2f, 18, fore);
+                UiIcons.DrawClose(g, LogicalWidth / 2f, LogicalHeight / 2f, 18, fore);
                 return;
             }
 
-            if (ShowPlus) UiIcons.DrawPlus(g, 19, Height / 2f, fore);
             using var font = DrawUtil.Font(fontSize, bold ? FontStyle.Bold : FontStyle.Regular);
             using var brush = new SolidBrush(fore);
             using var sf = new StringFormat
                 { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            var inset = ShowPlus ? 18 : 0;
-            g.DrawString(Text, font, brush, new RectangleF(inset, 0, Width - inset, Height), sf);
+            g.DrawString(Text, font, brush, new RectangleF(0, 0, LogicalWidth, LogicalHeight), sf);
         }
     }
 
@@ -1366,15 +1551,13 @@ public sealed class SettingsForm : Form
         public void SetItems(IReadOnlyList<string> items, int selected)
         {
             SelectedIndex = selected;
-            _menu.Size = new Size(Width, items.Count * 32 + 10);
-            using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, _menu.Height), 10);
-            _menu.Region = new Region(path);
             for (var index = 0; index < items.Count; index++)
             {
                 var value = index;
                 var item = new ToolStripButton(items[index])
                 {
-                    DisplayStyle = ToolStripItemDisplayStyle.Text, AutoSize = false, Size = new Size(Width - 10, 32),
+                    DisplayStyle = ToolStripItemDisplayStyle.Text, AutoSize = false,
+                    Size = new Size(Width - Pixels(10), Pixels(32)),
                     Margin = Padding.Empty, AutoToolTip = false,
                 };
                 item.Click += (_, __) =>
@@ -1387,6 +1570,21 @@ public sealed class SettingsForm : Form
                 };
                 _menu.Items.Add(item);
             }
+
+            LayoutMenu();
+        }
+
+        internal void LayoutMenu()
+        {
+            if (_menu.Items.Count == 0) return;
+            var pad = Pixels(5);
+            _menu.Padding = new Padding(pad);
+            _menu.Size = new Size(Width, _menu.Items.Count * Pixels(32) + pad * 2);
+            foreach (ToolStripItem item in _menu.Items) item.Size = new Size(Width - pad * 2, Pixels(32));
+            using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, _menu.Height), Pixels(10));
+            var old = _menu.Region;
+            _menu.Region = new Region(path);
+            old?.Dispose();
         }
 
         protected override void OnMouseEnter(EventArgs args)
@@ -1431,7 +1629,7 @@ public sealed class SettingsForm : Form
         {
             _menu.BackColor = Pal.Panel;
             _menu.Opacity = SystemInformation.IsMenuAnimationEnabled ? .45 : 1;
-            _menu.Show(this, new Point(0, Height + 5));
+            _menu.Show(this, new Point(0, Height + Pixels(5)));
         }
 
         protected override void Dispose(bool disposing)
@@ -1448,14 +1646,14 @@ public sealed class SettingsForm : Form
         protected override void OnPaint(PaintEventArgs args)
         {
             var graphics = args.Graphics;
-            DrawUtil.InitGraphics(graphics);
+            BeginPaint(graphics);
             graphics.Clear(ParentBg(this, Pal.Panel));
-            var bounds = new RectangleF(.5f, .5f, Width - 1, Height - 1);
+            var bounds = new RectangleF(.5f, .5f, LogicalWidth - 1, LogicalHeight - 1);
             DrawUtil.FillRound(graphics, bounds, 7, _hover ? Pal.Panel2 : Pal.Bg);
             DrawUtil.DrawRound(graphics, bounds, 7, _menu.Visible ? Pal.Green : _hover ? Pal.LineStrong : Pal.Line);
             var label = SelectedIndex < 0 ? Placeholder : _menu.Items[SelectedIndex].Text;
             DrawLabel(graphics, label, Pal.Text, 12, false);
-            DrawChevron(graphics, Width - 17, Height / 2f, _angle, _menu.Visible ? Pal.Green : Pal.Muted);
+            DrawChevron(graphics, LogicalWidth - 17, LogicalHeight / 2f, _angle, _menu.Visible ? Pal.Green : Pal.Muted);
         }
 
         private static void DrawLabel(Graphics graphics, string text, Color color, int inset, bool selected)
@@ -1477,7 +1675,8 @@ public sealed class SettingsForm : Form
             {
                 DrawUtil.InitGraphics(args.Graphics);
                 var menu = args.ToolStrip;
-                DrawUtil.DrawRound(args.Graphics, new RectangleF(.5f, .5f, menu.Width - 1, menu.Height - 1), 10,
+                DrawUtil.DrawRound(args.Graphics, new RectangleF(.5f, .5f, menu.Width - 1, menu.Height - 1),
+                    _owner.Pixels(10),
                     _owner.Pal.LineStrong);
             }
 
@@ -1487,12 +1686,12 @@ public sealed class SettingsForm : Form
                 var palette = _owner.Pal;
                 var selected = _owner._menu.Items.IndexOf(item) == _owner.SelectedIndex;
                 var graphics = args.Graphics;
-                DrawUtil.InitGraphics(graphics);
-                var bounds = new RectangleF(0, 0, item.Width, item.Height);
+                _owner.BeginPaint(graphics);
+                var bounds = new RectangleF(0, 0, item.Width / _owner.UiScale, item.Height / _owner.UiScale);
                 if (selected || item.Selected)
                     DrawUtil.FillRound(graphics, bounds, 6,
                         selected ? Color.FromArgb(32, palette.Green) : palette.PanelActive);
-                if (selected) UiIcons.DrawCheck(graphics, item.Width - 14, 16, 21, palette.Green);
+                if (selected) UiIcons.DrawCheck(graphics, bounds.Width - 14, 16, 21, palette.Green);
                 DrawLabel(graphics, item.Text, selected ? palette.Green : palette.Text, 8, selected);
             }
 
@@ -1531,14 +1730,16 @@ public sealed class SettingsForm : Form
         }
 
         private float SegmentWidth =>
-            (Width - Pad * 2 - Gap * (Items.Length - 1)) / (float)Math.Max(1, Items.Length);
+            (LogicalWidth - Pad * 2 - Gap * (Items.Length - 1)) / (float)Math.Max(1, Items.Length);
 
         private int HitTest(Point p)
         {
             if (Items.Length == 0) return -1;
-            if (p.X < Pad || p.X > Width - Pad || p.Y < Pad || p.Y > Height - Pad) return -1;
+            var point = new PointF(p.X / UiScale, p.Y / UiScale);
+            if (point.X < Pad || point.X > LogicalWidth - Pad || point.Y < Pad ||
+                point.Y > LogicalHeight - Pad) return -1;
             var segW = SegmentWidth;
-            var offset = p.X - Pad;
+            var offset = point.X - Pad;
             var idx = (int)(offset / (segW + Gap));
             if (idx < 0 || idx >= Items.Length) return -1;
             var local = offset - idx * (segW + Gap);
@@ -1587,9 +1788,9 @@ public sealed class SettingsForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            DrawUtil.InitGraphics(g);
+            BeginPaint(g);
             g.Clear(ParentBg(this, Pal.Panel));
-            var outer = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            var outer = new RectangleF(0.5f, 0.5f, LogicalWidth - 1, LogicalHeight - 1);
             // 原型 .set-seg 底色为卡片色（card），不是窗口底色
             DrawUtil.FillRound(g, outer, 8, Pal.Bg);
             DrawUtil.DrawRound(g, outer, 8, Pal.Line, 1f);
@@ -1599,7 +1800,7 @@ public sealed class SettingsForm : Form
             for (var i = 0; i < Items.Length; i++)
             {
                 var x = Pad + i * (segW + Gap);
-                var r = new RectangleF(x, Pad, segW, Height - Pad * 2);
+                var r = new RectangleF(x, Pad, segW, LogicalHeight - Pad * 2);
                 if (i == _selected) DrawUtil.FillRound(g, r, 6, Pal.PanelActive);
                 else if (i == _hover) DrawUtil.FillRound(g, r, 6, Color.FromArgb(16, Pal.Text));
                 var selected = i == _selected;
@@ -1689,16 +1890,16 @@ public sealed class SettingsForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            DrawUtil.InitGraphics(g);
+            BeginPaint(g);
             g.Clear(ParentBg(this, Pal.Panel));
             using var font = DrawUtil.Font(14f, Checked ? FontStyle.Bold : FontStyle.Regular);
-            var chipWidth = Width;
-            var chip = new RectangleF(0.5f, 0.5f, chipWidth - 1f, Height - 1f);
+            var chipWidth = LogicalWidth;
+            var chip = new RectangleF(0.5f, 0.5f, chipWidth - 1f, LogicalHeight - 1f);
             DrawUtil.FillRound(g, chip, 7f, Pal.Panel2);
             if (_hover) DrawUtil.FillRound(g, chip, 7f, Color.FromArgb(14, Pal.Text));
             DrawUtil.DrawRound(g, chip, 7f, Checked ? Pal.Green : Pal.LineStrong, 1f);
 
-            var box = new RectangleF(8f, (Height - 15f) / 2f, 15f, 15f);
+            var box = new RectangleF(8f, (LogicalHeight - 15f) / 2f, 15f, 15f);
             if (Checked)
             {
                 DrawUtil.FillRound(g, box, 4f, Pal.Green);
@@ -1772,14 +1973,14 @@ public sealed class SettingsForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            DrawUtil.InitGraphics(g);
+            BeginPaint(g);
             g.Clear(ParentBg(this, Pal.Panel));
-            var track = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            DrawUtil.FillRound(g, track, Height / 2f, Checked ? Pal.Green : Pal.LineStrong);
-            if (_hover) DrawUtil.FillRound(g, track, Height / 2f, Color.FromArgb(20, Color.White));
+            var track = new RectangleF(0.5f, 0.5f, LogicalWidth - 1, LogicalHeight - 1);
+            DrawUtil.FillRound(g, track, LogicalHeight / 2f, Checked ? Pal.Green : Pal.LineStrong);
+            if (_hover) DrawUtil.FillRound(g, track, LogicalHeight / 2f, Color.FromArgb(20, Color.White));
             const float knobSize = 18f;
-            var knobX = Checked ? Width - 3 - knobSize : 3;
-            var knobY = (Height - knobSize) / 2f;
+            var knobX = Checked ? LogicalWidth - 3 - knobSize : 3;
+            var knobY = (LogicalHeight - knobSize) / 2f;
             using var knob = new SolidBrush(Color.White);
             g.FillEllipse(knob, knobX, knobY, knobSize, knobSize);
         }
@@ -1985,21 +2186,23 @@ public sealed class SettingsForm : Form
 
         private void LayoutBox()
         {
+            if (Math.Abs(_box.Font.Size - 15 * UiScale) > .05f)
+                _box.Font = _mono ? MonoFont(15 * UiScale) : DrawUtil.Font(15 * UiScale);
             var h = _box.PreferredHeight;
             // 原型 input 文字垂直居中；TextBox 的 PreferredHeight 含底部余量，上移 2px 对齐
             var y = Math.Max(1, (Height - h) / 2 - 2);
             // 左右各 11px：对齐原型 1px 边框 + 10px 内边距；内嵌眼睛按钮时右侧再预留 30px
             var rightReserve = _eyeShown ? 30 : 0;
-            _box.SetBounds(11, y, Math.Max(10, Width - 22 - rightReserve), h);
-            _eye.SetBounds(Width - 4 - 28, (Height - 28) / 2, 28, 28);
+            _box.SetBounds(Pixels(11), y, Math.Max(10, Width - Pixels(22 + rightReserve)), h);
+            _eye.SetBounds(Width - Pixels(32), (Height - Pixels(28)) / 2, Pixels(28), Pixels(28));
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            DrawUtil.InitGraphics(g);
+            BeginPaint(g);
             g.Clear(ParentBg(this, Pal.Panel));
-            var rect = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            var rect = new RectangleF(0.5f, 0.5f, LogicalWidth - 1, LogicalHeight - 1);
             DrawUtil.FillRound(g, rect, 6, _boxBack);
             var border = Enabled && _box.Focused ? Pal.Blue : Pal.Line;
             DrawUtil.DrawRound(g, rect, 6, border, 1f);
@@ -2011,7 +2214,8 @@ public sealed class SettingsForm : Form
             using var brush = new SolidBrush(masked.Length == 0 ? Pal.Muted : Pal.Text);
             using var sf = DrawUtil.Typo();
             sf.LineAlignment = StringAlignment.Center;
-            g.DrawString(masked, font, brush, new RectangleF(11, 0, Math.Max(1, Width - 22 - rightReserve), Height),
+            g.DrawString(masked, font, brush,
+                new RectangleF(11, 0, Math.Max(1, LogicalWidth - 22 - rightReserve), LogicalHeight),
                 sf);
         }
 
@@ -2049,17 +2253,18 @@ public sealed class SettingsForm : Form
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics;
-                DrawUtil.InitGraphics(g);
+                BeginPaint(g);
                 // 眼睛位于输入框内部，清屏用输入框底色（Panel2），避免露出窗口底色方块
                 g.Clear(Pal.Panel2);
                 if (_hover && Enabled)
-                    DrawUtil.FillRound(g, new RectangleF(0, 0, Width, Height), 5, Color.FromArgb(16, Pal.Text));
+                    DrawUtil.FillRound(g, new RectangleF(0, 0, LogicalWidth, LogicalHeight), 5,
+                        Color.FromArgb(16, Pal.Text));
                 var fore = !Enabled
                     ? Color.FromArgb(110, Pal.Muted)
                     : _hover || Revealed
                         ? Pal.Text
                         : Pal.Muted;
-                var box = new RectangleF((Width - 16) / 2f, (Height - 16) / 2f, 16, 16);
+                var box = new RectangleF((LogicalWidth - 16) / 2f, (LogicalHeight - 16) / 2f, 16, 16);
                 DrawEye(g, box, fore, Revealed);
             }
 

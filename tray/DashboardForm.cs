@@ -29,7 +29,6 @@ public sealed class DashboardForm : Form
     private const int FlyoutW = 348;
     private const int FlyoutOpenMs = 190;
     private const int FlyoutCloseMs = 150;
-    private const int FlyoutSlide = FlyoutW;
     private const float SideW = 22f; // 右缘总剩余半边进度条宽
     private const float SideWHover = 28f; // 悬停加宽（用于命中与绘制）
     private const float SideH = 120f;
@@ -82,9 +81,9 @@ public sealed class DashboardForm : Form
 
     // 密钥浮窗：展开目标状态 + 动画进度（0 收起 / 1 展开），16ms 定时器驱动
     private readonly FlyoutPanel _flyout;
-    private readonly System.Windows.Forms.Timer _flyoutAnimTimer = new() { Interval = 16 };
+    private readonly System.Windows.Forms.Timer _flyoutAnimTimer = new() { Interval = 10 };
     private readonly Stopwatch _flyoutClock = new();
-    private long _flyoutLastTickMs;
+    private float _flyoutStart;
     private bool _flyoutOpen;
     private float _flyoutProgress;
     private int _flyoutHoverRow = -1;
@@ -166,6 +165,8 @@ public sealed class DashboardForm : Form
     {
         private readonly DashboardForm _form;
         private Bitmap? _frame;
+        private Bitmap? _backdrop;
+        private int Offset => (int)Math.Round(Width * (1 - _form._flyoutProgress));
 
         public FlyoutPanel(DashboardForm form)
         {
@@ -180,12 +181,42 @@ public sealed class DashboardForm : Form
         {
             _frame?.Dispose();
             _frame = null;
+            _backdrop?.Dispose();
+            _backdrop = null;
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing) ClearFrame();
             base.Dispose(disposing);
+        }
+
+        private void PrepareFrames()
+        {
+            if (_backdrop != null && _frame != null) return;
+            ClearFrame();
+            _backdrop = new Bitmap(Width, Height);
+            using (var graphics = Graphics.FromImage(_backdrop))
+            {
+                DrawUtil.InitGraphics(graphics);
+                graphics.Clear(_form._pal.Panel);
+                graphics.TranslateTransform(-Left, -Top);
+                graphics.ScaleTransform(_form._scale, _form._scale);
+                _form.DrawDashboardBody(graphics);
+            }
+
+            Control chart = _form._curveChart.Visible ? _form._curveChart : _form._barChart;
+            if (chart.Width > 0 && chart.Height > 0)
+            {
+                using var plot = new Bitmap(chart.Width, chart.Height);
+                chart.DrawToBitmap(plot, chart.ClientRectangle);
+                using var graphics = Graphics.FromImage(_backdrop);
+                graphics.DrawImageUnscaled(plot, _form._chartHost.Left - Left, _form._chartHost.Top - Top);
+            }
+
+            _frame = new Bitmap(Width, Height);
+            using var foreground = Graphics.FromImage(_frame);
+            PaintRows(foreground);
         }
 
         private void PaintRows(Graphics graphics)
@@ -205,14 +236,9 @@ public sealed class DashboardForm : Form
                     return;
                 }
 
-                if (_frame == null)
-                {
-                    _frame = new Bitmap(Width, Height);
-                    using var graphics = Graphics.FromImage(_frame);
-                    PaintRows(graphics);
-                }
-
-                e.Graphics.DrawImageUnscaled(_frame, 0, 0);
+                PrepareFrames();
+                e.Graphics.DrawImageUnscaled(_backdrop!, 0, 0);
+                e.Graphics.DrawImageUnscaled(_frame!, Offset, 0);
             }
             catch (Exception ex)
             {
@@ -223,6 +249,7 @@ public sealed class DashboardForm : Form
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (_form._flyoutAnimTimer.Enabled) return;
             var row = _form.FlyoutRowAt(e.Location);
             var copy = _form.CopyHit(row, e.Location);
             if (row >= 0 && row == _form._flyoutHoverRow && copy == _form._copyHover) return;
@@ -251,6 +278,13 @@ public sealed class DashboardForm : Form
             if (e.Button != MouseButtons.Left) return;
             try
             {
+                if (_form._flyoutAnimTimer.Enabled)
+                {
+                    if (_form._flyoutOpen) _form.CloseFlyout();
+                    else _form.OpenFlyout(_form._alertsOnly);
+                    return;
+                }
+
                 if (!_form._flyoutOpen) return;
                 if (_form.ManageRect.Contains(e.X / _form._scale, e.Y / _form._scale))
                 {
@@ -420,6 +454,7 @@ public sealed class DashboardForm : Form
             _flyoutOpen = open && _entries.Count >= 2;
             _flyoutProgress = _flyoutOpen ? 1f : 0f;
             _flyoutAnimTimer.Stop();
+            _flyout.ClearFrame();
             LayoutAll();
             PositionFlyout();
             Invalidate();
@@ -900,6 +935,7 @@ public sealed class DashboardForm : Form
     internal void OpenFlyout(bool alertsOnly = false)
     {
         if (IsDisposed || (!alertsOnly && _entries.Count < 2)) return;
+        if (alertsOnly != _alertsOnly) _flyout.ClearFrame();
         _alertsOnly = alertsOnly;
         BuildListItems();
         LayoutAll();
@@ -908,73 +944,68 @@ public sealed class DashboardForm : Form
         _flyoutHoverRow = -1;
         _hoverSide = false;
         EnsureSelectedRowVisible();
-        PositionFlyout();
-        _flyout.Visible = _flyoutProgress > 0f;
-        _flyout.BringToFront();
         StartFlyoutAnim();
-        // 浮窗展开时右缘进度条隐藏，重绘主窗
-        Invalidate();
     }
 
     private void CloseFlyout()
     {
-        if (!_flyoutOpen && _flyoutProgress <= 0f) return;
+        if (!_flyoutOpen) return;
         _flyoutOpen = false;
         _flyoutHoverRow = -1;
         StartFlyoutAnim();
-        Invalidate();
     }
 
     private void StartFlyoutAnim()
     {
-        _flyout.ClearFrame();
+        if (!SystemInformation.IsMenuAnimationEnabled)
+        {
+            FinishFlyout();
+            return;
+        }
+
+        _flyoutStart = _flyoutProgress;
+        _flyoutAnimTimer.Start();
+        PositionFlyout();
         _flyoutClock.Restart();
-        _flyoutLastTickMs = 0;
-        if (!_flyoutAnimTimer.Enabled) _flyoutAnimTimer.Start();
+        _flyout.Invalidate();
+    }
+
+    private void FinishFlyout()
+    {
+        _flyoutAnimTimer.Stop();
+        _flyoutProgress = _flyoutOpen ? 1f : 0f;
+        _flyout.ClearFrame();
+        PositionFlyout();
+        _flyout.Invalidate();
+        if (!_flyoutOpen) Invalidate();
     }
 
     private void OnFlyoutAnimTick()
     {
-        try
+        var target = _flyoutOpen ? 1f : 0f;
+        var duration = Math.Max(60, Math.Abs(target - _flyoutStart) * (_flyoutOpen ? FlyoutOpenMs : FlyoutCloseMs));
+        var elapsed = (float)_flyoutClock.Elapsed.TotalMilliseconds / duration;
+        if (elapsed >= 1)
         {
-            var now = _flyoutClock.ElapsedMilliseconds;
-            var dt = MathCompat.Clamp(now - _flyoutLastTickMs, 0L, 100L);
-            _flyoutLastTickMs = now;
-            var duration = _flyoutOpen ? FlyoutOpenMs : FlyoutCloseMs;
-            var step = dt / (float)duration;
-            _flyoutProgress = _flyoutOpen
-                ? Math.Min(1f, _flyoutProgress + step)
-                : Math.Max(0f, _flyoutProgress - step);
-            var done = _flyoutOpen ? _flyoutProgress >= 1f : _flyoutProgress <= 0f;
-            if (done)
-            {
-                _flyoutProgress = _flyoutOpen ? 1f : 0f;
-                _flyoutAnimTimer.Stop();
-                _flyout.ClearFrame();
-                _flyout.Invalidate();
-            }
+            FinishFlyout();
+            return;
+        }
 
-            PositionFlyout();
-        }
-        catch (Exception ex)
-        {
-            CrashLog.Write("FlyoutAnim", ex);
-            _flyoutAnimTimer.Stop();
-        }
+        var remaining = 1 - elapsed;
+        _flyoutProgress = target + (_flyoutStart - target) * remaining * remaining;
+        _flyout.Invalidate();
     }
 
     private void PositionFlyout()
     {
         if (_flyout.IsDisposed) return;
-        if (_flyoutProgress <= 0f)
+        if (!_flyoutAnimTimer.Enabled && _flyoutProgress <= 0f)
         {
             _flyout.Visible = false;
             return;
         }
 
-        var ease = _flyoutProgress * _flyoutProgress * (3f - 2f * _flyoutProgress);
-        var offset = (1f - ease) * FlyoutSlide;
-        var x = (int)Math.Round((_flyoutRect.X + offset) * _scale);
+        var x = (int)Math.Round(_flyoutRect.X * _scale);
         var y = (int)Math.Round(_flyoutRect.Y * _scale);
         var w = (int)Math.Round(_flyoutRect.Width * _scale);
         var h = (int)Math.Round(_flyoutRect.Height * _scale);
@@ -1030,7 +1061,7 @@ public sealed class DashboardForm : Form
 
     private void ScrollKeyList(int delta)
     {
-        if (delta == 0) return;
+        if (delta == 0 || _flyoutAnimTimer.Enabled) return;
         var max = MaxKeyScroll();
         if (max <= 0) return;
         _flyoutHoverRow = -1;
@@ -1346,6 +1377,7 @@ public sealed class DashboardForm : Form
     {
         if (_state == null) return;
         var rec = CurrentRecord();
+        _flyout.ClearFrame();
 
         BuildListItems();
         var isCurve = _tab == "curve";
@@ -1566,16 +1598,21 @@ public sealed class DashboardForm : Form
             _corners.SetOpacity(_anim?.Opacity ?? 1f);
             _corners.Apply(_pal.WinBorder, _pal.Panel, _pal.WinGlow, 12f, _scale);
 
-            DrawHeader(g);
-            DrawSummaryCard(g);
-            DrawChartCard(g);
-            DrawFooter(g);
+            DrawDashboardBody(g);
             DrawSideProgress(g);
         }
         catch (Exception ex)
         {
             CrashLog.Write("Dashboard", ex);
         }
+    }
+
+    private void DrawDashboardBody(Graphics graphics)
+    {
+        DrawHeader(graphics);
+        DrawSummaryCard(graphics);
+        DrawChartCard(graphics);
+        DrawFooter(graphics);
     }
 
     private void DrawHeader(Graphics g)
