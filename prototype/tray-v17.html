@@ -140,6 +140,10 @@ dialog>footer button{min-width:80px}
 .fold{justify-content:flex-start;text-align:left;padding:3px;gap:10px}
 .fold>svg:first-child{color:var(--muted);transition:transform .15s}
 .fold[aria-expanded=false]>svg:first-child{transform:rotate(-90deg)}
+.group-content{display:grid;grid-template-rows:1fr;grid-template-columns:minmax(0,1fr)}
+.group-content>div{min-height:0;overflow:clip}
+.group-content[inert]{grid-template-rows:0fr;opacity:0}
+body:has(.dashboard,.popup) .group-content{transition:grid-template-rows .2s cubic-bezier(.25,.75,.25,1),opacity .16s ease}
 .fold b{font-size:14px}.meta{gap:10px}.meta small{font-weight:400}
 .count{font-size:12px;padding:0 7px;line-height:20px;background:var(--bg);color:var(--muted);border-radius:6px}
 .row{display:grid;grid-template-columns:28px minmax(0,1fr) 165px 130px 76px 120px;align-items:center;gap:10px;background:var(--bg);padding:8px 12px;min-height:54px;border-top:1px solid var(--line);position:relative}
@@ -254,14 +258,20 @@ body:has(.dashboard),body:has(.popup){align-items:safe center}
 .popup #board .plot{margin-top:9px}
 .popup #board .metrics>div{white-space:nowrap}
 .popup #board .balance .icon{top:8px;right:8px;width:26px;height:26px}
-body:has(.dashboard,.popup) #settings{width:min(844px,calc(100% - 32px));font-size:15px}
 body:has(.dashboard,.popup) #settings{
+ width:min(844px,calc(100% - 32px));height:662px;font-size:15px;
+ & .body{flex:1;scrollbar-gutter:stable}
+ @media(min-height:540px) and (min-width:793px),(min-height:680px){
+  & .body{display:grid;grid-template-rows:auto auto minmax(0,1fr);grid-template-columns:minmax(0,1fr);overflow:hidden;scrollbar-gutter:auto;padding-bottom:12px}
+  & .heading{margin-block:12px 8px}
+  & #groups{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;margin-right:-10px}
+ }
  & h1{font-size:22px}
  & h2{font-size:18px}
  & .pref,& .checks button,& .quota b,& .link,& .threshold button,& .threshold label{font-size:14px}
  & .seg button{height:26px;padding-inline:10px;font-size:13px}
  & .seg svg{width:15px;height:15px}
- & #interval{height:32px;font-size:13px;padding-inline:8px}
+ & #interval{height:32px;min-width:124px;font-size:13px;padding-inline:11px;border-radius:7px}
  & .switch{width:34px}
  & .switch:before{width:15px;height:15px}
  & .switch[aria-checked=true]:before{transform:translateX(15px)}
@@ -338,6 +348,25 @@ body:has(.dashboard,.popup) #settings{
 .extension .chartnav{justify-content:center}
 .extension .chartnav>div:first-child{width:100%}
 .extension .chartnav>div:first-child button{flex:1}
+@supports (appearance:base-select){
+ body:has(.dashboard,.popup) #interval{
+  &, &::picker(select){appearance:base-select}
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  border-color:var(--line);transition:background .14s,border-color .14s;
+  &:hover{background:var(--raised);border-color:var(--edge)}
+  &:open{border-color:var(--accent);outline:none}
+  &::picker-icon{content:"";width:7px;height:7px;border:solid var(--muted);border-width:0 1.6px 1.6px 0;translate:-2px -2px;rotate:45deg;transition:rotate .15s,translate .15s}
+  &:open::picker-icon{rotate:225deg;translate:-2px 2px;border-color:var(--accent)}
+  &::picker(select){margin-block:5px;padding:4px;border:1px solid var(--edge);border-radius:10px;
+   background:var(--surface);color:var(--text);box-shadow:0 8px 24px #0002,0 2px 5px #0001;
+   font:inherit;animation:interval-in .13s ease-out}
+  & option{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:6px;cursor:pointer}
+  & option:hover,& option:focus-visible{background:var(--hover);outline:none}
+  & option:checked{background:var(--tint);color:var(--accent);font-weight:600}
+  & option::checkmark{content:"";order:1;margin-left:auto;width:5px;height:10px;border:solid currentColor;border-width:0 1.6px 1.6px 0;rotate:45deg;translate:-3px -1px}
+ }
+ @keyframes interval-in{from{opacity:0;transform:translateY(-3px)}}
+}
 body:has(.extension) .prefs .pref:nth-child(n+3){display:none}
 #app.taskbar{width:min(710px,100%);height:440px;min-height:440px}
 #app.taskbar #board{background:var(--bg);padding:20px;gap:12px}
@@ -480,11 +509,14 @@ function prefs(){
  const segment=(prop,items)=>`<div class="seg">${items.map(([value,label,image])=>`<button data-act="${prop}" data-value="${value}" aria-pressed="${draft[prop]===value}">${image?icon(image,15):''}${label}</button>`).join('')}</div>`
  find('.prefs').innerHTML=`
  <div class="flex pref">主题${segment('theme',[['system','系统','system'],['light','浅色','sun'],['dark','深色','moon']])}</div>
- <label class="flex pref">采样间隔<select id="interval">${[5,10,20,30,60,120].map(num=>`<option value="${num}" ${draft.interval===num?'selected':''}>${num} 分钟</option>`).join('')}</select></label>
+ <label class="flex pref">采样间隔<select id="interval">${[5,10,20,30,60,120].map(num=>`<option value="${num}" ${draft.interval===num?'selected':''}>${isExtension()?num+' 分钟':intervalLabel(num)}</option>`).join('')}</select></label>
  <div class="flex pref">开机自启<button class="switch" data-act="auto" role="switch" aria-label="开机自启" aria-checked="${draft.auto}"></button></div>
  <div class="flex pref">托盘图标${segment('tray',[['app','应用图标','ring'],['percent','剩余比例']])}</div>
  <div class="flex pref">任务栏组件<div class="flex checks">${['剩余比例','今日消耗','消耗曲线'].map((label,index)=>`<button data-act="widget" data-value="${index}" aria-pressed="${draft.widgets[index]}"><i>${icon('check',13)}</i>${label}</button>`).join('')}</div></div>`
  find('#interval').onchange=event=>{draft.interval=Number(event.target.value);dirty=true}
+}
+function intervalLabel(minutes){
+ return minutes<60?`每 ${minutes} 分钟`:`每 ${minutes/60} 小时`
 }
 function usage(item){
  if(!item.keys)return item
@@ -546,15 +578,17 @@ function groups(){
  ${quota(group)}<div class="flex tools">${tool('editGroup','edit','编辑分组')}<button class="link" data-act="addKey">${icon('plus')}添加密钥</button></div></div>
  ${local&&editing.kind==='alarm'&&!editing.key?threshold(group):''}
  ${local && editing.kind==='group'?editor(group):''}
- ${open?group.keys.map(key=>row(group,key)).join(''):''}
- ${local&&editing.kind==='key'&&!editing.key?editor(group):open&&!group.keys.length?'<div class="empty muted">该分组暂无密钥</div>':''}</section>`
+ <div class="group-content" ${open?'':'inert'}><div>
+ ${group.keys.map(key=>row(group,key)).join('')}
+ ${local&&editing.kind==='key'&&!editing.key?editor(group):!group.keys.length?'<div class="empty muted">该分组暂无密钥</div>':''}
+ </div></div></section>`
  }).join('')||'<p class="empty muted">先新建分组，再添加密钥。</p>'
  find('dialog footer').innerHTML=`<small class="flex">${icon('grip')}拖拽调整组内顺序</small><button class="end outline" data-act="cancel">取消</button><button data-act="save" class="primary">保存</button>`
 }
 function settings(){
  draft=structuredClone(saved);editing=null;dirty=false
  find('dialog header').innerHTML=icon('settings',22)+'<h1 id="title">'+(isExtension()?'扩展设置':'设置')+'</h1>'+tool('cancel','close','关闭设置','end')
- prefs();groups();dialog.showModal();find('.body').scrollTop=0
+ prefs();groups();dialog.showModal();find('.body').scrollTop=find('#groups').scrollTop=0
 }
 function alertEditor(group,key){
  if(key)closed.delete(group.id)
@@ -949,8 +983,11 @@ document.onclick=event=>{
   return toast('点击分组或密钥右侧的铃铛，设置余额提醒')
  }
  if(act==='fold'){
-  if(closed.has(group.id))closed.delete(group.id);else closed.add(group.id)
-  groups();find('[data-group="'+group.id+'"] .fold').focus({preventScroll:true});return
+  const expand=closed.has(group.id)
+  if(expand)closed.delete(group.id);else closed.add(group.id)
+  button.setAttribute('aria-expanded',String(expand))
+  button.closest('.group').querySelector('.group-content').inert=!expand
+  return
  }
  if(act==='remove'){
   if(editing.kind==='group')draft.groups=draft.groups.filter(item=>item.id!==editing.group)
@@ -983,7 +1020,8 @@ document.onkeydown=event=>{
 dialog.onpointerdown=event=>{
  const grip=event.target.closest('.grip')
  if(!grip||editing||event.button!==0)return
- const row=grip.closest('.row'), rows=[...row.parentElement.querySelectorAll('.row')], area=find('.body')
+ const row=grip.closest('.row'), rows=[...row.parentElement.querySelectorAll('.row')]
+ const area=getComputedStyle(find('#groups')).overflowY==='auto'?find('#groups'):find('.body')
  const rect=row.getBoundingClientRect(), ghost=row.cloneNode(true), start=rows.indexOf(row)
  let target=start, pointer=event.clientY, frame
  grip.setPointerCapture(event.pointerId)

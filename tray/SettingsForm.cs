@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -98,6 +99,7 @@ public sealed class SettingsForm : Form
                                          | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
 
         BuildUi();
+        _foldTimer.Tick += (_, __) => AdvanceFold();
 
         // 初始数据绑定
         _themeSeg.SetSelected(ThemeIndex(_draft.Settings.Theme));
@@ -125,6 +127,7 @@ public sealed class SettingsForm : Form
     /// <summary>按当前全局主题重读配色并刷新本窗全部控件（供主程序在主题变化时调用）</summary>
     public void ApplyTheme()
     {
+        if (_foldGroup != null) RebuildRows(true);
         _pal = Palette.Current();
         BackColor = _pal.Panel;
         ForeColor = _pal.Text;
@@ -205,6 +208,7 @@ public sealed class SettingsForm : Form
     {
         if (keyData == Keys.Escape)
         {
+            if (_intervalSelect.CloseMenu()) return true;
             if (_editGroup != null) CancelEdit();
             else Close();
             return true;
@@ -217,6 +221,7 @@ public sealed class SettingsForm : Form
     {
         if (disposing)
         {
+            _foldTimer.Dispose();
             _corners?.Dispose();
             _toastTimer.Stop();
             _toastTimer.Dispose();
@@ -240,6 +245,11 @@ public sealed class SettingsForm : Form
 
     private readonly Panel _rows = new() { AutoScroll = true };
     private readonly HashSet<string> _collapsed = new();
+    private readonly System.Windows.Forms.Timer _foldTimer = new() { Interval = 15 };
+    private readonly Stopwatch _foldClock = new();
+    private GroupConfig? _foldGroup;
+    private FoldStrip? _strip;
+    private float _foldFrom;
     private readonly UiLabel _summary = new() { Bold = true, FontSize = 18f };
     private object? _changedRow;
     private GroupConfig? _editGroup;
@@ -264,7 +274,7 @@ public sealed class SettingsForm : Form
         Place(MakeLabel("主题", 14), 24, 78, 64);
         Place(_themeSeg, 95, 78, 230);
         Place(MakeLabel("采样间隔", 14), 390, 78, 75);
-        Place(_intervalSelect, 478, 78, 122);
+        Place(_intervalSelect, 478, 79, 124, 32);
         Place(MakeLabel("开机自启", 14), 694, 78, 78);
         Place(_autoStartToggle, 777, 83, 42, 24);
         Place(MakeLabel("托盘图标", 14), 24, 125, 68);
@@ -321,13 +331,87 @@ public sealed class SettingsForm : Form
         };
     }
 
-    private void RebuildRows(bool reuse = false)
+    private void ToggleGroup(GroupConfig group)
+    {
+        if (!FinishEdit()) return;
+        if (_foldGroup != null && _foldGroup != group) RebuildRows(true);
+        var expanding = _collapsed.Remove(group.Id);
+        if (!expanding) _collapsed.Add(group.Id);
+        if (!SystemInformation.IsMenuAnimationEnabled || group.Keys.Count == 0)
+        {
+            RebuildRows(true);
+            return;
+        }
+
+        if (_strip == null)
+        {
+            _foldGroup = group;
+            var height = Math.Min(_rows.Height, group.Keys.Count * (KeyHeight + 1));
+            _strip = new FoldStrip(ListWidth, height) { Progress = expanding ? 0 : 1 };
+            using (var graphics = Graphics.FromImage(_strip.Image)) graphics.Clear(_pal.Panel);
+            var top = 0;
+            foreach (var key in group.Keys)
+            {
+                if (top >= height) break;
+                using var preview = AddRow(group, key, ref top, false);
+                ApplyPaletteTree(preview);
+                preview.DrawToBitmap(_strip.Image, preview.Bounds);
+            }
+
+            _strip.ApplyPalette(_pal);
+            _rows.Controls.Add(_strip);
+            RebuildRows(true, true);
+        }
+
+        _foldFrom = _strip.Progress;
+        _foldClock.Restart();
+        _foldTimer.Start();
+    }
+
+    private void AdvanceFold()
+    {
+        if (_strip == null || _foldGroup == null) return;
+        var target = _collapsed.Contains(_foldGroup.Id) ? 0f : 1f;
+        var duration = Math.Max(60, 200 * Math.Abs(target - _foldFrom));
+        var elapsed = (float)_foldClock.Elapsed.TotalMilliseconds / duration;
+        if (elapsed >= 1)
+        {
+            RebuildRows(true);
+            return;
+        }
+
+        var remaining = 1 - elapsed;
+        _strip.Progress = target + (_foldFrom - target) * remaining * remaining * remaining;
+        var height = (int)Math.Round(_strip.Progress * _strip.Image.Height);
+        var delta = height - _strip.Height;
+        _rows.SuspendLayout();
+        foreach (Control row in _rows.Controls)
+        {
+            if (row.Tag == _foldGroup) row.Invalidate(new Rectangle(5, 18, 32, 32), true);
+            else if (row != _strip && row.Top >= _strip.Bottom) row.Top += delta;
+        }
+
+        _strip.Height = height;
+        _strip.Invalidate();
+        _rows.AutoScrollMinSize = new Size(0, _rows.AutoScrollMinSize.Height + delta);
+        _rows.ResumeLayout(true);
+    }
+
+    private void RebuildRows(bool reuse = false, bool startingFold = false)
     {
         var batch = _rows.IsHandleCreated && _rows.Visible;
         const int setRedraw = 0x000B;
         if (batch) SendMessage(_rows.Handle, setRedraw, IntPtr.Zero, IntPtr.Zero);
         try
         {
+            if (!startingFold && _strip != null)
+            {
+                _foldTimer.Stop();
+                _foldGroup = null;
+                _strip.Dispose();
+                _strip = null;
+            }
+
             LayoutRows(reuse);
         }
         finally
@@ -383,9 +467,15 @@ public sealed class SettingsForm : Form
         foreach (var group in _draft.Groups)
         {
             PlaceRow(group, null);
-            if (!_collapsed.Contains(group.Id))
+            if (group == _foldGroup && _strip != null)
+            {
+                _strip.SetBounds(0, top, ListWidth, (int)(_strip.Image.Height * _strip.Progress));
+                top += _strip.Height;
+            }
+            else if (!_collapsed.Contains(group.Id))
                 foreach (var key in group.Keys)
                     PlaceRow(group, key);
+
             top += 10;
         }
 
@@ -396,12 +486,12 @@ public sealed class SettingsForm : Form
         if (_name != null) _rows.ScrollControlIntoView(_name.Parent!);
     }
 
-    private Panel AddRow(GroupConfig group, KeyConfig? key, ref int top)
+    private Panel AddRow(GroupConfig group, KeyConfig? key, ref int top, bool attach = true)
     {
         var header = key == null;
         var row = new Panel { Tag = (object?)key ?? group, BackColor = header ? _pal.Panel2 : _pal.Bg };
         row.SetBounds(0, top, ListWidth, header ? GroupHeight : KeyHeight);
-        _rows.Controls.Add(row);
+        if (attach) _rows.Controls.Add(row);
         top += row.Height + 1;
         var usage = header
             ? Algorithms.SumUsage(_draft, group.Keys)
@@ -458,17 +548,22 @@ public sealed class SettingsForm : Form
         ActionLabel("编辑", 633, 46, edit, UiLabel.Tone.Muted);
         if (header)
         {
-            var label = LabelAt(
-                (_collapsed.Contains(group.Id) ? "▷  " : "▽  ") + group.Name + "  (" + group.Keys.Count + ")", 14, 340,
-                6, 28, true, 15);
-            label.Cursor = Cursors.Hand;
-            label.Click += (_, __) =>
+            var arrow = LabelAt("", 5, 32, 18, 32);
+            arrow.Hoverable = true;
+            arrow.Arrow = () => group == _foldGroup && _strip != null
+                ? _strip.Progress
+                : _collapsed.Contains(group.Id)
+                    ? 0
+                    : 1;
+            var label = LabelAt(group.Name + "  (" + group.Keys.Count + ")", 41, 315, 6, 28, true, 15);
+            var address = LabelAt(group.BaseUrl, 41, 315, 34, 25, false, 13);
+            address.Kind = UiLabel.Tone.Muted;
+            foreach (var control in new[] { arrow, label, address })
             {
-                if (!FinishEdit()) return;
-                if (!_collapsed.Add(group.Id)) _collapsed.Remove(group.Id);
-                RebuildRows();
-            };
-            LabelAt(group.BaseUrl, 38, 320, 34, 25, false, 13).Kind = UiLabel.Tone.Muted;
+                control.Cursor = Cursors.Hand;
+                control.Click += (_, __) => ToggleGroup(group);
+            }
+
             ActionLabel("添加密钥", 682, 88, () =>
             {
                 if (!FinishEdit()) return;
@@ -991,6 +1086,41 @@ public sealed class SettingsForm : Form
         }
     }
 
+    private sealed class FoldStrip : ThemedControl
+    {
+        internal readonly Bitmap Image;
+        internal float Progress;
+
+        internal FoldStrip(int width, int height)
+        {
+            Image = new Bitmap(width, height);
+        }
+
+        protected override void OnPaint(PaintEventArgs args)
+        {
+            args.Graphics.DrawImageUnscaled(Image, 0, 0);
+            using var veil = new SolidBrush(Color.FromArgb((int)(255 * (1 - Progress)), Pal.Panel));
+            args.Graphics.FillRectangle(veil, ClientRectangle);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) Image.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    private static void DrawChevron(Graphics graphics, float left, float top, float angle, Color color)
+    {
+        var state = graphics.Save();
+        graphics.TranslateTransform(left, top);
+        graphics.RotateTransform(angle);
+        using var pen = new Pen(color, 1.6f)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        graphics.DrawLines(pen, new[] { new PointF(-5, -2.5f), new PointF(0, 2.5f), new PointF(5, -2.5f) });
+        graphics.Restore(state);
+    }
+
     /// <summary>自绘静态文本（标签 / 提示 / 底栏提示）</summary>
     private sealed class UiLabel : ThemedControl
     {
@@ -1009,6 +1139,7 @@ public sealed class SettingsForm : Form
         public bool Ellipsis = true;
         public StringAlignment Align = StringAlignment.Near;
         public bool ShowPlus, ShowBell, Hoverable;
+        internal Func<float>? Arrow;
         private bool _hovered;
 
         protected override void OnMouseEnter(EventArgs args)
@@ -1032,6 +1163,12 @@ public sealed class SettingsForm : Form
             DrawUtil.InitGraphics(g);
             g.Clear(ParentBg(this, Pal.Panel));
             if (_hovered) DrawUtil.FillRound(g, new RectangleF(1, 1, Width - 2, Height - 2), 6, Pal.PanelActive);
+            if (Arrow != null)
+            {
+                DrawChevron(g, Width / 2f, Height / 2f, 90 * (Arrow() - 1), _hovered ? Pal.Green : Pal.Muted);
+                return;
+            }
+
             using var font = DrawUtil.Font(FontSize, Bold ? FontStyle.Bold : FontStyle.Regular);
             var fore = Kind switch
             {
@@ -1171,139 +1308,197 @@ public sealed class SettingsForm : Form
         }
     }
 
-    /// <summary>自绘下拉选择（点击弹出 MenuPaletteRenderer 配色的 ContextMenuStrip）</summary>
     private sealed class SelectBox : ThemedControl
     {
         public event Action<int>? SelectedIndexChanged;
         public string Placeholder = "";
 
-        private readonly List<string> _items = new();
-        private ContextMenuStrip? _menu;
-        private int _selected = -1;
+        private readonly ToolStripDropDown _menu = new()
+        {
+            AutoSize = false, Padding = new Padding(5), LayoutStyle = ToolStripLayoutStyle.VerticalStackWithOverflow,
+            CanOverflow = false, DropShadowEnabled = true,
+        };
+
+        private readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
+        private readonly Stopwatch _clock = new();
+        private float _angle;
+        private float _startAngle;
         private bool _hover;
+        private bool _closingOnClick;
+        public int SelectedIndex { get; private set; } = -1;
 
         public SelectBox()
         {
             Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleName = "采样间隔";
+            _menu.Renderer = new IntervalRenderer(this);
+            _menu.Opened += (_, __) => AnimateArrow();
+            _menu.Closing += (_, args) => _closingOnClick =
+                args.CloseReason == ToolStripDropDownCloseReason.AppClicked &&
+                ClientRectangle.Contains(PointToClient(MousePosition));
+            _menu.Closed += (_, __) => AnimateArrow();
+            _timer.Tick += (_, __) =>
+            {
+                var elapsed = Math.Min(1, (float)_clock.Elapsed.TotalMilliseconds / 150);
+                _angle = _startAngle + ((_menu.Visible ? 180 : 0) - _startAngle) * elapsed * (2 - elapsed);
+                if (_menu.Visible) _menu.Opacity = 1 - .55 * (1 - elapsed) * (1 - elapsed);
+                Invalidate();
+                if (elapsed >= 1) _timer.Stop();
+            };
         }
 
-        public int SelectedIndex => _selected;
+        private void AnimateArrow()
+        {
+            if (!SystemInformation.IsMenuAnimationEnabled)
+            {
+                _angle = _menu.Visible ? 180 : 0;
+                Invalidate();
+                return;
+            }
+
+            _startAngle = _angle;
+            _clock.Restart();
+            _timer.Start();
+            Invalidate();
+        }
 
         public void SetItems(IReadOnlyList<string> items, int selected)
         {
-            _items.Clear();
-            _items.AddRange(items);
-            _selected = selected >= 0 && selected < _items.Count ? selected : -1;
-            Invalidate();
+            SelectedIndex = selected;
+            _menu.Size = new Size(Width, items.Count * 32 + 10);
+            using var path = DrawUtil.RoundRect(new RectangleF(0, 0, Width, _menu.Height), 10);
+            _menu.Region = new Region(path);
+            for (var index = 0; index < items.Count; index++)
+            {
+                var value = index;
+                var item = new ToolStripButton(items[index])
+                {
+                    DisplayStyle = ToolStripItemDisplayStyle.Text, AutoSize = false, Size = new Size(Width - 10, 32),
+                    Margin = Padding.Empty, AutoToolTip = false,
+                };
+                item.Click += (_, __) =>
+                {
+                    _menu.Close();
+                    if (SelectedIndex == value) return;
+                    SelectedIndex = value;
+                    Invalidate();
+                    SelectedIndexChanged?.Invoke(value);
+                };
+                _menu.Items.Add(item);
+            }
         }
 
-        public void SetItemText(int index, string text)
+        protected override void OnMouseEnter(EventArgs args)
         {
-            if (index < 0 || index >= _items.Count) return;
-            _items[index] = text;
-            Invalidate();
-        }
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            base.OnMouseEnter(e);
+            base.OnMouseEnter(args);
             _hover = true;
             Invalidate();
         }
 
-        protected override void OnMouseLeave(EventArgs e)
+        protected override void OnMouseLeave(EventArgs args)
         {
-            base.OnMouseLeave(e);
+            base.OnMouseLeave(args);
             _hover = false;
             Invalidate();
         }
 
-        protected override void OnMouseDown(MouseEventArgs e)
+        protected override void OnMouseDown(MouseEventArgs args)
         {
-            base.OnMouseDown(e);
-            if (e.Button != MouseButtons.Left) return;
+            base.OnMouseDown(args);
+            if (args.Button != MouseButtons.Left) return;
+            if (!_closingOnClick) ShowMenu();
+            _closingOnClick = false;
+        }
+
+        protected override bool ProcessCmdKey(ref Message message, Keys keyData)
+        {
+            if (keyData is not (Keys.Down or Keys.Enter or Keys.Space or Keys.F4))
+                return base.ProcessCmdKey(ref message, keyData);
             ShowMenu();
+            _menu.Items[SelectedIndex].Select();
+            return true;
+        }
+
+        internal bool CloseMenu()
+        {
+            if (!_menu.Visible) return false;
+            _menu.Close(ToolStripDropDownCloseReason.Keyboard);
+            return true;
         }
 
         private void ShowMenu()
         {
-            if (_items.Count == 0) return;
-            // 复用同一个菜单实例：不在 Closed 回调里 Dispose，否则菜单项点击后续处理会访问已释放句柄而崩溃
-            if (_menu == null)
-            {
-                _menu = new ContextMenuStrip
-                {
-                    ShowImageMargin = false,
-                    ShowCheckMargin = false,
-                    Font = DrawUtil.Font(14f),
-                };
-            }
-
-            var menu = _menu;
-            menu.Renderer = new MenuPaletteRenderer(Pal);
-            menu.BackColor = Pal.Panel2;
-            menu.ForeColor = Pal.Text;
-            menu.Items.Clear();
-            for (var i = 0; i < _items.Count; i++)
-            {
-                var index = i;
-                var item = new ToolStripMenuItem((i == _selected ? "✓ " : "   ") + _items[i])
-                {
-                    ForeColor = Pal.Text,
-                    BackColor = Pal.Panel2,
-                };
-                item.Click += (_, __) => Select(index);
-                menu.Items.Add(item);
-            }
-
-            menu.Show(this, new Point(0, Height + 2));
+            _menu.BackColor = Pal.Panel;
+            _menu.Opacity = SystemInformation.IsMenuAnimationEnabled ? .45 : 1;
+            _menu.Show(this, new Point(0, Height + 5));
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
-                _menu?.Dispose();
-                _menu = null;
+                _menu.Dispose();
+                _timer.Dispose();
             }
 
             base.Dispose(disposing);
         }
 
-        private void Select(int index)
+        protected override void OnPaint(PaintEventArgs args)
         {
-            if (index < 0 || index >= _items.Count) return;
-            var changed = index != _selected;
-            _selected = index;
-            Invalidate();
-            if (changed) SelectedIndexChanged?.Invoke(index);
+            var graphics = args.Graphics;
+            DrawUtil.InitGraphics(graphics);
+            graphics.Clear(ParentBg(this, Pal.Panel));
+            var bounds = new RectangleF(.5f, .5f, Width - 1, Height - 1);
+            DrawUtil.FillRound(graphics, bounds, 7, _hover ? Pal.Panel2 : Pal.Bg);
+            DrawUtil.DrawRound(graphics, bounds, 7, _menu.Visible ? Pal.Green : _hover ? Pal.LineStrong : Pal.Line);
+            var label = SelectedIndex < 0 ? Placeholder : _menu.Items[SelectedIndex].Text;
+            DrawLabel(graphics, label, Pal.Text, 12, false);
+            DrawChevron(graphics, Width - 17, Height / 2f, _angle, _menu.Visible ? Pal.Green : Pal.Muted);
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        private static void DrawLabel(Graphics graphics, string text, Color color, int inset, bool selected)
         {
-            var g = e.Graphics;
-            DrawUtil.InitGraphics(g);
-            g.Clear(ParentBg(this, Pal.Panel));
-            var rect = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
-            DrawUtil.FillRound(g, rect, 6, Pal.Panel2);
-            DrawUtil.DrawRound(g, rect, 6, _hover ? Pal.LineStrong : Pal.Line, 1f);
+            using var font = DrawUtil.Font(13f, selected ? FontStyle.Bold : FontStyle.Regular);
+            using var brush = new SolidBrush(color);
+            using var format = DrawUtil.Typo();
+            format.LineAlignment = StringAlignment.Center;
+            graphics.DrawString(text, font, brush, new RectangleF(inset, 0, 82, 32), format);
+        }
 
-            var hasValue = _selected >= 0 && _selected < _items.Count;
-            var text = hasValue ? _items[_selected] : Placeholder;
-            using var font = DrawUtil.Font(14f);
-            using var brush = new SolidBrush(hasValue ? Pal.Text : Pal.Muted);
-            using var sf = DrawUtil.Typo();
-            sf.LineAlignment = StringAlignment.Center;
-            sf.Trimming = StringTrimming.EllipsisCharacter;
-            sf.FormatFlags = StringFormatFlags.NoWrap;
-            // 左边距 12px：对齐原型 1px 边框 + 10px 内边距 + 字形左留白
-            g.DrawString(text, font, brush, new RectangleF(12, 0, Width - 34, Height), sf);
+        private sealed class IntervalRenderer : ToolStripRenderer
+        {
+            private readonly SelectBox _owner;
 
-            using var caretFont = DrawUtil.Font(11f);
-            using var caretBrush = new SolidBrush(Pal.Muted);
-            using var caretSf = new StringFormat
-                { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString("▾", caretFont, caretBrush, new RectangleF(Width - 24, 0, 16, Height), caretSf);
+            internal IntervalRenderer(SelectBox owner) => _owner = owner;
+
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs args)
+            {
+                DrawUtil.InitGraphics(args.Graphics);
+                var menu = args.ToolStrip;
+                DrawUtil.DrawRound(args.Graphics, new RectangleF(.5f, .5f, menu.Width - 1, menu.Height - 1), 10,
+                    _owner.Pal.LineStrong);
+            }
+
+            protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs args)
+            {
+                var item = args.Item;
+                var palette = _owner.Pal;
+                var selected = _owner._menu.Items.IndexOf(item) == _owner.SelectedIndex;
+                var graphics = args.Graphics;
+                DrawUtil.InitGraphics(graphics);
+                var bounds = new RectangleF(0, 0, item.Width, item.Height);
+                if (selected || item.Selected)
+                    DrawUtil.FillRound(graphics, bounds, 6,
+                        selected ? Color.FromArgb(32, palette.Green) : palette.PanelActive);
+                if (selected) UiIcons.DrawCheck(graphics, item.Width - 14, 16, 21, palette.Green);
+                DrawLabel(graphics, item.Text, selected ? palette.Green : palette.Text, 8, selected);
+            }
+
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs args)
+            {
+            }
         }
     }
 
