@@ -697,7 +697,7 @@ public sealed class PopupForm : Form
         using var bTime = new SolidBrush(_pal.Muted);
         using var sfTime = DrawUtil.Typo(StringAlignment.Far);
         sfTime.LineAlignment = StringAlignment.Center;
-        g.DrawString(atText + " · 每 " + interval + " 分钟", fTime, bTime,
+        g.DrawString(atText + " · " + Algorithms.IntervalLabel(interval), fTime, bTime,
             new RectangleF(PadX, WinH - FooterH, WinW - PadX * 2, FooterH), sfTime);
     }
 

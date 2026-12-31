@@ -308,6 +308,9 @@ internal static class SelfTest
         Eq(def.Groups[0].Keys[0].Name, "主账号", "default: 密钥名");
         Eq(def.Groups[0].Keys[0].Secret, "", "default: Secret 留空");
         Eq(def.Settings.IntervalMin, 10, "default: 采样周期 10");
+        Eq(Algorithms.IntervalLabel(30), "每 30 分钟", "采样间隔：分钟");
+        Eq(Algorithms.IntervalLabel(60), "每 1 小时", "采样间隔：一小时");
+        Eq(Algorithms.IntervalLabel(120), "每 2 小时", "采样间隔：两小时");
         Eq(def.Settings.Theme, Palette.ThemeDark, "default: 主题默认深色");
         Eq(def.Settings.WidgetPct, true, "default: 组件剩余百分比开启");
         Eq(def.Settings.WidgetToday, true, "default: 组件今日消耗开启");

@@ -2198,8 +2198,8 @@ public sealed class DashboardForm : Form
         using var bMutedRow = new SolidBrush(_pal.Muted);
         using var fName = DrawUtil.Font(14f);
         using var fNameBold = DrawUtil.Font(14f, FontStyle.Bold);
-        using var fVal = DrawUtil.NumFont(14f, FontStyle.Bold);
-        using var fSmall = DrawUtil.Font(12.5f);
+        using var fVal = DrawUtil.NumFont(15f, FontStyle.Bold);
+        using var fSmall = DrawUtil.Font(12f);
         using var sfVal = SfCenter(StringAlignment.Far);
         using var sfName = DrawUtil.Typo();
         sfName.LineAlignment = StringAlignment.Center;
@@ -2245,13 +2245,20 @@ public sealed class DashboardForm : Form
                     : (_alertsOnly && multiGroup ? group.Name + " / " : "") + key.Name;
                 sfName.FormatFlags |= StringFormatFlags.NoWrap;
                 using var nameInk = new SolidBrush(selected ? _pal.Green : _pal.Text);
+                var amount = usage.HasData ? $"¥{usage.Remain:0.00}" : "暂无数据";
+                var total = usage.HasData ? " / ¥" + Algorithms.FmtMoney(usage.Total) : "";
+                var totalWidth = g.MeasureString(total, fSmall, int.MaxValue, sfVal).Width;
+                var amountWidth = g.MeasureString(amount, fVal, int.MaxValue, sfVal).Width;
+                var amountRight = row.Right - 12 - totalWidth;
+                var nameWidth = Math.Max(0, amountRight - amountWidth - row.X - 22);
                 g.DrawString(title, selected ? fNameBold : fName, nameInk,
-                    new RectangleF(row.X + 10, row.Y + 7, row.Width - 158, 23), sfName);
-                var amount = usage.HasData
-                    ? "¥" + Algorithms.FmtMoney(usage.Remain) + " / " + Algorithms.FmtMoney(usage.Total)
-                    : "暂无数据";
+                    new RectangleF(row.X + 10, row.Y + 7, nameWidth, 23), sfName);
                 using var ink = new SolidBrush(Algorithms.IsLow(usage, limit) ? _pal.Orange : _pal.Text);
-                g.DrawString(amount, fVal, ink, new RectangleF(row.Right - 150, row.Y + 7, 138, 23), sfVal);
+                g.DrawString(amount, fVal, ink,
+                    new RectangleF(amountRight - amountWidth - 2, row.Y + 7, amountWidth + 2, 23), sfVal);
+                if (usage.HasData)
+                    g.DrawString(total, fSmall, bMutedRow,
+                        new RectangleF(amountRight - 2, row.Y + 8, totalWidth + 2, 23), sfVal);
                 var detail = _alertsOnly ? "提醒金额 ¥" + limit + " · 点击调整" : Storage.MaskSecret(key?.Secret);
                 var copy = hovered && _copyHover;
                 var bounds = CopyBounds(row);
@@ -2306,7 +2313,7 @@ public sealed class DashboardForm : Form
         var interval = _state?.Settings.IntervalMin ?? 10;
         if (interval <= 0) interval = 10;
         var atText = rec != null && rec.At > 0 ? "更新于 " + Algorithms.HmFromTs(rec.At) : "尚未采样";
-        var text = atText + " · 每 " + interval + " 分钟";
+        var text = atText + " · " + Algorithms.IntervalLabel(interval);
         using var f = DrawUtil.Font(12.5f);
         using var b = new SolidBrush(_pal.Muted);
         using var sf = DrawUtil.Typo(StringAlignment.Far);

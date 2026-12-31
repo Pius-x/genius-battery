@@ -31,7 +31,7 @@ h1,h2,p{margin:0}h1{font-size:20px}h2{font-size:16px}
 small,.muted,.icon,.copy{color:var(--muted)}small{font-size:12px}
 .end{margin-left:auto}.fill{flex:1;min-width:0}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .icon{width:32px;height:32px;flex:none;padding:0}
-.icon:hover{color:var(--text)}.danger:hover,.red{color:var(--red)}
+.icon:hover{color:var(--text)}.icon.danger,.red{color:var(--red)}
 .outline,select,input{border:1px solid var(--edge);background:var(--surface);padding:6px 10px}
 .primary{background:var(--action);color:#09271c;font-weight:650}
 [data-theme=light] .primary{color:white}.primary:hover{background:var(--action);filter:brightness(1.08)}
@@ -64,12 +64,14 @@ svg.brandIcon{color:#50e3ac;stroke-width:2.1}
 #keys,.body{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
 #keys{padding:0 12px 12px;flex:1}
 #keys .pick:first-child{margin-top:12px}
-#keys h3{font-size:13px;margin:20px 10px 8px;color:var(--muted);font-weight:500}
+#keys h3{font-size:13px;margin:16px 10px 8px;font-weight:600}
 .pick{border-radius:9px;position:relative;padding:10px 12px 13px;transition:background .15s}
 .pick:hover,.row:hover{background:var(--raised)}
 .pick.active{background:var(--tint)}
-.pick .copy{position:relative;margin:2px 0 6px -6px}
-.dashboard .pick{background:var(--bg);border:1px solid var(--line);margin-bottom:8px;padding:11px 13px 14px}
+.pick .copy{position:relative;margin:1px 0 4px -6px;min-width:0;overflow:hidden;white-space:nowrap;font-size:12px;padding-block:3px}
+.pick .remaining{flex:none;font-size:15px;font-weight:600;white-space:nowrap}
+.pick .remaining .total{margin-left:5px}
+.dashboard .pick{background:var(--bg);border:1px solid var(--line);margin-bottom:8px;padding:11px 12px}
 .dashboard .pick:hover{background:var(--raised);border-color:var(--edge)}
 .dashboard .pick.active{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 52%,var(--line))}
 .dashboard .pick.active strong{color:var(--accent)}
@@ -121,11 +123,12 @@ dialog>footer button{min-width:80px}
 .alarm{padding:4px;gap:4px;color:var(--muted);font-size:12px;max-width:100%}
 .alarm-set{color:var(--accent)}.alarm-low{color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent)}
 .alarm-cell{width:76px;display:flex;justify-content:center}
-.threshold{background:var(--surface);font-size:13px;gap:8px;align-items:center}
-.threshold label{flex:none;min-width:0;font-size:13px}
-.threshold input{width:110px;margin:0;height:31px}
-.threshold small{width:100%}
-.threshold button{font-size:13px;padding:5px 9px}
+.threshold{grid-column:5/-1;display:flex;align-items:center;gap:2px;flex-wrap:nowrap;padding:0;border:0;background:none;width:206px}
+.threshold label{display:flex;align-items:center;gap:4px;min-width:0;flex:none;white-space:nowrap}
+.threshold input{width:62px;height:25px;padding:2px 5px;margin:0;font-size:12px;appearance:textfield}
+.threshold input::-webkit-inner-spin-button{appearance:none}
+#settings .threshold .icon{width:26px;height:28px}
+#settings .threshold .icon svg{width:16px;height:16px}
 .summary{font-size:12px;margin-left:8px;gap:5px;padding:4px 6px}
 .summary:hover{background:var(--raised)}
 .problem{color:var(--warn);font-size:12px;white-space:nowrap}
@@ -144,7 +147,7 @@ dialog>footer button{min-width:80px}
 .group-content>div{min-height:0;overflow:clip}
 .group-content[inert]{grid-template-rows:0fr;opacity:0}
 body:has(.dashboard,.popup) .group-content{transition:grid-template-rows .2s cubic-bezier(.25,.75,.25,1),opacity .16s ease}
-.fold b{font-size:14px}.meta{gap:10px}.meta small{font-weight:400}
+.fold b{font-size:13px;font-weight:600}.meta{gap:10px}.meta small{font-weight:400}
 .count{font-size:12px;padding:0 7px;line-height:20px;background:var(--bg);color:var(--muted);border-radius:6px}
 .row{display:grid;grid-template-columns:28px minmax(0,1fr) 165px 130px 76px 120px;align-items:center;gap:10px;background:var(--bg);padding:8px 12px;min-height:54px;border-top:1px solid var(--line);position:relative}
 .row .tools{justify-content:flex-end}
@@ -162,8 +165,16 @@ body:has(.dashboard,.popup) .group-content{transition:grid-template-rows .2s cub
 form,.confirm,.empty{padding:14px;background:var(--bg);border-top:1px solid var(--line)}
 form{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
 form label{font-size:12px;color:var(--muted);flex:1;min-width:130px}
-form input{display:block;width:100%;margin-top:4px;font-size:14px;color:var(--text)}
-form label:nth-child(2){flex:1.7}.field{position:relative}.field input{padding-right:36px}.field button{position:absolute;right:2px;top:1px}
+form input{display:block;width:100%;height:30px;margin-top:4px;font-size:13px;padding:4px 7px;color:var(--text)}
+form label:nth-child(2){flex:1.7}.field{position:relative;min-width:0}.field input{padding-right:30px}
+#settings .field button{position:absolute;right:2px;bottom:1px;width:26px;height:28px}
+.inline-edit{align-items:center;flex-wrap:nowrap}
+.inline-edit input{margin:0}
+.row.inline-edit .name{grid-column:2}
+.inline-edit .field{grid-column:3}
+form.group-head{border:0;min-height:63px}
+.group-fields{display:flex;gap:6px;flex:1;min-width:0}
+.group-fields .name{flex:0 1 40%}
 #notice{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:9px 16px;border:1px solid var(--edge);background:var(--raised);border-radius:9px;box-shadow:var(--shadow);z-index:5;width:max-content;max-width:90%;overflow-wrap:anywhere;pointer-events:none}
 #notice:empty{display:none}
 @media(min-width:793px){
@@ -183,10 +194,16 @@ form label:nth-child(2){flex:1.7}.field{position:relative}.field input{padding-r
   .group-head .alarm-cell,.row .alarm-cell{grid-column:2;grid-row:2;width:auto;justify-content:flex-end;margin-right:4px}
   .row .alarm-cell{grid-row:3;grid-column:3}
   .group-head .tools{grid-column:2;grid-row:1;width:auto}
-  .threshold label{flex-basis:auto!important}
+  .row .threshold,.group-head .threshold{grid-column:1/-1;grid-row:2;justify-self:end;width:auto;margin:5px 0 4px}
+  .row .threshold{grid-row:3}
+  :is(.row,.group-head):has(.threshold) .quota{display:none}
+  .inline-edit .field{grid-column:2;grid-row:2}
+  .inline-edit.row{row-gap:4px}
+  .inline-edit .name{grid-row:1}
+  .group-fields{grid-column:1;flex-direction:column;gap:4px}
+  .group-fields .name{flex:none}
   .heading{flex-wrap:wrap;gap:3px}
   .summary{margin-left:0}
-  .threshold .end{margin-left:0}.threshold{gap:6px}
   .grip,.tools{grid-row:1/3}.tools{grid-column:3;gap:2px}
   .row .copy{grid-row:2;grid-column:2;margin-left:-6px;font-size:12px}
   .group-head{padding:9px 6px;gap:2px}.fold{gap:6px}
@@ -197,7 +214,7 @@ form label:nth-child(2){flex:1.7}.field{position:relative}.field input{padding-r
 @media(max-width:520px){
   dialog{width:calc(100% - 14px);max-height:calc(100dvh - 18px)}
   .seg button{padding:0 7px}.pref{gap:5px}.group-head .link{padding:5px}.fold>.folder{display:none}
-  .meta b{max-width:calc(100% - 34px)}.copy{gap:5px}form label{flex-basis:100%}
+  .meta b{max-width:100%}.copy{gap:5px}form label{flex-basis:100%}
   dialog footer small{max-width:44%}dialog footer button{min-width:64px}
   .body,dialog>header,dialog>footer{padding:12px}
   .checks button{font-size:12px;gap:4px}.checks{gap:7px}
@@ -268,24 +285,27 @@ body:has(.dashboard,.popup) #settings{
  }
  & h1{font-size:22px}
  & h2{font-size:18px}
- & .pref,& .checks button,& .quota b,& .link,& .threshold button,& .threshold label{font-size:14px}
+ & .pref,& .checks button,& .link{font-size:14px}
  & .seg button{height:26px;padding-inline:10px;font-size:13px}
  & .seg svg{width:15px;height:15px}
- & #interval{height:32px;min-width:124px;font-size:13px;padding-inline:11px;border-radius:7px}
+ & #interval{height:30px;min-width:120px;font-size:13px;padding-inline:10px;border-radius:7px}
  & .switch{width:34px}
  & .switch:before{width:15px;height:15px}
  & .switch[aria-checked=true]:before{transform:translateX(15px)}
  & .checks i{width:17px;height:17px}
- & .fold b,& input{font-size:15px}
- & small,& .alarm,& .copy,& .quota,& .count,& .summary,& form label{font-size:13px}
- & .icon{width:34px;height:34px}
- & .icon svg{height:18px;width:18px}
+ & .row,& .fold b{font-size:13px}
+ & .quota .total,& .count{font-size:11px}
+ & .copy,& .alarm,& .quota,& .meta small{font-size:12px}
+ & .summary{font-size:13px}
+ & .icon:where(:not(.threshold *,.field *)){width:34px;height:34px}
+ & .icon:where(:not(.threshold *,.field *)) svg{height:18px;width:18px}
  & .tag{font-size:12px}
  & footer button{min-width:88px;height:39px}
  @media(min-width:793px){
-  & .row{grid-template-columns:32px minmax(0,1fr) 182px 145px 82px 128px;min-height:58px}
+  & .row{grid-template-columns:32px minmax(0,1fr) 182px 145px 82px 128px;min-height:54px}
   & .quota{width:145px;padding-bottom:4px}
   & .alarm-cell{width:82px}
+  & .threshold{width:220px}
   & .group-head .tools{width:128px}
  }
 }
@@ -349,7 +369,7 @@ body:has(.dashboard,.popup) #settings{
 .extension .chartnav>div:first-child{width:100%}
 .extension .chartnav>div:first-child button{flex:1}
 @supports (appearance:base-select){
- body:has(.dashboard,.popup) #interval{
+ #interval{
   &, &::picker(select){appearance:base-select}
   display:flex;align-items:center;justify-content:space-between;gap:12px;
   border-color:var(--line);transition:background .14s,border-color .14s;
@@ -357,15 +377,17 @@ body:has(.dashboard,.popup) #settings{
   &:open{border-color:var(--accent);outline:none}
   &::picker-icon{content:"";width:7px;height:7px;border:solid var(--muted);border-width:0 1.6px 1.6px 0;translate:-2px -2px;rotate:45deg;transition:rotate .15s,translate .15s}
   &:open::picker-icon{rotate:225deg;translate:-2px 2px;border-color:var(--accent)}
-  &::picker(select){margin-block:5px;padding:4px;border:1px solid var(--edge);border-radius:10px;
+  &::picker(select){margin-block:4px;padding:4px;border:1px solid var(--edge);border-radius:8px;
+   width:anchor-size(width);position-area:bottom span-right;position-try-order:most-height;
+   position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline;
+   max-height:min(212px,100% - 12px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
    background:var(--surface);color:var(--text);box-shadow:0 8px 24px #0002,0 2px 5px #0001;
-   font:inherit;animation:interval-in .13s ease-out}
-  & option{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:6px;cursor:pointer}
+   font:inherit}
+  & option{display:flex;align-items:center;gap:10px;min-height:32px;padding:0 8px;border-radius:5px;cursor:pointer;white-space:nowrap}
   & option:hover,& option:focus-visible{background:var(--hover);outline:none}
   & option:checked{background:var(--tint);color:var(--accent);font-weight:600}
   & option::checkmark{content:"";order:1;margin-left:auto;width:5px;height:10px;border:solid currentColor;border-width:0 1.6px 1.6px 0;rotate:45deg;translate:-3px -1px}
  }
- @keyframes interval-in{from{opacity:0;transform:translateY(-3px)}}
 }
 body:has(.extension) .prefs .pref:nth-child(n+3){display:none}
 #app.taskbar{width:min(710px,100%);height:440px;min-height:440px}
@@ -509,7 +531,7 @@ function prefs(){
  const segment=(prop,items)=>`<div class="seg">${items.map(([value,label,image])=>`<button data-act="${prop}" data-value="${value}" aria-pressed="${draft[prop]===value}">${image?icon(image,15):''}${label}</button>`).join('')}</div>`
  find('.prefs').innerHTML=`
  <div class="flex pref">主题${segment('theme',[['system','系统','system'],['light','浅色','sun'],['dark','深色','moon']])}</div>
- <label class="flex pref">采样间隔<select id="interval">${[5,10,20,30,60,120].map(num=>`<option value="${num}" ${draft.interval===num?'selected':''}>${isExtension()?num+' 分钟':intervalLabel(num)}</option>`).join('')}</select></label>
+ <div class="flex pref"><label for="interval">采样间隔</label><select id="interval">${[5,10,20,30,60,120].map(num=>`<option value="${num}" ${draft.interval===num?'selected':''}>${intervalLabel(num)}</option>`).join('')}</select></div>
  <div class="flex pref">开机自启<button class="switch" data-act="auto" role="switch" aria-label="开机自启" aria-checked="${draft.auto}"></button></div>
  <div class="flex pref">托盘图标${segment('tray',[['app','应用图标','ring'],['percent','剩余比例']])}</div>
  <div class="flex pref">任务栏组件<div class="flex checks">${['剩余比例','今日消耗','消耗曲线'].map((label,index)=>`<button data-act="widget" data-value="${index}" aria-pressed="${draft.widgets[index]}"><i>${icon('check',13)}</i>${label}</button>`).join('')}</div></div>`
@@ -530,32 +552,41 @@ function warnings(config){
  return config.groups.flatMap(group=>[group,...group.keys].filter(low).map(item=>({group,item})))
 }
 const amount=value=>'¥'+Number(value.toFixed(2))
-function quota(item){
+function quota(item,actions=''){
  const data=usage(item),alarm=low(item),ratio=percent(data)
  const label=data.total?`剩余 ${money(data)} / ${amount(data.total)}`:'暂无额度数据'
  const title=item.limit==null?'设置余额提醒':`剩余 ≤ ${amount(item.limit)} 时提醒`
  return `<div class="quota ${alarm?'warn':''}" title="${label}">
  <div class="flex"><b>${balanceText(data)}</b><span class="muted">${data.total?ratio+'%':'暂无数据'}</span></div>
- ${meter(item)}</div>
- <div class="alarm-cell"><button class="alarm ${alarm?'alarm-low':item.limit!=null?'alarm-set':''}" data-act="alarm" title="${title}" aria-label="${esc(item.name)}，${title}">${icon('bell',15)}<span class="cut">${item.limit!=null?amount(item.limit):''}</span></button></div>`
+ ${meter(item)}</div>`+(
+ editing?.kind==='alarm'&&(editing.key??editing.group)===item.id?threshold(item):
+ `<div class="alarm-cell"><button type="button" class="alarm ${alarm?'alarm-low':item.limit!=null?'alarm-set':''}" data-act="alarm" title="${title}" aria-label="${esc(item.name)}，${title}">${icon('bell',15)}<span class="cut">${item.limit!=null?amount(item.limit):''}</span></button></div>
+ <div class="flex tools">${actions}</div>`)
 }
 function threshold(item){
- return `<form class="threshold" data-limit="${item.id}">
- <label for="limit">${item.keys?'分组合计':'密钥'}余额 ≤ ¥</label>
- <input type="number" name="limit" id="limit" step="0.01" min="0" max="99999999.99" required placeholder="提醒金额" value="${item.limit??''}">
- <span>时提醒</span><button type="button" class="end" data-act="preview">预览提醒</button>
- ${item.limit!=null?'<button type="button" class="red" data-act="disable">关闭提醒</button>':''}
- <button type="button" data-act="abort">取消</button><button class="outline link">完成</button>
- <small>${item.keys?'只看组内所有密钥的剩余总额。':'仅跟踪此密钥。'}首次达到阈值时提醒一次，余额恢复后再次下降才会重发。</small></form>`
+ const target=item.keys?'分组合计':'密钥'
+ return `<form class="threshold" aria-label="${target}余额提醒">
+ <label title="${target}余额首次降至此金额时提醒，恢复后再次下降才会重发">≤ ¥
+ <input type="number" id="limit" aria-label="${target}提醒金额" step="0.01" min="0" max="99999999.99" required placeholder="金额" value="${item.limit??''}"></label>
+ ${tool('preview','eye','预览提醒')}${item.limit!=null?tool('disable','trash','关闭提醒','danger'):''}</form>`
 }
 function editor(group,key){
  const isGroup=editing.kind==='group', item=isGroup?group:key
  if(editing.remove)return `<div class="confirm flex"><span class="fill">确认删除「${esc(item.name)}」${isGroup?'及组内的 '+group.keys.length+' 个密钥':''}？</span><button data-act="abort">取消</button><button class="outline red" data-act="remove">确认删除</button></div>`
+ if(item){
+  const name=`<input class="name" aria-label="${isGroup?'分组':'密钥'}名称" name="label" required maxlength="36" value="${esc(item.name)}">`
+  if(isGroup)return `<form class="group-head flex inline-edit" autocomplete="off">
+   <div class="group-fields">${name}<input aria-label="Base URL" name="value" type="url" required value="${esc(group.url)}"></div>
+   ${quota(group,tool('removeGroup','trash','删除分组','danger'))}</form>`
+  return `<form class="row inline-edit" data-key="${key.id}" autocomplete="off">
+   <span class="muted">${icon('key',16)}</span>${name}
+   <div class="field"><input aria-label="密钥，仅填演示数据" name="value" required type="password" autocomplete="off" value="${esc(key.secret)}">${tool('reveal','eye','显示或隐藏密钥')}</div>
+   ${quota(key)}</form>`
+ }
  return `<form autocomplete="off">
  <label>${isGroup?'分组':'密钥'}名称<input name="label" required maxlength="36" placeholder="输入名称" value="${esc(item?.name||'')}"></label>
  <label>${isGroup?'Base URL · packy':'密钥 · 仅填演示数据'}<div class="field"><input required type="${isGroup?'url':'password'}" name="value" autocomplete="off" placeholder="${isGroup?'https://api.example.com':'sk-…'}" value="${esc(isGroup?group?.url||'':key?.secret||'')}">${isGroup?'':tool('reveal','eye','显示或隐藏密钥')}</div></label>
- ${isGroup&&group?tool('removeGroup','trash','删除分组','danger'):''}
- <button type="button" data-act="abort">取消</button><button class="outline link">完成</button></form>`
+ </form>`
 }
 function row(group,key){
  const local=editing?.key===key.id
@@ -564,20 +595,19 @@ function row(group,key){
  ${tool('move','grip','拖拽排序，或按上下键移动','grip')}
  <div class="flex fill"><span class="cut" title="${esc(key.name)}">${esc(key.name)}</span>${current===key.id?'<span class="tag">当前</span>':''}</div>
  ${copyButton(key)}
- ${quota(key)}<div class="flex tools">${tool('editKey','edit','编辑密钥')}${tool('removeKey','trash','删除密钥','danger')}</div></div>${local?threshold(key):''}`
+ ${quota(key,tool('editKey','edit','编辑密钥')+tool('removeKey','trash','删除密钥','danger'))}</div>`
 }
 function groups(){
  const count=warnings(draft).length
- find('.heading').innerHTML=`<h2>分组与密钥</h2><button class="summary ${count?'warn':'muted'}" data-act="summary">${icon('bell',15)}${count?count+' 项余额不足':'余额提醒'}</button><button class="link end" data-act="addGroup">${icon('plus')}新建分组</button>`
+ const summary=count?`<button class="summary warn" data-act="summary" title="查看第一项余额不足的提醒">${icon('bell',15)}${count} 项余额不足</button>`:''
+ find('.heading').innerHTML=`<h2>分组与密钥</h2>${summary}<button class="link end" data-act="addGroup">${icon('plus')}新建分组</button>`
  find('#groups').innerHTML=(editing?.kind==='group'&&!editing.group?editor(): '')+draft.groups.map(group=>{
  const open=!closed.has(group.id), local=editing?.group===group.id
  return `<section class="group" data-group="${group.id}">
- <div class="group-head flex"><button class="fold flex fill" aria-expanded="${open}" data-act="fold">
+ ${local&&editing.kind==='group'?editor(group):`<div class="group-head flex"><button class="fold flex fill" aria-expanded="${open}" data-act="fold">
  ${icon('down')}<span class="folder ok">${icon('folder',19)}</span>
- <span class="flex fill meta"><b class="cut">${esc(group.name)}</b><span class="count">${group.keys.length}</span><small class="cut">${esc(group.url)}</small></span></button>
- ${quota(group)}<div class="flex tools">${tool('editGroup','edit','编辑分组')}<button class="link" data-act="addKey">${icon('plus')}添加密钥</button></div></div>
- ${local&&editing.kind==='alarm'&&!editing.key?threshold(group):''}
- ${local && editing.kind==='group'?editor(group):''}
+ <span class="flex fill meta"><b class="cut">${esc(group.name)}</b><small class="cut">${esc(group.url)}</small></span></button>
+ ${quota(group,tool('editGroup','edit','编辑分组')+`<button class="link" data-act="addKey">${icon('plus')}添加密钥</button>`)}</div>`}
  <div class="group-content" ${open?'':'inert'}><div>
  ${group.keys.map(key=>row(group,key)).join('')}
  ${local&&editing.kind==='key'&&!editing.key?editor(group):!group.keys.length?'<div class="empty muted">该分组暂无密钥</div>':''}
@@ -597,12 +627,6 @@ function alertEditor(group,key){
  const input=find('#limit'),item=key||group
  input.oninput=()=>{find('#groups [data-meter="'+item.id+'"]').outerHTML=meter({...item,limit:input.validity.valid?input.valueAsNumber:null})}
  input.focus();find('.threshold').scrollIntoView({block:'nearest'})
-}
-function saveLimit(limit){
- const group=draft.groups.find(item=>item.id===editing.group)
- const item=editing.key?group.keys.find(key=>key.id===editing.key):group
- item.limit=limit
- dirty=true;editing=null;groups()
 }
 const originalRing=paths.ring
 const view=find('#view'),scenario=find('#state'),info=find('#info')
@@ -786,7 +810,7 @@ function dashboard(){
  <div class="fill"><p class="cut muted">${key?esc(group.name)+' / '+esc(key.name):'尚未添加密钥'}</p>
  <p class="amount cut">${key?balanceText(key):'—'}${key?.total?'<small> 元</small>':''}</p>
  <div class="metrics">${metrics.map(([name,value])=>`<div><small>${name}</small><strong>${value}</strong>${name==='今日上限'&&expected.limit!=null?'<small>'+(view.value==='popup'?expected.remaining.replace('工作日','天'):expected.remaining)+'</small>':''}</div>`).join('')}</div></div></section>`
- const footer=`<footer class="flex">${view.value==='popup'?'':tool('settings','settings','设置')}<small class="end">${!key?.total?'尚未采样':(scenario.value==='failure'?'采样失败 · 上次成功 ':'更新于 ')+stamp} · 每 ${saved.interval} 分钟</small></footer>`
+ const footer=`<footer class="flex">${view.value==='popup'?'':tool('settings','settings','设置')}<small class="end">${!key?.total?'尚未采样':(scenario.value==='failure'?'采样失败 · 上次成功 ':'更新于 ')+stamp} · ${intervalLabel(saved.interval)}</small></footer>`
  const aggregate={total,left}
  const rail=list.length>1?`<button id="rail" data-act="show" aria-label="全部密钥 · 总剩余 ${total?money(aggregate)+' / '+amount(total)+'（'+percent(aggregate)+'%）':'—'}" style="--percent:${percent(aggregate)}%;--level:${color(aggregate)}">${icon('left')}</button>`:''
  board.innerHTML=view.value==='taskbar'?taskbar(key):header+balance+(key?.total?chart(key,expected,view.value==='popup'?0:day):'<div class="emptyState"><h2>暂无采样数据</h2><button class="outline" data-act="settings">管理分组与密钥</button></div>')+footer+rail
@@ -830,7 +854,7 @@ function renderDrawer(){
  ${onlyAlerts?'':`
  <div id="keys">${saved.groups.map(item=>`${saved.groups.length>1?`<h3 class="cut">${esc(item.name)}</h3>`:''}${item.keys.map(entry=>`
  <div class="pick ${current===entry.id?'active':''}" style="--level:${color(entry)};--percent:${percent(entry)}%">
- <div class="flex"><strong class="cut">${esc(entry.name)}</strong>${entry.id===current?icon('check'):''}<b class="end">${balanceText(entry)}</b></div>
+ <div class="flex"><strong class="cut">${esc(entry.name)}</strong>${entry.id===current?icon('check'):''}<b class="remaining end">${money(entry)}${entry.total?`<span class="total">/ ${amount(entry.total)}</span>`:''}</b></div>
  <button class="hit" data-act="choose" data-id="${entry.id}" aria-label="切换到 ${esc(entry.name)}"></button>
  <div class="flex">${copyButton(entry)}<small class="end">${entry.total?percent(entry)+'%':'—'}</small></div>${meter(entry)}</div>`).join('')||'<small>暂无密钥</small>'}`).join('')||'<p class="empty">暂无分组</p>'}</div>
  <footer><button data-act="settings" class="link">${icon('settings')}管理分组与密钥</button></footer>`}`
@@ -862,25 +886,43 @@ function cancel(){
  dialog.close();theme()
 }
 dialog.oncancel=event=>{event.preventDefault();if(editing){editing=null;groups()}else cancel()}
-dialog.onsubmit=event=>{
- event.preventDefault()
- if(editing.kind==='alarm')return saveLimit(find('#limit').valueAsNumber)
- const form=new FormData(event.target),name=form.get('label').trim(),value=form.get('value').trim()
- if(!name||!value)return toast('请填写完整信息')
+function stageEdit(disable=false){
+ const form=find('#groups form')
+ if(!form)return true
  const group=draft.groups.find(item=>item.id===editing.group)
- if(editing.kind==='group'){
-  if(!/^https?:\/\//i.test(value))return toast('请输入有效的 HTTP 或 HTTPS 地址')
-  if(group)Object.assign(group,{name,url:value})
-  else draft.groups.push({id:nextId++,name,url:value,keys:[]})
+ const key=group?.keys.find(item=>item.id===editing.key)
+ if(editing.kind==='alarm'){
+  const input=find('#limit'),item=key||group
+  if(!disable&&(input.value||input.validity.badInput)&&!input.reportValidity())return false
+  const limit=disable?null:input.value?input.valueAsNumber:item.limit
+  if(limit!==item.limit){item.limit=limit;dirty=true}
  }else{
-  const key=group.keys.find(item=>item.id===editing.key)
-  if(key)Object.assign(key,{name,secret:value})
-  else group.keys.push({id:nextId++,name,secret:value,total:0,left:0})
+  const fields=new FormData(form),name=fields.get('label').trim(),value=fields.get('value').trim()
+  const unchanged=[...form.querySelectorAll('input')].every(input=>input.value===input.defaultValue)
+  if(!unchanged&&(name||value||form.classList.contains('inline-edit'))){
+   if(!form.reportValidity())return false
+   if(!name||!value){toast('请填写完整信息');return false}
+   if(editing.kind==='group'){
+    if(!/^https?:\/\//i.test(value)){toast('请输入有效的 HTTP 或 HTTPS 地址');return false}
+    if(group)Object.assign(group,{name,url:value})
+    else draft.groups.push({id:nextId++,name,url:value,keys:[]})
+   }else if(key)Object.assign(key,{name,secret:value})
+   else group.keys.push({id:nextId++,name,secret:value,total:0,left:0})
+   dirty=true
+  }
  }
- editing=null;dirty=true;groups()
+ editing=null;groups()
+ return true
 }
+dialog.onsubmit=event=>{event.preventDefault();stageEdit()}
 document.onclick=event=>{
  const button=event.target.closest('button,[data-act]')
+ if(dialog.open&&editing&&!editing.remove&&button?.dataset.act!=='cancel'){
+  const control=event.target.closest('#groups form :is(input,label,button)')
+  if(!control||button?.dataset.act==='alarm'){
+   if(!stageEdit()){event.preventDefault();return}
+  }
+ }
  if(!button)return
  const {act,value,id}=button.dataset
  if(!act)return
@@ -951,7 +993,7 @@ document.onclick=event=>{
   toast(`提醒预览 · ${item.name} 余额不足，剩余 ${amount(balance.total?Math.min(balance.left,limit):limit)}（提醒金额 ${amount(limit)}）`,4000)
   return
  }
- if(act==='disable')return saveLimit(null)
+ if(act==='disable')return stageEdit(true)
  if(act==='choose'){current=Number(id);dashboard();slide(false);return}
  if(act==='cancel')return cancel()
  if(act==='abort'){editing=null;groups();return}
@@ -967,7 +1009,7 @@ document.onclick=event=>{
   find('.prefs [data-act="'+act+'"]'+(value?'[data-value="'+value+'"]':'')).focus({preventScroll:true})
   return
  }
- if(editing&&!['remove','removeGroup'].includes(act))return toast('请先完成或取消当前编辑')
+ if(editing&&!['remove','removeGroup'].includes(act))return toast('请先处理删除确认')
  if(act==='save'){
   const existing=new Set(warnings(saved).map(({item})=>item.id))
   const fresh=warnings(draft).filter(({item})=>!existing.has(item.id))
@@ -980,13 +1022,14 @@ document.onclick=event=>{
  if(act==='summary'){
   const first=warnings(draft)[0]
   if(first)return alertEditor(first.group,first.item===first.group?null:first.item)
-  return toast('点击分组或密钥右侧的铃铛，设置余额提醒')
+  return
  }
  if(act==='fold'){
   const expand=closed.has(group.id)
   if(expand)closed.delete(group.id);else closed.add(group.id)
-  button.setAttribute('aria-expanded',String(expand))
-  button.closest('.group').querySelector('.group-content').inert=!expand
+  const section=find('[data-group="'+group.id+'"]')
+  section.querySelector('.fold').setAttribute('aria-expanded',String(expand))
+  section.querySelector('.group-content').inert=!expand
   return
  }
  if(act==='remove'){
@@ -1010,6 +1053,13 @@ function move(row,index){
  dirty=true;groups();find('[data-key="'+row.dataset.key+'"] .grip').focus()
 }
 document.onkeydown=event=>{
+ if(event.key==='Enter'&&!event.isComposing&&event.target.matches('#groups form input')){
+  event.preventDefault();stageEdit();return
+ }
+ if(event.key==='Escape'&&dialog.open&&editing&&!event.isComposing&&!event.target.matches('select')){
+  event.preventDefault()
+  editing=null;groups();return
+ }
  if(event.key==='Escape'&&!dialog.open&&app.classList.contains('open'))slide(false)
  if(!editing&&event.target.matches('.grip')&&['ArrowUp','ArrowDown'].includes(event.key)){
   event.preventDefault()

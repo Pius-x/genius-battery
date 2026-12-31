@@ -141,6 +141,13 @@ public readonly record struct CurveAxis(double Lo, double Hi, bool Flat);
 
 public static class Algorithms
 {
+    /// <summary>设置菜单和两个面板统一显示采样间隔。</summary>
+    internal static string IntervalLabel(int minutes)
+    {
+        if (minutes is 60 or 120) return "每 " + minutes / 60 + " 小时";
+        return "每 " + minutes + " 分钟";
+    }
+
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     public static double Round6(double v) => Math.Round(v, 6, MidpointRounding.AwayFromZero);

@@ -335,24 +335,6 @@ public sealed class TrayContext : ApplicationContext
         ApplyThemeToUi(updateSettings: true);
     }
 
-    /// <summary>设置窗内点选主题：立即持久化并刷新其它界面（设置窗自身已刷新）</summary>
-    private void OnSettingsThemeChanged(string theme)
-    {
-        theme = Palette.NormalizeTheme(theme);
-        CurrentState.Settings.Theme = theme;
-        Palette.ThemeSetting = theme;
-        try
-        {
-            Storage.Save(CurrentState);
-        }
-        catch (Exception ex)
-        {
-            CrashLog.Write("SaveTheme", ex);
-        }
-
-        ApplyThemeToUi(updateSettings: false);
-    }
-
     private void ApplyThemeToUi(bool updateSettings)
     {
         try
@@ -821,8 +803,7 @@ public sealed class TrayContext : ApplicationContext
         }
 
         var owner = ShowDashboard();
-        using var form = new SettingsForm(CurrentState, OnSettingsSaved, OnSettingsThemeChanged,
-            OnSettingsTrayIconChanged, focusSecret);
+        using var form = new SettingsForm(CurrentState, OnSettingsSaved, focusSecret);
         form.StartPosition = FormStartPosition.CenterParent;
         if (groupId != null) form.Shown += (_, __) => form.EditAlert(groupId, keyId);
         _settings = form;
@@ -835,23 +816,6 @@ public sealed class TrayContext : ApplicationContext
             _settings = null;
             if (!_exiting) owner.Activate();
         }
-    }
-
-    /// <summary>设置页点选托盘图标样式：立即持久化并刷新 NotifyIcon 图标</summary>
-    private void OnSettingsTrayIconChanged(string style)
-    {
-        style = TrayIconStyles.Normalize(style);
-        CurrentState.Settings.TrayIconStyle = style;
-        try
-        {
-            Storage.Save(CurrentState);
-        }
-        catch (Exception ex)
-        {
-            CrashLog.Write("SaveTrayIcon", ex);
-        }
-
-        Apply(CurrentState);
     }
 
     private void OnSettingsSaved(AppState newState)

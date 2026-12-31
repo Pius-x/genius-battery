@@ -18,11 +18,11 @@ public sealed class SettingsForm : Form
     private const int BodyPadX = 24;
     private const int RowH = 39;
     private const int WinH = 662;
-    private const int GroupHeight = 70;
+    private const int GroupHeight = 66;
     private float _scale = 1f;
     private int Pixels(int value) => (int)Math.Round(value * _scale);
     private readonly Dictionary<Control, Rectangle> _logicalBounds = new();
-    private const int KeyHeight = 58;
+    private const int KeyHeight = 54;
     private const int FooterTop = WinH - FooterH - 1;
     private const string WindowTitle = "Genius Battery · 设置";
     private const string FooterHintText = "拖动左侧手柄排序 · 点击掩码复制 · 点击铃铛设置提醒";
@@ -43,8 +43,7 @@ public sealed class SettingsForm : Form
     // ---------- 状态 ----------
     private readonly AppState _draft;
     private readonly Action<AppState> _onSaved;
-    private readonly Action<string>? _onThemeChanged;
-    private readonly Action<string>? _onTrayIconChanged;
+    private readonly bool _initialAutoStart;
     private readonly bool _focusSecret;
     private readonly ToolTip _tip = new();
     private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 2200 };
@@ -83,14 +82,11 @@ public sealed class SettingsForm : Form
     private readonly FlatButton _btnCancel = new() { Text = "取消" };
     private readonly FlatButton _btnSave = new() { Text = "保存", Kind = FlatButton.ButtonKind.Primary };
 
-    public SettingsForm(AppState state, Action<AppState> onSaved, Action<string>? onThemeChanged = null,
-        Action<string>? onTrayIconChanged = null, bool focusSecret = false)
+    public SettingsForm(AppState state, Action<AppState> onSaved, bool focusSecret = false)
     {
         _draft = Storage.Clone(state);
         Storage.Normalize(_draft);
         _onSaved = onSaved;
-        _onThemeChanged = onThemeChanged;
-        _onTrayIconChanged = onTrayIconChanged;
         _focusSecret = focusSecret;
 
         _pal = Palette.Current();
@@ -111,7 +107,14 @@ public sealed class SettingsForm : Form
                                          | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
 
         BuildUi();
-        foreach (Control control in Controls) _logicalBounds[control] = control.Bounds;
+        foreach (Control control in Controls)
+        {
+            _logicalBounds[control] = control.Bounds;
+            if (control != _btnCancel && control != _btnClose && control != _btnSave)
+                control.MouseDown += (_, __) => StageEdit();
+        }
+
+        _rows.MouseDown += (_, __) => StageEdit();
         ApplyScale();
         _foldTimer.Tick += (_, __) => AdvanceFold();
 
@@ -123,7 +126,8 @@ public sealed class SettingsForm : Form
         _widgetPct.SetChecked(_draft.Settings.WidgetPct);
         _widgetToday.SetChecked(_draft.Settings.WidgetToday);
         _widgetCurve.SetChecked(_draft.Settings.WidgetCurve);
-        _autoStartToggle.Checked = Startup.IsEnabled();
+        _initialAutoStart = Startup.IsEnabled();
+        _autoStartToggle.Checked = _initialAutoStart;
         _toastTimer.Tick += (_, __) =>
         {
             _toastTimer.Stop();
@@ -131,7 +135,7 @@ public sealed class SettingsForm : Form
             RefreshFooterHint();
         };
         var ivIdx = Array.IndexOf(Storage.Intervals, _draft.Settings.IntervalMin);
-        _intervalSelect.SetItems(IntervalLabels(), ivIdx >= 0 ? ivIdx : 1);
+        _intervalSelect.SetItems(Storage.Intervals.Select(Algorithms.IntervalLabel).ToArray(), ivIdx >= 0 ? ivIdx : 1);
         foreach (var group in _draft.Groups.Skip(1)) _collapsed.Add(group.Id);
         RebuildRows();
         _dirty = false;
@@ -142,7 +146,13 @@ public sealed class SettingsForm : Form
     public void ApplyTheme()
     {
         if (_foldGroup != null) RebuildRows(true);
-        _pal = Palette.Current();
+        _pal = _draft.Settings.Theme switch
+        {
+            Palette.ThemeLight => Palette.Light,
+            Palette.ThemeSystem when Palette.IsSystemLight() => Palette.Light,
+            _ => Palette.Dark
+        };
+        if (Palette.ForceLight.HasValue) _pal = Palette.Current();
         BackColor = _pal.Panel;
         ForeColor = _pal.Text;
         ApplyPaletteTree(this);
@@ -181,6 +191,7 @@ public sealed class SettingsForm : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        StageEdit();
         if (e.Button != MouseButtons.Left || e.Y >= Pixels(TitleH)) return;
         // 无边框窗口：标题栏按下时交给系统拖动
         ReleaseCapture();
@@ -244,6 +255,12 @@ public sealed class SettingsForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == Keys.Enter && _editGroup != null)
+        {
+            StageEdit();
+            return true;
+        }
+
         if (keyData == Keys.Escape)
         {
             if (_intervalSelect.CloseMenu()) return true;
@@ -294,6 +311,7 @@ public sealed class SettingsForm : Form
     private GroupConfig? _editGroup;
     private KeyConfig? _editKey;
     private bool _adding;
+    private bool _editingAlert;
     private InputBox? _name, _value, _limit;
     private bool _dirty;
     private bool _saved;
@@ -313,7 +331,7 @@ public sealed class SettingsForm : Form
         Place(MakeLabel("主题", 14), 24, 78, 64);
         Place(_themeSeg, 95, 78, 230);
         Place(MakeLabel("采样间隔", 14), 476, 78, 65);
-        Place(_intervalSelect, 544, 79, 126, 32);
+        Place(_intervalSelect, 544, 80, 120, 30);
         Place(MakeLabel("开机自启", 14), 717, 78, 65);
         Place(_autoStartToggle, 785, 85, 34, 20);
         Place(MakeLabel("托盘图标", 14), 24, 125, 68);
@@ -344,8 +362,6 @@ public sealed class SettingsForm : Form
                     return;
                 }
             }
-
-            ShowFooterToast("点击分组或密钥右侧的铃铛设置提醒");
         };
         Place(_btnAddGroup, 728, 183, 91, 32);
         _btnAddGroup.Click += (_, __) =>
@@ -366,14 +382,13 @@ public sealed class SettingsForm : Form
         _themeSeg.SelectionChanged += index =>
         {
             _draft.Settings.Theme = ThemeValues[index];
-            if (_onThemeChanged != null) _onThemeChanged(_draft.Settings.Theme);
-            else Palette.ThemeSetting = _draft.Settings.Theme;
+            _dirty = true;
             ApplyTheme();
         };
         _trayIconSeg.SelectionChanged += index =>
         {
             _draft.Settings.TrayIconStyle = index == 1 ? TrayIconStyles.Ring : TrayIconStyles.App;
-            _onTrayIconChanged?.Invoke(_draft.Settings.TrayIconStyle);
+            _dirty = true;
         };
         foreach (var chip in new[] { _widgetPct, _widgetToday, _widgetCurve })
         {
@@ -385,14 +400,7 @@ public sealed class SettingsForm : Form
             };
         }
 
-        _autoStartToggle.CheckedChanged += (_, __) =>
-        {
-            var target = _autoStartToggle.Checked;
-            var ok = Startup.SetEnabled(target, out var error);
-            _autoStartToggle.Checked = Startup.IsEnabled();
-            _autoStartToggle.Invalidate();
-            if (!ok || target != _autoStartToggle.Checked) ShowFooterError(error ?? "开机自启设置失败");
-        };
+        _autoStartToggle.CheckedChanged += (_, __) => _dirty = true;
     }
 
     private void ToggleGroup(GroupConfig group)
@@ -481,7 +489,7 @@ public sealed class SettingsForm : Form
             LayoutRows(reuse);
             var maxOffset = Math.Max(0, _rows.Height - _viewport.ClientSize.Height);
             _viewport.AutoScrollPosition = new Point(0, Math.Min(offset, maxOffset));
-            if (_name != null) _viewport.ScrollControlIntoView(_name.Parent!);
+            if ((_name ?? _limit)?.Parent is Control editor) _viewport.ScrollControlIntoView(editor);
         }
         finally
         {
@@ -499,7 +507,8 @@ public sealed class SettingsForm : Form
         var existing = new Dictionary<object, Panel>();
         foreach (var row in _rows.Controls.OfType<Panel>().ToArray())
         {
-            if (reuse && row.Tag != null && row.Tag != _changedRow) existing.Add(row.Tag, row);
+            if (reuse && row.Tag != null && row.Tag != _changedRow && row.Tag != ((object?)_editKey ?? _editGroup))
+                existing.Add(row.Tag, row);
             else row.Dispose();
         }
 
@@ -507,8 +516,9 @@ public sealed class SettingsForm : Form
         _rows.BackColor = _pal.Panel;
         _name = _value = _limit = null;
         var count = Algorithms.Alerts(_draft).Count();
-        _alertSummary.Text = count > 0 ? count + " 项余额不足" : "余额提醒";
-        _alertSummary.Kind = count > 0 ? UiLabel.Tone.Orange : UiLabel.Tone.Muted;
+        _alertSummary.Visible = count > 0;
+        _alertSummary.Text = count + " 项余额不足";
+        _alertSummary.Kind = UiLabel.Tone.Orange;
         var top = 0;
 
         void PlaceRow(GroupConfig group, KeyConfig? key)
@@ -525,11 +535,6 @@ public sealed class SettingsForm : Form
                 row.Top = top;
                 top += row.Height;
             }
-
-            if (group != _editGroup || key != _editKey) return;
-            AddEditor(group, key, ref top);
-            ApplyPaletteTree(_name!.Parent!);
-            _limit!.ValueChanged += (_, __) => row.Invalidate();
         }
 
         foreach (var group in _draft.Groups)
@@ -556,6 +561,7 @@ public sealed class SettingsForm : Form
         var header = key == null;
         var row = new Panel { Tag = (object?)key ?? group, BackColor = header ? _pal.Panel2 : _pal.Bg };
         var rowHeight = header ? GroupHeight : KeyHeight;
+        row.Click += (_, __) => StageEdit();
         row.SetBounds(0, top, ListWidth, Pixels(rowHeight));
         if (attach) _rows.Controls.Add(row);
         top += row.Height;
@@ -569,8 +575,7 @@ public sealed class SettingsForm : Form
             var graphics = args.Graphics;
             DrawUtil.InitGraphics(graphics);
             graphics.ScaleTransform(_scale, _scale);
-            var editing = _editGroup == group && _editKey == key;
-            var bottom = !editing && (header
+            var bottom = (header
                 ? group.Keys.Count == 0 || (_collapsed.Contains(group.Id) && _foldGroup != group)
                 : group.Keys.LastOrDefault() == key);
             var card = new RectangleF(.5f, header ? .5f : -12, ListWidth / _scale - 1,
@@ -593,6 +598,10 @@ public sealed class SettingsForm : Form
         UiLabel LabelAt(string title, int left, int width, int yPos, int height, bool bold = false, float size = 14)
         {
             var label = MakeLabel(title, size);
+            label.Click += (_, __) =>
+            {
+                if (label.Cursor == Cursors.Default) StageEdit();
+            };
             label.Kind = UiLabel.Tone.Text;
             label.Bold = bold;
             label.SetBounds(Pixels(left), Pixels(yPos), Pixels(width), Pixels(height));
@@ -603,7 +612,7 @@ public sealed class SettingsForm : Form
         void ActionLabel(string title, int left, int width, Action action, UiLabel.Tone tone,
             bool plus = false, bool bell = false, bool editIcon = false, bool deleteIcon = false)
         {
-            var label = LabelAt(title, left, width, (rowHeight - 32) / 2, 32, plus, plus ? 14 : 13);
+            var label = LabelAt(title, left, width, (rowHeight - 32) / 2, 32, plus, plus ? 14 : 12);
             label.EditIcon = editIcon;
             label.DeleteIcon = deleteIcon;
             if (editIcon || deleteIcon || bell)
@@ -633,23 +642,48 @@ public sealed class SettingsForm : Form
             var amount = "¥" + usage.Remain.ToString("0.00");
             var total = " / " + usage.Total.ToString("0.##");
             var compact = amount.Length + total.Length > 15;
-            var width = RowText(graphics, amount, 0, 0, 103, 23, compact ? 12 : 14, low ? _pal.Orange : _pal.Text,
+            var width = RowText(graphics, amount, 0, 0, 103, 23, compact ? 12 : 13, low ? _pal.Orange : _pal.Text,
                 true);
-            if (width < 101) RowText(graphics, total, width, 0, 106 - width, 23, compact ? 11 : 13, _pal.Muted);
-            RowText(graphics, usage.Pct + "%", 106, 0, 39, 23, 13, _pal.Muted, false, StringAlignment.Far);
+            if (width < 101) RowText(graphics, total, width, 0, 106 - width, 23, 11, _pal.Muted);
+            RowText(graphics, usage.Pct + "%", 106, 0, 39, 23, 12, _pal.Muted, false, StringAlignment.Far);
         };
         _tip.SetToolTip(caption,
             usage.HasData ? $"¥{usage.Remain:0.00} / {usage.Total:0.##} · {usage.Pct}%" : "暂无额度数据");
-        Action edit = () => BeginEdit(group, key);
-        ActionLabel(threshold.HasValue ? "¥" + threshold.Value.ToString("0.##") : "", 561, 82, () =>
+        var editing = attach && _editGroup == group && _editKey == key;
+        var alert = editing && _editingAlert;
+        if (alert)
         {
-            BeginEdit(group, key);
-            _limit?.FocusInput();
-        }, low ? UiLabel.Tone.Orange : threshold.HasValue ? UiLabel.Tone.Green : UiLabel.Tone.Muted, bell: true);
-        ActionLabel("编辑", 653, 34, edit, UiLabel.Tone.Muted, editIcon: true);
+            LabelAt("≤ ¥", 559, 25, (rowHeight - 26) / 2, 26, size: 12);
+            _limit = AddField(row, "提醒金额", 585, 62, 26, threshold?.ToString("0.##") ?? "");
+            _limit.ValueChanged += (_, __) => row.Invalidate();
+            ActionLabel("预览提醒", 650, 82, PreviewAlert, UiLabel.Tone.Green);
+            if (threshold.HasValue)
+                ActionLabel("关闭提醒", 744, 34, () =>
+                {
+                    _limit.Value = "";
+                    StageEdit();
+                }, UiLabel.Tone.Red, deleteIcon: true);
+        }
+        else if (!_adding || !editing)
+        {
+            var tone = low ? UiLabel.Tone.Orange : UiLabel.Tone.Muted;
+            if (!low && threshold.HasValue) tone = UiLabel.Tone.Green;
+            ActionLabel(threshold.HasValue ? "¥" + threshold.Value.ToString("0.##") : "", 561, 82,
+                () => BeginEdit(group, key, alert: true), tone, bell: true);
+        }
+
+        if (editing && !alert)
+        {
+            AddEditor(row, group, key);
+            if (header && !_adding)
+                ActionLabel("删除分组", 744, 34, () => Remove(group, null), UiLabel.Tone.Red, deleteIcon: true);
+            return row;
+        }
+
+        if (!alert) ActionLabel("编辑", 653, 34, () => BeginEdit(group, key), UiLabel.Tone.Muted, editIcon: true);
         if (header)
         {
-            var fold = LabelAt("", 13, 383, 11, 48);
+            var fold = LabelAt("", 13, 383, (rowHeight - 48) / 2, 48);
             fold.Hoverable = true;
             fold.Cursor = Cursors.Hand;
             fold.AccessibleName = group.Name;
@@ -665,13 +699,10 @@ public sealed class SettingsForm : Form
                     new Point(31, 18), new Point(37, 18), new Point(40, 20),
                     new Point(47, 20), new Point(47, 30), new Point(31, 30)
                 });
-                var nameWidth = RowText(graphics, group.Name, 58, 2, 276, 23, 15, _pal.Text, true);
-                var badge = new RectangleF(66 + nameWidth, 4, group.Keys.Count < 10 ? 21 : 29, 20);
-                DrawUtil.FillRound(graphics, badge, 5, _pal.Bg);
-                RowText(graphics, group.Keys.Count.ToString(), badge.X, 4, badge.Width, 20, 13, _pal.Muted, false,
-                    StringAlignment.Center);
-                RowText(graphics, group.BaseUrl, 58, 25, 318, 21, 13, _pal.Muted);
+                RowText(graphics, group.Name, 58, 2, 318, 23, 13, _pal.Text, true);
+                RowText(graphics, group.BaseUrl, 58, 25, 318, 21, 12, _pal.Muted);
             };
+            if (alert) return row;
             ActionLabel("添加密钥", 691, 90, () =>
             {
                 if (!FinishEdit()) return;
@@ -687,15 +718,13 @@ public sealed class SettingsForm : Form
             handle.Cursor = Cursors.SizeNS;
             AttachDrag(handle, row, group, entry);
             var current = entry.Id == _draft.Settings.IconKeyId;
-            var name = LabelAt(entry.Name, 48, 156, 4, rowHeight - 8, current, 15);
-            name.Cursor = Cursors.Hand;
-            name.Click += (_, __) => edit();
+            var name = LabelAt(entry.Name, 48, 156, 4, rowHeight - 8, current, 13);
             if (current)
             {
                 name.PaintText = graphics =>
                 {
-                    var nameWidth = RowText(graphics, entry.Name, 0, 0, 108, 50, 15, _pal.Text, true);
-                    var badge = new RectangleF(nameWidth + 6, 15, 38, 20);
+                    var nameWidth = RowText(graphics, entry.Name, 0, 0, 108, 46, 13, _pal.Text, true);
+                    var badge = new RectangleF(nameWidth + 6, 13, 38, 20);
                     DrawUtil.FillRound(graphics, badge, 5, Color.FromArgb(32, _pal.Green));
                     RowText(graphics, "当前", badge.X, badge.Y, badge.Width, 20, 12, _pal.Green, false,
                         StringAlignment.Center);
@@ -704,6 +733,7 @@ public sealed class SettingsForm : Form
 
             ActionLabel(Storage.MaskSecret(entry.Secret), 214, 182, () =>
             {
+                StageEdit();
                 if (entry.Secret.Length == 0) return;
                 try
                 {
@@ -715,7 +745,7 @@ public sealed class SettingsForm : Form
                     ShowFooterError("剪贴板被占用，请重试");
                 }
             }, UiLabel.Tone.Muted);
-            ActionLabel("删除", 744, 34, () => Remove(group, entry), UiLabel.Tone.Red, deleteIcon: true);
+            if (!alert) ActionLabel("删除密钥", 744, 34, () => Remove(group, entry), UiLabel.Tone.Red, deleteIcon: true);
         }
 
         return row;
@@ -734,7 +764,9 @@ public sealed class SettingsForm : Form
 
         handle.MouseDown += (_, args) =>
         {
-            if (args.Button != MouseButtons.Left || _editGroup != null) return;
+            if (args.Button != MouseButtons.Left) return;
+            StageEdit();
+            if (_editGroup != null || handle.IsDisposed) return;
             target = group.Keys.IndexOf(key);
             handle.Capture = true;
             row.BackColor = _pal.PanelActive;
@@ -797,56 +829,43 @@ public sealed class SettingsForm : Form
     {
         var group = _draft.Groups.Find(item => item.Id == groupId);
         if (group == null) return;
-        BeginEdit(group, group.Keys.Find(item => item.Id == keyId));
-        _limit?.FocusInput();
+        var key = group.Keys.Find(item => item.Id == keyId);
+        if (keyId != null && key == null) return;
+        BeginEdit(group, key, alert: true);
     }
 
-    private void BeginEdit(GroupConfig group, KeyConfig? key, bool adding = false)
+    private void BeginEdit(GroupConfig group, KeyConfig? key, bool adding = false, bool alert = false)
     {
-        if (_editGroup == group && _editKey == key)
-        {
-            _name?.FocusInput();
-            return;
-        }
-
         if (!FinishEdit()) return;
         _editGroup = group;
         _editKey = key;
         _adding = adding;
-        var expanded = _collapsed.Remove(group.Id);
-        RebuildRows(!expanded && !adding);
-        _name?.FocusInput();
+        _editingAlert = alert;
+        if (key != null) _collapsed.Remove(group.Id);
+        RebuildRows(!adding);
+        (_limit ?? _name)?.FocusInput();
     }
 
-    private void AddEditor(GroupConfig group, KeyConfig? key, ref int top)
+    private InputBox AddField(Panel row, string title, int left, int width, int height, string value)
     {
-        var panel = new Panel { BackColor = _pal.Panel, Bounds = new Rectangle(0, top, ListWidth, Pixels(89)) };
-        panel.Paint += (_, args) =>
-        {
-            var graphics = args.Graphics;
-            DrawUtil.InitGraphics(graphics);
-            graphics.ScaleTransform(_scale, _scale);
-            var last = group.Keys.LastOrDefault() == key;
-            var border = new RectangleF(.5f, -12, ListWidth / _scale - 1, panel.Height / _scale + (last ? 11.5f : 24));
-            DrawUtil.DrawRound(graphics, border, 10, _pal.LineStrong);
-        };
-        _rows.Controls.Add(panel);
-        top += Pixels(89);
+        var input = new InputBox { AccessibleName = title, UiScale = _scale, Value = value };
+        input.SetBounds(Pixels(left), (row.Height - Pixels(height)) / 2, Pixels(width), Pixels(height));
+        row.Controls.Add(input);
+        _tip.SetToolTip(input, title);
+        return input;
+    }
 
-        InputBox Field(string title, int left, int width, string value)
+    private void AddEditor(Panel row, GroupConfig group, KeyConfig? key)
+    {
+        if (key == null)
         {
-            var label = MakeLabel(title, 13);
-            label.SetBounds(Pixels(left), Pixels(4), Pixels(width), Pixels(20));
-            var input = new InputBox { Value = value };
-            input.UiScale = _scale;
-            input.SetBounds(Pixels(left), Pixels(28), Pixels(width), Pixels(36));
-            panel.Controls.AddRange(new Control[] { label, input });
-            return input;
+            _name = AddField(row, "分组名称", 13, 126, 30, group.Name);
+            _value = AddField(row, "Base URL", 147, 249, 30, group.BaseUrl);
+            return;
         }
 
-        _name = Field(key == null ? "分组名称" : "密钥名称", 6, 136, key?.Name ?? group.Name);
-        _value = Field(key == null ? "Base URL" : "密钥", 152, 244, key?.Secret ?? group.BaseUrl);
-        _limit = Field("提醒金额 ≤ ¥（留空关闭）", 406, 170, (key == null ? group.AlertLimit : key.AlertLimit)?.ToString() ?? "");
+        _name = AddField(row, "密钥名称", 48, 156, 30, key.Name);
+        _value = AddField(row, "密钥", 214, 182, 30, key.Secret);
         if (key != null)
         {
             _value.PasswordChar = '•';
@@ -860,46 +879,24 @@ public sealed class SettingsForm : Form
             };
             _value.SetMaskPreview(true);
         }
+    }
 
-        void ButtonAt(string title, int left, Action action)
+    private void PreviewAlert()
+    {
+        if (!TryReadLimit(out var limit)) return;
+        if (!limit.HasValue)
         {
-            var button = new FlatButton { Text = title, Small = true };
-            button.SetBounds(Pixels(left), Pixels(28), Pixels(56), Pixels(36));
-            button.Click += (_, __) => action();
-            panel.Controls.Add(button);
+            ShowFooterError("请先填写提醒金额");
+            return;
         }
 
-        if (key == null) ButtonAt("删除", 585, () => Remove(group, null));
-        else
-            ButtonAt("复制", 585, () =>
-            {
-                if (string.IsNullOrWhiteSpace(_value.Value)) return;
-                try
-                {
-                    Clipboard.SetText(_value.Value);
-                    ShowFooterToast("已复制完整密钥");
-                }
-                catch (ExternalException)
-                {
-                    ShowFooterError("剪贴板被占用，请重试");
-                }
-            });
-        var preview = MakeLabel("预览提醒", 12);
-        preview.Kind = UiLabel.Tone.Green;
-        preview.Cursor = Cursors.Hand;
-        preview.SetBounds(Pixels(406), Pixels(65), Pixels(95), Pixels(22));
-        preview.Click += (_, __) =>
-        {
-            if (decimal.TryParse(_limit.Value, out var amount) && amount >= 0)
-                ShowFooterToast("提醒预览 · " + _name.Value + " 余额不足，提醒金额 ¥" + amount);
-            else ShowFooterError("请先填写提醒金额");
-        };
-        panel.Controls.Add(preview);
-        ButtonAt("取消", 648, CancelEdit);
-        ButtonAt("完成", 711, () =>
-        {
-            if (FinishEdit()) RebuildRows(true);
-        });
+        ShowFooterError(null);
+        ShowFooterToast("提醒预览 · " + (_editKey?.Name ?? _editGroup!.Name) + " 余额不足，提醒金额 ¥" + limit);
+    }
+
+    private void StageEdit()
+    {
+        if (_editGroup != null && FinishEdit()) RebuildRows(true);
     }
 
     private void CancelEdit()
@@ -910,17 +907,15 @@ public sealed class SettingsForm : Form
             else _editGroup.Keys.Remove(_editKey);
         }
 
+        _changedRow = (object?)_editKey ?? _editGroup;
         _editGroup = null;
         ShowFooterError(null);
         RebuildRows(!_adding);
     }
 
-    private bool FinishEdit()
+    private bool TryReadLimit(out decimal? limit)
     {
-        if (_editGroup == null) return true;
-        var name = _name!.Value.Trim();
-        var value = _value!.Value.Trim();
-        decimal? limit = null;
+        limit = null;
         if (_limit!.Value.Trim().Length > 0)
         {
             if (!decimal.TryParse(_limit.Value.Trim(), System.Globalization.NumberStyles.AllowDecimalPoint,
@@ -934,22 +929,52 @@ public sealed class SettingsForm : Form
             limit = parsed;
         }
 
-        _changedRow = (object?)_editKey ?? _editGroup;
-        if (_editKey != null)
+        return true;
+    }
+
+    private bool FinishEdit()
+    {
+        if (_editGroup == null) return true;
+        if (_editingAlert)
         {
-            _editKey.Name = name;
-            _editKey.Secret = value;
-            _editKey.AlertLimit = limit;
+            if (!TryReadLimit(out var limit)) return false;
+            if (_editKey != null)
+            {
+                _dirty |= _editKey.AlertLimit != limit;
+                _editKey.AlertLimit = limit;
+            }
+            else
+            {
+                _dirty |= _editGroup.AlertLimit != limit;
+                _editGroup.AlertLimit = limit;
+            }
         }
         else
         {
-            _editGroup.Name = name;
-            _editGroup.BaseUrl = value;
-            _editGroup.AlertLimit = limit;
+            var name = _name!.Value.Trim();
+            var value = _value!.Value.Trim();
+            if (name.Length == 0 || value.Length == 0)
+            {
+                ShowFooterError(_editKey == null ? "请填写分组名称和 Base URL" : "请填写密钥名称和密钥");
+                return false;
+            }
+
+            if (_editKey != null)
+            {
+                _dirty |= _adding || _editKey.Name != name || _editKey.Secret != value;
+                _editKey.Name = name;
+                _editKey.Secret = value;
+            }
+            else
+            {
+                _dirty |= _adding || _editGroup.Name != name || _editGroup.BaseUrl != value;
+                _editGroup.Name = name;
+                _editGroup.BaseUrl = value;
+            }
         }
 
+        _changedRow = (object?)_editKey ?? _editGroup;
         _editGroup = null;
-        _dirty = true;
         ShowFooterError(null);
         return true;
     }
@@ -1073,21 +1098,6 @@ public sealed class SettingsForm : Form
         return 0;
     }
 
-    private static string IntervalText(int idx)
-    {
-        var iv = Storage.Intervals[idx];
-        if (iv == 60) return "每 1 小时";
-        if (iv == 120) return "每 2 小时";
-        return "每 " + iv + " 分钟";
-    }
-
-    private static string[] IntervalLabels()
-    {
-        var labels = new string[Storage.Intervals.Length];
-        for (var i = 0; i < labels.Length; i++) labels[i] = IntervalText(i);
-        return labels;
-    }
-
     /// <summary>托盘图标分段按钮的 16px 预览图标：应用图标取嵌入资源，环形百分比复用托盘同款画法</summary>
     private static Bitmap?[] BuildTrayIconSegIcons()
     {
@@ -1155,6 +1165,13 @@ public sealed class SettingsForm : Form
         if (string.IsNullOrEmpty(_draft.Settings.IconKeyId) || !ids.Contains(_draft.Settings.IconKeyId!))
             _draft.Settings.IconKeyId = allKeys.Count > 0 ? allKeys[0].Id : null;
 
+        var changeStartup = _initialAutoStart != _autoStartToggle.Checked;
+        if (changeStartup && !Startup.SetEnabled(_autoStartToggle.Checked, out var error))
+        {
+            ShowFooterError(error ?? "开机自启设置失败");
+            return;
+        }
+
         AppState saved;
         try
         {
@@ -1167,7 +1184,10 @@ public sealed class SettingsForm : Form
         }
         catch (Exception ex)
         {
-            ShowFooterError("保存失败：" + ex.Message);
+            var message = "保存失败：" + ex.Message;
+            if (changeStartup && !Startup.SetEnabled(_initialAutoStart, out var rollbackError))
+                message += "，恢复开机自启失败：" + rollbackError;
+            ShowFooterError(message);
             return;
         }
 
@@ -1399,9 +1419,6 @@ public sealed class SettingsForm : Form
         public ButtonKind Kind = ButtonKind.Normal;
 
         /// <summary>小号按钮（原型 .set-btn.sm：高 28 / 圆角 5 / 12.5px 文字）</summary>
-        public bool Small;
-
-
         private bool _hover;
 
         public FlatButton()
@@ -1472,8 +1489,7 @@ public sealed class SettingsForm : Form
             }
 
             if (!Enabled) fore = Color.FromArgb(110, fore);
-            if (Small) fontSize = 14f;
-            var radius = Small ? 5f : 6f;
+            const float radius = 6f;
 
             var rect = new RectangleF(0.5f, 0.5f, LogicalWidth - 1, LogicalHeight - 1);
             if (back.A > 0) DrawUtil.FillRound(g, rect, radius, back);
@@ -1502,7 +1518,7 @@ public sealed class SettingsForm : Form
 
         private readonly ToolStripDropDown _menu = new()
         {
-            AutoSize = false, Padding = new Padding(5), LayoutStyle = ToolStripLayoutStyle.VerticalStackWithOverflow,
+            AutoSize = false, Padding = new Padding(5), LayoutStyle = ToolStripLayoutStyle.Flow,
             CanOverflow = false, DropShadowEnabled = true,
         };
 
@@ -1519,6 +1535,9 @@ public sealed class SettingsForm : Form
             Cursor = Cursors.Hand;
             TabStop = true;
             AccessibleName = "采样间隔";
+            var layout = (FlowLayoutSettings)_menu.LayoutSettings;
+            layout.FlowDirection = FlowDirection.TopDown;
+            layout.WrapContents = false;
             _menu.Renderer = new IntervalRenderer(this);
             _menu.Opened += (_, __) => AnimateArrow();
             _menu.Closing += (_, args) => _closingOnClick =
@@ -1631,7 +1650,12 @@ public sealed class SettingsForm : Form
         {
             _menu.BackColor = Pal.Panel;
             _menu.Opacity = SystemInformation.IsMenuAnimationEnabled ? .45 : 1;
-            _menu.Show(this, new Point(0, Height + Pixels(5)));
+            LayoutMenu();
+            var work = Screen.FromControl(this).WorkingArea;
+            var point = PointToScreen(new Point(0, Height + Pixels(5)));
+            if (point.Y + _menu.Height > work.Bottom)
+                point.Y = Math.Max(work.Top, point.Y - Height - Pixels(10) - _menu.Height);
+            _menu.Show(point);
         }
 
         protected override void Dispose(bool disposing)
@@ -1688,6 +1712,7 @@ public sealed class SettingsForm : Form
                 var palette = _owner.Pal;
                 var selected = _owner._menu.Items.IndexOf(item) == _owner.SelectedIndex;
                 var graphics = args.Graphics;
+                var state = graphics.Save();
                 _owner.BeginPaint(graphics);
                 var bounds = new RectangleF(0, 0, item.Width / _owner.UiScale, item.Height / _owner.UiScale);
                 if (selected || item.Selected)
@@ -1695,6 +1720,7 @@ public sealed class SettingsForm : Form
                         selected ? Color.FromArgb(32, palette.Green) : palette.PanelActive);
                 if (selected) UiIcons.DrawCheck(graphics, bounds.Width - 14, 16, 21, palette.Green);
                 DrawLabel(graphics, item.Text, selected ? palette.Green : palette.Text, 8, selected);
+                graphics.Restore(state);
             }
 
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs args)
@@ -1997,7 +2023,7 @@ public sealed class SettingsForm : Form
             _box.BorderStyle = BorderStyle.None;
             _box.AutoSize = false;
             _box.Multiline = false;
-            _box.Font = DrawUtil.Font(15f);
+            _box.Font = DrawUtil.Font(13f);
             _box.TextChanged += (_, __) =>
             {
                 UpdateMaskOverlay();
@@ -2062,7 +2088,7 @@ public sealed class SettingsForm : Form
             set
             {
                 _mono = value;
-                _box.Font = _mono ? MonoFont(15f) : DrawUtil.Font(15f);
+                _box.Font = _mono ? MonoFont(13f) : DrawUtil.Font(13f);
                 LayoutBox();
             }
         }
@@ -2171,14 +2197,14 @@ public sealed class SettingsForm : Form
 
         private void LayoutBox()
         {
-            if (Math.Abs(_box.Font.Size - 15 * UiScale) > .05f)
-                _box.Font = _mono ? MonoFont(15 * UiScale) : DrawUtil.Font(15 * UiScale);
+            var size = (Width <= Pixels(64) ? 12 : 13) * UiScale;
+            if (Math.Abs(_box.Font.Size - size) > .05f)
+                _box.Font = _mono ? MonoFont(size) : DrawUtil.Font(size);
             var h = _box.PreferredHeight;
             // 原型 input 文字垂直居中；TextBox 的 PreferredHeight 含底部余量，上移 2px 对齐
             var y = Math.Max(1, (Height - h) / 2 - 2);
-            // 左右各 11px：对齐原型 1px 边框 + 10px 内边距；内嵌眼睛按钮时右侧再预留 30px
             var rightReserve = _eyeShown ? 30 : 0;
-            _box.SetBounds(Pixels(11), y, Math.Max(10, Width - Pixels(22 + rightReserve)), h);
+            _box.SetBounds(Pixels(6), y, Math.Max(10, Width - Pixels(12 + rightReserve)), h);
             _eye.SetBounds(Width - Pixels(32), (Height - Pixels(28)) / 2, Pixels(28), Pixels(28));
         }
 
@@ -2195,12 +2221,12 @@ public sealed class SettingsForm : Form
             // 失焦掩码预览：前 6 位 + 圆点 + 后 4 位（长度不足 10 全圆点）
             var masked = Storage.MaskSecret(_box.Text);
             var rightReserve = _eyeShown ? 30 : 0;
-            using var font = _mono ? MonoFont(15f) : DrawUtil.Font(15f);
+            using var font = _mono ? MonoFont(13f) : DrawUtil.Font(13f);
             using var brush = new SolidBrush(masked.Length == 0 ? Pal.Muted : Pal.Text);
             using var sf = DrawUtil.Typo();
             sf.LineAlignment = StringAlignment.Center;
             g.DrawString(masked, font, brush,
-                new RectangleF(11, 0, Math.Max(1, LogicalWidth - 22 - rightReserve), LogicalHeight),
+                new RectangleF(6, 0, Math.Max(1, LogicalWidth - 12 - rightReserve), LogicalHeight),
                 sf);
         }
 
