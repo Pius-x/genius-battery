@@ -344,6 +344,8 @@ public sealed class SettingsForm : Form
         _summary.Kind = UiLabel.Tone.Text;
         Place(_summary, 25, 180, 98, 38);
         Place(_alertSummary, 130, 183, 110, 32);
+        var legend = new UiLabel { PaintText = graphics => UiIcons.DrawQuotaLegend(graphics, 0, 16, _pal) };
+        Place(legend, 252, 183, 300, 32);
         _alertSummary.Click += (_, __) =>
         {
             foreach (var group in _draft.Groups)
@@ -588,11 +590,6 @@ public sealed class SettingsForm : Form
                 using var divider = new Pen(_pal.Line);
                 graphics.DrawLine(divider, 1, .5f, card.Right, .5f);
             }
-
-            var preview = threshold;
-            if (_editGroup == group && _editKey == key && _limit != null)
-                preview = decimal.TryParse(_limit.Value, out var amount) && amount >= 0 ? amount : null;
-            UiIcons.DrawQuota(graphics, new RectangleF(406, rowHeight / 2 + 10, 145, 3), usage, preview, _pal);
         };
 
         UiLabel LabelAt(string title, int left, int width, int yPos, int height, bool bold = false, float size = 14)
@@ -630,9 +627,13 @@ public sealed class SettingsForm : Form
             label.Click += (_, __) => action();
         }
 
-        var caption = LabelAt("", 406, 145, rowHeight / 2 - 19, 23);
+        var caption = LabelAt("", 406, 145, rowHeight / 2 - 19, 39);
         caption.PaintText = graphics =>
         {
+            var preview = threshold;
+            if (_editGroup == group && _editKey == key && _limit != null)
+                preview = decimal.TryParse(_limit.Value, out var entered) && entered >= 0 ? entered : null;
+            UiIcons.DrawQuota(graphics, new RectangleF(0, 29, 145, 5), usage, preview, _pal);
             if (!usage.HasData)
             {
                 RowText(graphics, "暂无额度数据", 0, 0, 145, 23, 13, _pal.Muted);
@@ -648,14 +649,14 @@ public sealed class SettingsForm : Form
             RowText(graphics, usage.Pct + "%", 106, 0, 39, 23, 12, _pal.Muted, false, StringAlignment.Far);
         };
         _tip.SetToolTip(caption,
-            usage.HasData ? $"¥{usage.Remain:0.00} / {usage.Total:0.##} · {usage.Pct}%" : "暂无额度数据");
+            usage.HasData ? $"¥{usage.Remain:0.00} / {usage.Total:0.##} · {usage.Pct}% · {usage.TodayText}" : "暂无额度数据");
         var editing = attach && _editGroup == group && _editKey == key;
         var alert = editing && _editingAlert;
         if (alert)
         {
             LabelAt("≤ ¥", 559, 25, (rowHeight - 26) / 2, 26, size: 12);
             _limit = AddField(row, "提醒金额", 585, 62, 26, threshold?.ToString("0.##") ?? "");
-            _limit.ValueChanged += (_, __) => row.Invalidate();
+            _limit.ValueChanged += (_, __) => caption.Invalidate();
             ActionLabel("预览提醒", 650, 82, PreviewAlert, UiLabel.Tone.Green);
             if (threshold.HasValue)
                 ActionLabel("关闭提醒", 744, 34, () =>

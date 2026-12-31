@@ -17,20 +17,53 @@ public static class UiIcons
     internal static void DrawQuota(Graphics graphics, RectangleF bounds, UsageTotal usage, decimal? limit,
         Palette palette)
     {
-        DrawUtil.FillRound(graphics, bounds, 1.5f, palette.LineStrong);
+        var radius = bounds.Height / 2;
+        DrawUtil.FillRound(graphics, bounds, radius, palette.QuotaUsed);
         if (!usage.HasData) return;
         var width = (float)MathCompat.Clamp(usage.Remain / usage.Total, 0, 1) * bounds.Width;
+        var todayWidth = (float)(usage.TodayInQuota / usage.Total) * bounds.Width;
+        using var path = DrawUtil.RoundRect(bounds, radius);
+        var state = graphics.Save();
+        graphics.SetClip(path, CombineMode.Intersect);
+        if (todayWidth > 0)
+        {
+            using var today = new SolidBrush(palette.QuotaToday);
+            graphics.FillRectangle(today, bounds.Right - width - todayWidth, bounds.Y, todayWidth, bounds.Height);
+        }
+
         if (width > 0)
         {
             var fill = Algorithms.IsLow(usage, limit) ? palette.Orange : palette.Tier(usage.Pct);
-            DrawUtil.FillRound(graphics, new RectangleF(bounds.Right - width, bounds.Y, width, bounds.Height),
-                Math.Min(1.5f, width / 2), fill);
+            using var balance = new SolidBrush(fill);
+            graphics.FillRectangle(balance, bounds.Right - width, bounds.Y, width, bounds.Height);
         }
 
+        graphics.Restore(state);
         if (limit == null) return;
         var mark = bounds.Right - bounds.Width * (float)MathCompat.Clamp((double)limit.Value / usage.Total, 0, 1);
         using var pen = new Pen(palette.Orange, 1.2f);
         graphics.DrawLine(pen, mark, bounds.Y - 4, mark, bounds.Bottom + 4);
+    }
+
+    internal static void DrawQuotaLegend(Graphics graphics, float left, float center, Palette palette)
+    {
+        using var font = DrawUtil.Font(12);
+        using var ink = new SolidBrush(palette.Muted);
+        using var format = DrawUtil.Typo();
+        format.LineAlignment = StringAlignment.Center;
+
+        void Segment(float offset, string label, Color color)
+        {
+            DrawUtil.FillRound(graphics, new RectangleF(left + offset, center - 2.5f, 13, 5), 2, color);
+            graphics.DrawString(label, font, ink, left + offset + 18, center, format);
+        }
+
+        Segment(0, "此前已用", palette.QuotaUsed);
+        Segment(88, "今日消耗", palette.QuotaToday);
+        Segment(176, "余额", palette.Green);
+        using var mark = new Pen(palette.Orange, 1.5f);
+        graphics.DrawLine(mark, left + 241, center - 6, left + 241, center + 6);
+        graphics.DrawString("提醒线", font, ink, left + 249, center, format);
     }
 
     internal static void DrawCopy(Graphics graphics, float centerX, float centerY, Color color)

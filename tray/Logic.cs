@@ -128,6 +128,10 @@ public sealed record ActionState(IconKind Kind, string IconText, int ArcPct, int
 /// <summary>全部密钥总剩余额度汇总（口径同扩展设置页：有有效总额的密钥才计入）</summary>
 public readonly record struct UsageTotal(double Remain, double Total, bool HasData)
 {
+    internal double? Today { get; init; }
+    internal double TodayInQuota { get; init; }
+    internal string TodayText => Today.HasValue ? $"今日 ¥{Today.Value:0.00}" : "今日 —";
+
     public int Pct => Total > 0
         ? MathCompat.Clamp((int)Math.Round(Remain / Total * 100, MidpointRounding.AwayFromZero), 0, 100)
         : 0;
@@ -185,22 +189,34 @@ public static class Algorithms
     public static UsageTotal SumUsage(AppState state, IEnumerable<KeyConfig> keys)
     {
         double remain = 0, total = 0;
+        double? today = null;
+        double todayInQuota = 0;
         foreach (var key in keys)
         {
             if (!state.Latest.TryGetValue(key.Id, out var record)) continue;
             var usage = UsageOf(record);
             remain += usage.Remain;
             total += usage.Total;
+            if (usage.Today.HasValue) today = (today ?? 0) + usage.Today.Value;
+            todayInQuota += usage.TodayInQuota;
         }
 
-        return new UsageTotal(remain, total, total > 0);
+        return new UsageTotal(remain, total, total > 0) { Today = today, TodayInQuota = todayInQuota };
     }
 
     public static UsageTotal UsageOf(LatestRecord? record)
     {
         if (record?.Total is not double total || total <= 0) return default;
         var balance = record.Exhausted ? 0 : Math.Max(0, record.Remain ?? (total - (record.Used ?? 0)));
-        return new UsageTotal(balance, total, true);
+        double? today = null;
+        if (record.Day == LocalDayKey(DateTime.Today) && record.Today is double spent && spent >= 0)
+            today = spent;
+        // 同日重置会保留累计消耗，逐个密钥截取灰段，避免占用其他密钥的历史用量。
+        return new UsageTotal(balance, total, true)
+        {
+            Today = today,
+            TodayInQuota = Math.Min(today ?? 0, Math.Max(0, total - balance))
+        };
     }
 
     public static bool IsLow(UsageTotal usage, decimal? limit) =>

@@ -8,16 +8,21 @@ public sealed class Palette
 {
     public Color Bg, Panel, Panel2, HeadBg, ChartBg, PanelActive, Line, LineStrong;
     public Color Text, Muted;
+    internal Color QuotaUsed, QuotaToday;
     public Color Green, Orange, Red, Blue;
     public Color Grid, Tick, Unit, TipBg, TipBorder, BarDim;
+
     public Color ErrBg, ErrBorder, ErrText, WarnBg, WarnBorder, WarnText;
+
     // 任务栏监控组件底色（比面板略浅，贴合任务栏视觉）
     public Color WidgetBg, WidgetHoverBg;
+
     // 窗口 1px 外框（避免与其它深色窗口糊在一起）与内圈极淡高光
     public Color WinBorder;
     public Color WinGlow;
 
     public static Color Hex(string hex) => ColorTranslator.FromHtml(hex);
+
     public static Color Rgba(double r, double g, double b, double a) =>
         Color.FromArgb((int)Math.Round(a * 255), (int)r, (int)g, (int)b);
 
@@ -27,14 +32,16 @@ public sealed class Palette
     public static Palette Dark => _dark ??= new Palette
     {
         // 提亮一档的深色主题（对齐 prototype/tray-v3.html）：面板 #26282e / 卡片 #202227 / 控件 #30333a
-        Bg = Hex("#202227"),           // 卡片底色
-        Panel = Hex("#26282e"),        // 窗口底色
-        Panel2 = Hex("#30333a"),       // 控件 / 输入框 / 列表项
+        Bg = Hex("#202227"), // 卡片底色
+        Panel = Hex("#26282e"), // 窗口底色
+        Panel2 = Hex("#30333a"), // 控件 / 输入框 / 列表项
         HeadBg = Hex("#26282e"),
-        ChartBg = Hex("#202227"),      // 图表卡片底（与卡片同色）
+        ChartBg = Hex("#202227"), // 图表卡片底（与卡片同色）
         PanelActive = Hex("#3b3f48"),
         Line = Hex("#383c45"),
         LineStrong = Hex("#505662"),
+        QuotaUsed = Hex("#51565f"),
+        QuotaToday = Hex("#899099"),
         Text = Hex("#f1f2f4"),
         Muted = Hex("#969ca7"),
         Green = Hex("#3ddc97"),
@@ -61,14 +68,16 @@ public sealed class Palette
 
     public static Palette Light => _light ??= new Palette
     {
-        Bg = Hex("#f0f2f5"),           // 卡片底色
-        Panel = Hex("#f7f8fa"),        // 窗口底色
+        Bg = Hex("#f0f2f5"), // 卡片底色
+        Panel = Hex("#f7f8fa"), // 窗口底色
         Panel2 = Hex("#ebedf1"),
         HeadBg = Hex("#f7f8fa"),
         ChartBg = Hex("#f0f2f5"),
         PanelActive = Hex("#dfe3e9"),
         Line = Hex("#e2e5ea"),
         LineStrong = Hex("#c2c8d2"),
+        QuotaUsed = Hex("#d4d9df"),
+        QuotaToday = Hex("#929aa5"),
         Text = Hex("#1a1c20"),
         Muted = Hex("#6a717c"),
         Green = Hex("#10a36d"),
@@ -107,6 +116,7 @@ public sealed class Palette
         {
             // 读取失败按浅色处理
         }
+
         return true;
     }
 
@@ -124,6 +134,7 @@ public sealed class Palette
         {
             // 读取失败时退回应用主题
         }
+
         return IsSystemLight();
     }
 

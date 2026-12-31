@@ -395,6 +395,20 @@ internal static class SelfTest
         Eq(Math.Round(u.Total, 2), 1202.0, "sumUsage: total");
         Eq(Math.Round(u.Remain, 2), 465.6, "sumUsage: remain");
         Eq(u.Pct, 39, "sumUsage: pct");
+        Eq(u.Today.HasValue, false, "未采样今日消耗时不显示零");
+        var day = Algorithms.LocalDayKey(DateTime.Today);
+        state.Latest["a"].Day = day;
+        state.Latest["a"].Today = 210;
+        state.Latest["b"].Day = day;
+        state.Latest["b"].Today = 12;
+        state.Latest["c"].Day = Algorithms.LocalDayKey(DateTime.Today.AddDays(-1));
+        state.Latest["c"].Today = 30;
+        var group = Algorithms.SumUsage(state);
+        Eq(group.Today, (double?)222, "累计当日消耗保留重置前金额，排除昨日数据");
+        Eq(Math.Round(group.TodayInQuota, 2), 197.4, "按密钥限制灰段宽度，用尽后仍显示今日消耗");
+        Eq(Algorithms.UsageOf(state.Latest["c"]).TodayInQuota, 0d, "过期采样无今日灰段");
+        state.Latest["a"].Today = 0;
+        Eq(Algorithms.UsageOf(state.Latest["a"]).Today, (double?)0, "零消耗与无数据分开");
 
         var none = Algorithms.SumUsage(new AppState());
         Eq(none.HasData, false, "sumUsage: 无数据 hasData=false");

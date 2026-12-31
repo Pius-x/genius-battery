@@ -1577,7 +1577,9 @@ public sealed class DashboardForm : Form
         _settingsRect = new RectangleF(PadX, WinH - FooterH + (FooterH - 30) / 2f, 30, 30);
 
         _flyoutRect = new RectangleF(WinW - 1f - FlyoutW, 1, FlyoutW, WinH - 2);
-        _localList = new RectangleF(12, ListTop, FlyoutW - 24, _flyoutRect.Height - ListTop - 12 - ManageRect.Height);
+        var legendHeight = _alertsOnly ? 0 : 32;
+        _localList = new RectangleF(12, ListTop, FlyoutW - 24,
+            _flyoutRect.Height - ListTop - 12 - ManageRect.Height - legendHeight);
         _listRect = _localList;
         _listRect.Offset(_flyoutRect.Location);
     }
@@ -2184,6 +2186,7 @@ public sealed class DashboardForm : Form
         if (!_alertsOnly)
         {
             var footer = ManageRect;
+            UiIcons.DrawQuotaLegend(g, 29, footer.Top - 20, _pal);
             using var separator = new Pen(_pal.Line);
             using var actionInk = new SolidBrush(_pal.Green);
             using var actionFont = DrawUtil.Font(13f, FontStyle.Bold);
@@ -2269,11 +2272,16 @@ public sealed class DashboardForm : Form
                 }
 
                 using var detailInk = new SolidBrush(copy ? _pal.Green : _pal.Muted);
-                g.DrawString(detail, fSmall, detailInk, new RectangleF(row.X + 12, row.Y + 31, 228, 27), sfName);
+                var detailWidth = _alertsOnly ? 228 : 144;
+                g.DrawString(detail, fSmall, detailInk, new RectangleF(row.X + 12, row.Y + 31, detailWidth, 27),
+                    sfName);
+                if (!_alertsOnly && usage.HasData)
+                    g.DrawString(usage.TodayText, fSmall, bMutedRow,
+                        new RectangleF(bounds.Right + 2, row.Y + 31, row.Right - bounds.Right - 59, 27), sfVal);
                 if (usage.HasData)
                     g.DrawString(usage.Pct + "%", fSmall, bMutedRow,
                         new RectangleF(row.Right - 65, row.Y + 31, 53, 27), sfVal);
-                UiIcons.DrawQuota(g, new RectangleF(row.X + 10, row.Bottom - 10, row.Width - 22, 3), usage, limit,
+                UiIcons.DrawQuota(g, new RectangleF(row.X + 10, row.Bottom - 12, row.Width - 22, 5), usage, limit,
                     _pal);
             }
         }
