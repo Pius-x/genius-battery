@@ -62,9 +62,9 @@ public sealed class SettingsForm : Form
     private readonly SelectBox _intervalSelect = new() { Placeholder = "每 10 分钟" };
     private readonly SegmentedControl _themeSeg = new();
     private readonly SegmentedControl _trayIconSeg = new();
-    private readonly CheckChip _widgetPct = new() { Text = "剩余百分比" };
+    private readonly CheckChip _widgetPct = new() { Text = "剩余比例" };
     private readonly CheckChip _widgetToday = new() { Text = "今日消耗" };
-    private readonly CheckChip _widgetCurve = new() { Text = "曲线展示" };
+    private readonly CheckChip _widgetCurve = new() { Text = "消耗曲线" };
     private readonly ToggleSwitch _autoStartToggle = new();
 
     private readonly UiLabel _btnAddGroup = new()
@@ -147,7 +147,7 @@ public sealed class SettingsForm : Form
         ForeColor = _pal.Text;
         ApplyPaletteTree(this);
         RefreshFooterHint();
-        _rows.BackColor = _pal.Panel;
+        _viewport.BackColor = _rows.BackColor = _pal.Panel;
         foreach (Control row in _rows.Controls)
             row.BackColor = row.Tag is GroupConfig ? _pal.Panel2 : row.Tag is KeyConfig ? _pal.Bg : _pal.Panel;
         Invalidate(true);
@@ -281,7 +281,8 @@ public sealed class SettingsForm : Form
         BuildFooter();
     }
 
-    private readonly Panel _rows = new() { AutoScroll = true };
+    private readonly Panel _viewport = new() { AutoScroll = true };
+    private readonly Panel _rows = new();
     private readonly HashSet<string> _collapsed = new();
     private readonly System.Windows.Forms.Timer _foldTimer = new() { Interval = 15 };
     private readonly Stopwatch _foldClock = new();
@@ -311,16 +312,16 @@ public sealed class SettingsForm : Form
         _trayIconSeg.Icons = BuildTrayIconSegIcons();
         Place(MakeLabel("主题", 14), 24, 78, 64);
         Place(_themeSeg, 95, 78, 230);
-        Place(MakeLabel("采样间隔", 14), 390, 78, 75);
-        Place(_intervalSelect, 478, 79, 124, 32);
-        Place(MakeLabel("开机自启", 14), 694, 78, 78);
-        Place(_autoStartToggle, 777, 83, 42, 24);
+        Place(MakeLabel("采样间隔", 14), 476, 78, 65);
+        Place(_intervalSelect, 544, 79, 126, 32);
+        Place(MakeLabel("开机自启", 14), 717, 78, 65);
+        Place(_autoStartToggle, 785, 85, 34, 20);
         Place(MakeLabel("托盘图标", 14), 24, 125, 68);
         Place(_trayIconSeg, 95, 125, 252);
-        Place(MakeLabel("任务栏组件", 14), 390, 125, 86);
-        Place(_widgetPct, 478, 125, 124);
-        Place(_widgetToday, 610, 125, 101);
-        Place(_widgetCurve, 719, 125, 101);
+        Place(MakeLabel("任务栏组件", 14), 476, 125, 78);
+        Place(_widgetPct, 558, 127, 82, 29);
+        Place(_widgetToday, 649, 127, 82, 29);
+        Place(_widgetCurve, 740, 127, 82, 29);
         _summary.Text = "分组与密钥";
         _summary.Kind = UiLabel.Tone.Text;
         Place(_summary, 25, 180, 98, 38);
@@ -354,7 +355,8 @@ public sealed class SettingsForm : Form
             _draft.Groups.Add(group);
             BeginEdit(group, null, true);
         };
-        Place(_rows, BodyPadX + 1, 235, WinW - BodyPadX - 2, FooterTop - 247);
+        Place(_viewport, BodyPadX + 1, 235, WinW - BodyPadX - 2, FooterTop - 247);
+        _viewport.Controls.Add(_rows);
         _intervalSelect.SelectedIndexChanged += index =>
         {
             if (index < 0 || index >= Storage.Intervals.Length) return;
@@ -408,7 +410,7 @@ public sealed class SettingsForm : Form
         if (_strip == null)
         {
             _foldGroup = group;
-            var height = Math.Min(_rows.Height, group.Keys.Count * Pixels(KeyHeight));
+            var height = Math.Min(_viewport.Height, group.Keys.Count * Pixels(KeyHeight));
             _strip = new FoldStrip(ListWidth, height) { Progress = expanding ? 0 : 1 };
             using (var graphics = Graphics.FromImage(_strip.Image)) graphics.Clear(_pal.Panel);
             var top = 0;
@@ -456,15 +458,16 @@ public sealed class SettingsForm : Form
 
         _strip.Height = height;
         _strip.Invalidate();
-        _rows.AutoScrollMinSize = new Size(0, _rows.AutoScrollMinSize.Height + delta);
+        _rows.Height += delta;
         _rows.ResumeLayout(true);
     }
 
     private void RebuildRows(bool reuse = false, bool startingFold = false)
     {
-        var batch = _rows.IsHandleCreated && _rows.Visible;
+        var offset = -_viewport.AutoScrollPosition.Y;
+        var batch = _viewport.IsHandleCreated && _viewport.Visible;
         const int setRedraw = 0x000B;
-        if (batch) SendMessage(_rows.Handle, setRedraw, IntPtr.Zero, IntPtr.Zero);
+        if (batch) SendMessage(_viewport.Handle, setRedraw, IntPtr.Zero, IntPtr.Zero);
         try
         {
             if (!startingFold && _strip != null)
@@ -476,22 +479,23 @@ public sealed class SettingsForm : Form
             }
 
             LayoutRows(reuse);
+            var maxOffset = Math.Max(0, _rows.Height - _viewport.ClientSize.Height);
+            _viewport.AutoScrollPosition = new Point(0, Math.Min(offset, maxOffset));
+            if (_name != null) _viewport.ScrollControlIntoView(_name.Parent!);
         }
         finally
         {
             if (batch)
             {
-                SendMessage(_rows.Handle, setRedraw, (IntPtr)1, IntPtr.Zero);
-                _rows.Invalidate(true);
+                SendMessage(_viewport.Handle, setRedraw, (IntPtr)1, IntPtr.Zero);
+                _viewport.Invalidate(true);
             }
         }
     }
 
     private void LayoutRows(bool reuse)
     {
-        var offset = -_rows.AutoScrollPosition.Y;
         _rows.SuspendLayout();
-        _rows.AutoScrollPosition = Point.Empty;
         var existing = new Dictionary<object, Panel>();
         foreach (var row in _rows.Controls.OfType<Panel>().ToArray())
         {
@@ -530,6 +534,7 @@ public sealed class SettingsForm : Form
 
         foreach (var group in _draft.Groups)
         {
+            if (top > 0) top += Pixels(10);
             PlaceRow(group, null);
             if (group == _foldGroup && _strip != null)
             {
@@ -539,15 +544,11 @@ public sealed class SettingsForm : Form
             else if (!_collapsed.Contains(group.Id))
                 foreach (var key in group.Keys)
                     PlaceRow(group, key);
-
-            top += Pixels(10);
         }
 
-        _rows.AutoScrollMinSize = new Size(0, top);
+        _rows.Size = new Size(ListWidth, top);
         foreach (var removed in existing.Values) removed.Dispose();
         _rows.ResumeLayout(true);
-        _rows.AutoScrollPosition = new Point(0, offset);
-        if (_name != null) _rows.ScrollControlIntoView(_name.Parent!);
     }
 
     private Panel AddRow(GroupConfig group, KeyConfig? key, ref int top, bool attach = true)
@@ -742,9 +743,10 @@ public sealed class SettingsForm : Form
         {
             if (target < 0) return;
             var point = _rows.PointToClient(handle.PointToScreen(args.Location));
-            var scroll = -_rows.AutoScrollPosition.Y;
-            if (point.Y < 16 || point.Y > _rows.Height - 16)
-                _rows.AutoScrollPosition = new Point(0, Math.Max(0, scroll + (point.Y < 16 ? -16 : 16)));
+            var scroll = -_viewport.AutoScrollPosition.Y;
+            var visibleY = point.Y - scroll;
+            if (visibleY < 16 || visibleY > _viewport.Height - 16)
+                _viewport.AutoScrollPosition = new Point(0, Math.Max(0, scroll + (visibleY < 16 ? -16 : 16)));
             var delta = (int)Math.Round((point.Y - row.Top - row.Height / 2.0) / row.Height);
             target = MathCompat.Clamp(group.Keys.IndexOf(key) + delta, 0, group.Keys.Count - 1);
             ClearMarker();
@@ -1840,7 +1842,6 @@ public sealed class SettingsForm : Form
         }
     }
 
-    /// <summary>自绘复选方块（设置页「组件样式」：剩余百分比 / 今日消耗 / 曲线展示）</summary>
     private sealed class CheckChip : ThemedControl
     {
         public event EventHandler? CheckedChanged;
@@ -1892,39 +1893,23 @@ public sealed class SettingsForm : Form
             var g = e.Graphics;
             BeginPaint(g);
             g.Clear(ParentBg(this, Pal.Panel));
-            using var font = DrawUtil.Font(14f, Checked ? FontStyle.Bold : FontStyle.Regular);
-            var chipWidth = LogicalWidth;
-            var chip = new RectangleF(0.5f, 0.5f, chipWidth - 1f, LogicalHeight - 1f);
-            DrawUtil.FillRound(g, chip, 7f, Pal.Panel2);
-            if (_hover) DrawUtil.FillRound(g, chip, 7f, Color.FromArgb(14, Pal.Text));
-            DrawUtil.DrawRound(g, chip, 7f, Checked ? Pal.Green : Pal.LineStrong, 1f);
-
-            var box = new RectangleF(8f, (LogicalHeight - 15f) / 2f, 15f, 15f);
+            using var font = DrawUtil.Font(14f);
+            var box = new RectangleF(.5f, (LogicalHeight - 16f) / 2f, 16f, 16f);
             if (Checked)
             {
                 DrawUtil.FillRound(g, box, 4f, Pal.Green);
-                using var pen = new Pen(Color.FromArgb(235, 16, 36, 26), 1.8f)
-                {
-                    StartCap = LineCap.Round,
-                    EndCap = LineCap.Round,
-                    LineJoin = LineJoin.Round,
-                };
-                g.DrawLines(pen, new[]
-                {
-                    new PointF(box.X + 3.2f, box.Y + 7.6f),
-                    new PointF(box.X + 6.2f, box.Y + 10.6f),
-                    new PointF(box.X + 11.8f, box.Y + 4.2f),
-                });
+                var ink = Pal == Palette.Light ? Color.White : Color.FromArgb(16, 45, 35);
+                UiIcons.DrawCheck(g, 8.5f, LogicalHeight / 2, 18, ink);
             }
             else
             {
                 DrawUtil.DrawRound(g, box, 4f, Pal.LineStrong, 1f);
             }
 
-            using var brush = new SolidBrush(Checked ? Pal.Text : Pal.Muted);
+            using var brush = new SolidBrush(_hover ? Pal.Green : Pal.Text);
             using var sf = DrawUtil.Typo();
             sf.LineAlignment = StringAlignment.Center;
-            g.DrawString(Text, font, brush, new RectangleF(29f, 0, chipWidth - 31f, Height), sf);
+            g.DrawString(Text, font, brush, new RectangleF(23, 0, LogicalWidth - 23, LogicalHeight), sf);
         }
     }
 
@@ -1978,8 +1963,8 @@ public sealed class SettingsForm : Form
             var track = new RectangleF(0.5f, 0.5f, LogicalWidth - 1, LogicalHeight - 1);
             DrawUtil.FillRound(g, track, LogicalHeight / 2f, Checked ? Pal.Green : Pal.LineStrong);
             if (_hover) DrawUtil.FillRound(g, track, LogicalHeight / 2f, Color.FromArgb(20, Color.White));
-            const float knobSize = 18f;
-            var knobX = Checked ? LogicalWidth - 3 - knobSize : 3;
+            const float knobSize = 15f;
+            var knobX = Checked ? LogicalWidth - 2.5f - knobSize : 2.5f;
             var knobY = (LogicalHeight - knobSize) / 2f;
             using var knob = new SolidBrush(Color.White);
             g.FillEllipse(knob, knobX, knobY, knobSize, knobSize);
